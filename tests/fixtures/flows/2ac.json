@@ -4169,15 +4169,9 @@
         },
         {
           "id": "tone_ms",
-          "kind": "python",
-          "name": "whole_tone_units",
-          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
-          "inputs": [
-            "drawn_ms",
-            "unit_ms",
-            "interval_ms"
-          ],
-          "fallback": 1200
+          "kind": "function",
+          "module": "mxbiflow.flow.examples",
+          "name": "whole_tone_units"
         },
         {
           "id": "window",
@@ -4671,15 +4665,9 @@
         },
         {
           "id": "tone_ms",
-          "kind": "python",
-          "name": "whole_tone_units",
-          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
-          "inputs": [
-            "drawn_ms",
-            "unit_ms",
-            "interval_ms"
-          ],
-          "fallback": 1200
+          "kind": "function",
+          "module": "mxbiflow.flow.examples",
+          "name": "whole_tone_units"
         },
         {
           "id": "marmoset",
@@ -5278,15 +5266,9 @@
         },
         {
           "id": "tone_ms",
-          "kind": "python",
-          "name": "whole_tone_units",
-          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
-          "inputs": [
-            "drawn_ms",
-            "unit_ms",
-            "interval_ms"
-          ],
-          "fallback": 1200
+          "kind": "function",
+          "module": "mxbiflow.flow.examples",
+          "name": "whole_tone_units"
         },
         {
           "id": "window",
@@ -5859,16 +5841,6 @@
           "type": "text"
         },
         {
-          "id": "synthetic_twitter",
-          "kind": "python",
-          "name": "make_synthetic_twitter",
-          "code": "def make_synthetic_twitter(cue):\n    # The next row of the grid of synthetic twitters, built and played by the trial.\n    ...\n",
-          "inputs": [
-            "cue"
-          ],
-          "fallback": ""
-        },
-        {
           "id": "tone_hz",
           "kind": "random_int",
           "min": 2000,
@@ -5882,15 +5854,9 @@
         },
         {
           "id": "tone_ms",
-          "kind": "python",
-          "name": "whole_tone_units",
-          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
-          "inputs": [
-            "drawn_ms",
-            "unit_ms",
-            "interval_ms"
-          ],
-          "fallback": 1200
+          "kind": "function",
+          "module": "mxbiflow.flow.examples",
+          "name": "whole_tone_units"
         }
       ],
       "edges": [
@@ -6024,12 +5990,6 @@
           "from": "cue",
           "port": "value",
           "to": "trial",
-          "input": "cue"
-        },
-        {
-          "from": "cue",
-          "port": "value",
-          "to": "synthetic_twitter",
           "input": "cue"
         },
         {
@@ -6217,10 +6177,6 @@
         "is_tone": {
           "x": 2500,
           "y": 0
-        },
-        "synthetic_twitter": {
-          "x": 2500,
-          "y": 186
         },
         "target": {
           "x": 2900,

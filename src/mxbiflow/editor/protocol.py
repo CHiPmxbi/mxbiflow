@@ -4,7 +4,8 @@
 On connecting, the editor sends ``Hello``. Then every request gets exactly one reply, in
 the order the requests came, or ``Failed``: a request about the trial gets the trial as it
 now is (``TrialView``); ``Prepare`` and ``Decide`` evaluate a stage's flow, which keeps
-nothing here (``PreparedView``, ``DecidedView``). Field names are cogforge's (camelCase).
+nothing here (``PreparedView``, ``DecidedView``); ``LoadFunctions`` loads the functions
+function nodes call (``FunctionsView``). Field names are cogforge's (camelCase).
 """
 
 from typing import Annotated, Literal
@@ -12,7 +13,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
 from pydantic.alias_generators import to_camel
 
-from ..flow import FlowAction, StageConfig, StageFlow
+from ..flow import FlowAction, Functions, StageConfig, StageFlow
+from ..flow.functions import Port, PortType
 from ..statemachine.host import Outcome
 from ..statemachine.models import Stage
 from ..statemachine.runner import (
@@ -25,7 +27,7 @@ from ..statemachine.runner import (
 )
 
 #: Raised whenever a message changes in a way the other side has to follow.
-PROTOCOL = 4
+PROTOCOL = 5
 
 #: What every evaluated node of a flow gave, by node id and output.
 type Trace = dict[str, dict[str, bool | float | str]]
@@ -115,13 +117,29 @@ class Decide(Message):
     visited: list[Visit]
 
 
-type Request = Start | Advance | SetInput | Touch | Stop | Prepare | Decide
+class LoadFunctions(Message):
+    """Load the functions of the modules the project names for its flows again, from
+    their files as they now are; ``Prepare`` and ``Decide`` call these."""
+
+    kind: Literal["functions"]
+
+
+type Request = (
+    Start | Advance | SetInput | Touch | Stop | Prepare | Decide | LoadFunctions
+)
 
 
 class AnyRequest(
     RootModel[
         Annotated[
-            Start | Advance | SetInput | Touch | Stop | Prepare | Decide,
+            Start
+            | Advance
+            | SetInput
+            | Touch
+            | Stop
+            | Prepare
+            | Decide
+            | LoadFunctions,
             Field(discriminator="kind"),
         ]
     ]
@@ -174,6 +192,66 @@ class DecidedView(Message):
     action: FlowAction
     memory: dict[str, JsonValue]
     trace: Trace
+
+
+class PortView(Message):
+    name: str
+    type: PortType
+    #: An input with a default, which may be left unconnected.
+    optional: bool
+
+
+class FunctionView(Message):
+    module: str
+    name: str
+    doc: str
+    inputs: list[PortView]
+    outputs: list[PortView]
+
+
+class ProblemView(Message):
+    #: The module it is about; ``None``: the project's ``pyproject.toml``.
+    module: str | None
+    message: str
+
+
+class FunctionsView(Message):
+    """The functions function nodes can call, and what keeps others from being
+    them."""
+
+    kind: Literal["functions"] = "functions"
+    #: The experiment's project the modules are named in, if one was found.
+    project: str | None
+    modules: list[str]
+    functions: list[FunctionView]
+    problems: list[ProblemView]
+
+    @classmethod
+    def of(cls, functions: Functions) -> FunctionsView:
+        def ports(ports: tuple[Port, ...]) -> list[PortView]:
+            return [
+                PortView(name=port.name, type=port.type, optional=port.optional)
+                for port in ports
+            ]
+
+        return cls(
+            project=str(functions.project) if functions.project else None,
+            modules=list(functions.modules),
+            functions=[
+                FunctionView(
+                    module=function.module,
+                    name=function.name,
+                    doc=function.doc,
+                    inputs=ports(function.inputs),
+                    outputs=ports(function.outputs),
+                )
+                for function in functions.functions
+            ],
+            problems=[
+                ProblemView(module=problem.module, message=problem.message)
+                for problem in functions.problems
+            ],
+        )
 
 
 class Failed(Message):

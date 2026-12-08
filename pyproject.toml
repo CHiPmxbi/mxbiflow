@@ -84,3 +84,8 @@ preset = "practical-py314-20261113"
 formatters = ["ruff-format", "ruff-check"]
 disable-timestamp = true
 skip-root-model = true
+
+# The modules whose functions are flow nodes when `mxbiflow editor` runs in this project;
+# an experiment's project names its own the same way. See mxbiflow.flow.functions.
+[tool.mxbiflow]
+flow-nodes = ["mxbiflow.flow.examples"]

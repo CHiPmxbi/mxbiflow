@@ -1,6 +1,8 @@
 """One editor's simulated trial, run by the runner as a rig would run it, and the
 evaluation of its stages' flows."""
 
+from pathlib import Path
+
 from .. import flow
 from ..statemachine.host import outcome_of
 from ..statemachine.models import Stage
@@ -9,6 +11,8 @@ from .protocol import (
     Advance,
     Decide,
     DecidedView,
+    FunctionsView,
+    LoadFunctions,
     Prepare,
     PreparedView,
     Request,
@@ -25,23 +29,37 @@ class RequestError(Exception):
 
 
 class Session:
-    """The trial an editor runs, one at a time."""
+    """The trial an editor runs, one at a time, and the functions its flows call: those
+    of the project at ``project`` or above it, loaded when first needed and again when
+    asked."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, project: Path) -> None:
+        self._project = project
+        self._functions: flow.Functions | None = None
         self._stage: Stage | None = None
         self._trial: Trial | None = None
 
-    def handle(self, request: Request) -> TrialView | PreparedView | DecidedView:
+    def handle(
+        self, request: Request
+    ) -> TrialView | PreparedView | DecidedView | FunctionsView:
         try:
             match request:
+                case LoadFunctions():
+                    self._functions = flow.load_functions(start=self._project)
+                    return FunctionsView.of(self._functions)
                 case Prepare():
-                    return _prepare(request)
+                    return _prepare(request, self._loaded())
                 case Decide():
-                    return _decide(request)
+                    return _decide(request, self._loaded())
                 case _:
                     return self._run(request)
         except flow.FlowError as error:
             raise RequestError(str(error)) from error
+
+    def _loaded(self) -> flow.Functions:
+        if self._functions is None:
+            self._functions = flow.load_functions(start=self._project)
+        return self._functions
 
     def _run(self, request: Start | Advance | SetInput | Touch | Stop) -> TrialView:
         if isinstance(request, Start):
@@ -96,18 +114,19 @@ class Session:
         )
 
 
-def _prepare(request: Prepare) -> PreparedView:
+def _prepare(request: Prepare, functions: flow.Functions) -> PreparedView:
     prepared = flow.prepare(
         request.flow,
         request.stage,
         level=request.level,
         memory=request.memory,
         config=request.config,
+        functions=functions,
     )
     return PreparedView(values=prepared.values, trace=prepared.trace)
 
 
-def _decide(request: Decide) -> DecidedView:
+def _decide(request: Decide, functions: flow.Functions) -> DecidedView:
     ended = flow.ended(request.stage, [visit.state for visit in request.visited])
     if ended is None:
         raise RequestError(
@@ -121,6 +140,7 @@ def _decide(request: Decide) -> DecidedView:
         config=request.config,
         ended=ended,
         prepared=request.prepared,
+        functions=functions,
     )
     return DecidedView(
         action=decided.action, memory=decided.memory, trace=decided.trace
