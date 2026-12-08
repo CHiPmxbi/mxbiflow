@@ -556,14 +556,11 @@ tree (`ast.unparse`) and formatted with ruff when ruff is installed.
 ### The editor
 
 `mxbiflow editor`, run in the experiment's project, opens cogforge, the experiment
-editor, in the browser. A local server gives it cogforge's UI and runs behind it, in
-this environment, what the editor runs in Python: the trials of its simulator, in the
-runner a rig uses (`mxbiflow.editor`), and the board manager's connections to cagelab-2
-boards over USB serial or TCP and its firmware loads (`mxbiflow.boards`). It listens on
-127.0.0.1 only and takes connections from the editor's own page only.
-
-Loading firmware needs the board's own loader tool on the PATH: `picotool` for RP2350
-boards, `teensy_loader_cli` for Teensy 4.1 boards.
+editor and board manager, in the browser. It runs cogforge's local service (the `cogforge`
+package, which gives the browser the UI and reaches the boards; `uvx cogforge` runs it
+alone, as MATLAB users do) and, behind it in this environment, the trials of the
+simulator, in the runner a rig uses (`mxbiflow.editor`). It listens on 127.0.0.1 only and
+takes connections from the editor's own page only.
 
 ```
 uv run mxbiflow editor --ui ../cogforge/dist                    # cogforge built with `bun run build`

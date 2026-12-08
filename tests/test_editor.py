@@ -1,16 +1,16 @@
 """``mxbiflow editor``: cogforge's simulator runs its trials in the runner."""
 
 import json
-import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
+from cogforge import create_app, origins_of
 from starlette.testclient import TestClient, WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 
+from mxbiflow.editor import editor_socket
 from mxbiflow.editor.protocol import PROTOCOL
-from mxbiflow.editor.server import EditorError, create_app, origins_of
 
 EXPERIMENT: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "two_pictures.experiment.json").read_text(
@@ -28,7 +28,9 @@ def start() -> dict[str, Any]:
 
 class EditorTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.client = TestClient(create_app(ui=None, origins=origins_of(UI)))
+        self.client = TestClient(
+            create_app(ui=None, origins=origins_of(UI), sockets={"/ws": editor_socket})
+        )
 
     def connect(self, origin: str = UI) -> WebSocketTestSession:
         return self.client.websocket_connect("/ws", headers={"origin": origin})
@@ -129,21 +131,3 @@ class EditorTests(unittest.TestCase):
             self.assertIn('no input "lever"', ws.receive_json()["message"])
             ws.send_json({"kind": "jump"})
             self.assertIn("not a request", ws.receive_json()["message"])
-
-
-class UITests(unittest.TestCase):
-    def test_serves_the_ui(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "index.html").write_text(
-                "<p>cogforge</p>", encoding="utf-8"
-            )
-            client = TestClient(create_app(ui=Path(folder), origins=frozenset()))
-            self.assertIn("cogforge", client.get("/").text)
-
-    def test_origins(self) -> None:
-        self.assertEqual(
-            origins_of("http://localhost:5180/"),
-            {"http://localhost:5180", "http://127.0.0.1:5180"},
-        )
-        with self.assertRaises(EditorError):
-            origins_of("localhost:5180")
