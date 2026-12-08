@@ -1,4 +1,4 @@
-"""The local server behind cogforge's UI: the UI's files and one WebSocket.
+"""The local server behind cogforge's UI: the UI's files and its WebSockets.
 
 It listens on 127.0.0.1 only, so other machines cannot reach it, and takes WebSocket
 connections only from the UI's own origin, so no other web page the browser shows can
@@ -8,6 +8,7 @@ drive it.
 import logging
 import socket
 import webbrowser
+from collections.abc import Awaitable, Callable
 from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from starlette.routing import Mount, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from .boards import firmware_socket, link_socket
 from .protocol import AnyRequest, Failed, Hello
 from .session import RequestError, Session
 
@@ -45,17 +47,29 @@ def origins_of(url: str) -> frozenset[str]:
     return frozenset(f"{parts.scheme}://{host}{port}" for host in hosts)
 
 
+type Handler = Callable[[WebSocket], Awaitable[None]]
+
+
 def create_app(*, ui: Path | None, origins: frozenset[str]) -> Starlette:
-    """The editor's app: its WebSocket at ``/ws`` and, with ``ui``, the UI's files."""
+    """The editor's app: its WebSockets (``/ws``, ``/ws/link``, ``/ws/firmware``) and,
+    with ``ui``, the UI's files."""
     hello = Hello(mxbiflow=version("mxbiflow")).model_dump_json(by_alias=True)
 
+    def guarded(handler: Handler) -> Handler:
+        """``handler`` for connections from the editor's own page; others are refused."""
+
+        async def accept(websocket: WebSocket) -> None:
+            origin = websocket.headers.get("origin")
+            if origin not in origins:
+                logger.warning("refused a connection from %s", origin or "no origin")
+                await websocket.close(code=_FOREIGN)
+                return
+            await websocket.accept()
+            await handler(websocket)
+
+        return accept
+
     async def editor_socket(websocket: WebSocket) -> None:
-        origin = websocket.headers.get("origin")
-        if origin not in origins:
-            logger.warning("refused a connection from %s", origin or "no origin")
-            await websocket.close(code=_FOREIGN)
-            return
-        await websocket.accept()
         await websocket.send_text(hello)
         session = Session()
         try:
@@ -66,7 +80,11 @@ def create_app(*, ui: Path | None, origins: frozenset[str]) -> Starlette:
         except WebSocketDisconnect:
             pass
 
-    routes: list[WebSocketRoute | Mount] = [WebSocketRoute("/ws", editor_socket)]
+    routes: list[WebSocketRoute | Mount] = [
+        WebSocketRoute("/ws", guarded(editor_socket)),
+        WebSocketRoute("/ws/link", guarded(link_socket)),
+        WebSocketRoute("/ws/firmware", guarded(firmware_socket)),
+    ]
     if ui is not None:
         routes.append(Mount("/", StaticFiles(directory=ui, html=True)))
     return Starlette(routes=routes)

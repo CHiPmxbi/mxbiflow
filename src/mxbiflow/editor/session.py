@@ -1,9 +1,21 @@
-"""One editor's simulated trial, run by the runner as a rig would run it."""
+"""What one editor asks on ``/ws``: its simulated trial, run by the runner as a rig would
+run it, and the boards on USB."""
 
+from ..boards import LinkError, scan
 from ..statemachine.host import outcome_of
 from ..statemachine.models import Stage
 from ..statemachine.runner import Trial
-from .protocol import Advance, Request, SetInput, Start, Stop, Touch, TrialView
+from .protocol import (
+    Advance,
+    Boards,
+    Request,
+    Scan,
+    SetInput,
+    Start,
+    Stop,
+    Touch,
+    TrialView,
+)
 
 
 class RequestError(Exception):
@@ -17,7 +29,12 @@ class Session:
         self._stage: Stage | None = None
         self._trial: Trial | None = None
 
-    def handle(self, request: Request) -> TrialView:
+    def handle(self, request: Request) -> TrialView | Boards:
+        if isinstance(request, Scan):
+            try:
+                return Boards(found=scan())
+            except LinkError as error:
+                raise RequestError(str(error)) from error
         if isinstance(request, Start):
             self._stage = request.stage
             self._trial = Trial(
