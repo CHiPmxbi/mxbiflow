@@ -1,4 +1,4 @@
-"""What the host gets back from a trial, as cogforge's ``src/model/host.ts`` does.
+"""What the host gets back from a trial.
 
 The host gives a stage's machine its parameter values, runs the trial and reads its
 outcome and its record. Which values, and what the outcome does to the animal's level,

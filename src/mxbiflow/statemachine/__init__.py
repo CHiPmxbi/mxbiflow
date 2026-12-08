@@ -18,8 +18,9 @@ The stages of a cogforge file run with their parameters' defaults::
 
 `mxbiflow eject experiment.json` writes a file as Python stages (`eject`).
 
-`runner` and `host` are ports of cogforge's `simulate.ts` and `host.ts` and pass its
-conformance cases (`tests/fixtures/conformance`).
+`runner` and `host` are the reference for what the format means: cogforge's editor runs
+its trials with them (`mxbiflow editor`), and the conformance cases
+(`tests/fixtures/conformance`) hold what they give.
 """
 
 from pathlib import Path

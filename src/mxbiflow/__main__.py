@@ -5,6 +5,8 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from . import set_base_path
+from .editor import EditorError
+from .editor import serve as serve_editor
 from .models.experiment import experiment_config_schema
 from .run import RunFlags, run_experiment
 from .scene import SceneManager
@@ -40,6 +42,37 @@ def eject(experiment: Path, directory: Path = Path(".")) -> None:
         Where to write; an existing stages.py is never written over.
     """
     print(write_python(load_experiment(experiment), directory, experiment.name))
+
+
+@app.command
+def editor(
+    *,
+    ui: Path | None = None,
+    dev: str | None = None,
+    port: int = 0,
+    no_browser: bool = False,
+) -> None:
+    """Open cogforge, the experiment editor, on this project in the browser.
+
+    Run it in the experiment's project (``uv run mxbiflow editor``): what the editor runs
+    in Python, it runs in this environment. Stop it with Ctrl-C.
+
+    Parameters
+    ----------
+    ui
+        A folder with cogforge's built UI (``bun run build`` makes ``dist``).
+    dev
+        The URL of cogforge's development server (``bun run dev``) instead, which
+        passes ``/ws`` on to this port.
+    port
+        The port to listen on, at 127.0.0.1; 0 takes a free one.
+    no_browser
+        Only print the editor's address.
+    """
+    try:
+        serve_editor(ui=ui, dev=dev, port=port, browser=not no_browser)
+    except EditorError as error:
+        raise SystemExit(f"mxbiflow editor: {error}") from error
 
 
 @app.default
