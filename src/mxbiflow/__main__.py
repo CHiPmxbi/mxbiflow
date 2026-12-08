@@ -5,7 +5,7 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from . import set_base_path
-from .editor import EditorError
+from .editor import ServeError
 from .editor import serve as serve_editor
 from .models.experiment import experiment_config_schema
 from .run import RunFlags, run_experiment
@@ -71,7 +71,7 @@ def editor(
     """
     try:
         serve_editor(ui=ui, dev=dev, port=port, browser=not no_browser)
-    except EditorError as error:
+    except ServeError as error:
         raise SystemExit(f"mxbiflow editor: {error}") from error
 
 

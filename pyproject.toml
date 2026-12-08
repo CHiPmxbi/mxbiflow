@@ -6,6 +6,7 @@ readme = "README.md"
 authors = [{ name = "HuYang", email = "huyangcommit@gmail.com" }]
 requires-python = ">=3.14"
 dependencies = [
+    "cogforge",
     "cogmatrix",
     "cyclopts>=5.3.3",
     "gpiozero>=2.0.1.post3",
@@ -29,9 +30,7 @@ dependencies = [
     "soxr>=1.1.0",
     "stamina>=26.1.0",
     "starlette>=1.10.0",
-    "uvicorn>=0.56.0",
     "varname>=1.0.0",
-    "websockets>=17.4",
 ]
 
 [project.optional-dependencies]
@@ -45,6 +44,8 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
+# cogforge's local service, which `mxbiflow editor` serves the simulator through.
+cogforge = { git = "https://github.com/cagelab/cogforge.git", subdirectory = "python", rev = "876131d87042d7fb6eddf77fc5b55ab60a20f41f" }
 # Pinned to the mx_eye commit that changed the py-mx-eye SDK contract
 # (PJendritza/mx_eye#29). There is no compatibility layer, so the driver and
 # the tracker have to be updated together.
