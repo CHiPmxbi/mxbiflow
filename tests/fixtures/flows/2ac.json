@@ -1,0 +1,6422 @@
+{
+  "stages": [
+    {
+      "name": "touchscreen_training",
+      "machine": {
+        "channels": {
+          "inputs": [],
+          "outputs": [
+            "reward"
+          ]
+        },
+        "parameters": [
+          {
+            "name": "attention_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "visual_delay_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "reaction_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "inter_trial_ms",
+            "type": "time",
+            "default": 2000
+          },
+          {
+            "name": "window",
+            "type": "state",
+            "default": "respond"
+          },
+          {
+            "name": "target",
+            "type": "stimulus",
+            "default": "m001_1"
+          },
+          {
+            "name": "twitter",
+            "type": "stimulus",
+            "default": "natural-twitter-1"
+          }
+        ],
+        "timers": [
+          {
+            "name": "attention_time",
+            "time": {
+              "param": "attention_ms"
+            }
+          },
+          {
+            "name": "cue_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "respond_in_time_time",
+            "time": {
+              "param": "reaction_ms"
+            }
+          },
+          {
+            "name": "correct_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "background_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "late_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          }
+        ],
+        "counters": [],
+        "start": "attention",
+        "groups": [
+          {
+            "name": "reaction",
+            "group": null,
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001_1.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002_1.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m001_2.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002_2.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m001_3.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002_3.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m001_4.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002_4.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "screen.touch",
+                "target": "background",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "states": [
+          {
+            "name": "attention",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "attention_time"
+              },
+              {
+                "show": "attention"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "attention_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "attention_time.done",
+                "target": "cue",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": {
+                  "param": "twitter"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_time.done",
+                "target": {
+                  "param": "window"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "respond",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [],
+            "transitions": []
+          },
+          {
+            "name": "respond_in_time",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "start": "respond_in_time_time"
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "respond_in_time_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "respond_in_time_time.done",
+                "target": "late",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "background",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "background_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "background_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "background_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "late",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "late_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "late_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "late_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "layout": {
+          "attention": {
+            "x": 0,
+            "y": 0
+          },
+          "cue": {
+            "x": 300,
+            "y": 0
+          },
+          "respond": {
+            "x": 30,
+            "y": 140
+          },
+          "respond_in_time": {
+            "x": 330,
+            "y": 140
+          },
+          "reaction": {
+            "x": 600,
+            "y": 0,
+            "w": 660,
+            "h": 624
+          },
+          "correct": {
+            "x": 1300,
+            "y": 0
+          },
+          "background": {
+            "x": 1600,
+            "y": 0
+          },
+          "late": {
+            "x": 1300,
+            "y": 516
+          }
+        },
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "stimuli": [
+          {
+            "kind": "background",
+            "name": "attention",
+            "color": "#303030"
+          },
+          {
+            "kind": "background",
+            "name": "dark",
+            "color": "#000000"
+          },
+          {
+            "kind": "image",
+            "name": "m001_1",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.4,
+            "height": 0.4,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_1",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.4,
+            "height": 0.4,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_2",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.3,
+            "height": 0.3,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_2",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.3,
+            "height": 0.3,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_3",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.25,
+            "height": 0.25,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_3",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.25,
+            "height": 0.25,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_4",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_4",
+            "x": 0.75,
+            "y": 0.5,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "wav",
+            "name": "click",
+            "sound": null,
+            "duration": 500
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-1",
+            "sound": null,
+            "duration": 1396
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-11",
+            "sound": null,
+            "duration": 1181
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-13",
+            "sound": null,
+            "duration": 944
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-15",
+            "sound": null,
+            "duration": 1255
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-17",
+            "sound": null,
+            "duration": 1279
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-19",
+            "sound": null,
+            "duration": 1000
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-3",
+            "sound": null,
+            "duration": 1017
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-5",
+            "sound": null,
+            "duration": 1239
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-7",
+            "sound": null,
+            "duration": 1828
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-9",
+            "sound": null,
+            "duration": 1511
+          }
+        ]
+      },
+      "outcomes": {
+        "correct": "correct",
+        "background": "incorrect",
+        "late": "miss"
+      }
+    },
+    {
+      "name": "target_position_generalization_training",
+      "machine": {
+        "channels": {
+          "inputs": [],
+          "outputs": [
+            "reward"
+          ]
+        },
+        "parameters": [
+          {
+            "name": "attention_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "visual_delay_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "reaction_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "inter_trial_ms",
+            "type": "time",
+            "default": 5000
+          },
+          {
+            "name": "cue",
+            "type": "state",
+            "default": "cue_twitter"
+          },
+          {
+            "name": "window",
+            "type": "state",
+            "default": "respond"
+          },
+          {
+            "name": "target",
+            "type": "stimulus",
+            "default": "m001"
+          },
+          {
+            "name": "target_y",
+            "type": "number",
+            "default": 0.5
+          },
+          {
+            "name": "twitter",
+            "type": "stimulus",
+            "default": "natural-twitter-1"
+          },
+          {
+            "name": "tone_hz",
+            "type": "number",
+            "default": 2000
+          },
+          {
+            "name": "tone_ms",
+            "type": "time",
+            "default": 1000
+          }
+        ],
+        "timers": [
+          {
+            "name": "attention_time",
+            "time": {
+              "param": "attention_ms"
+            }
+          },
+          {
+            "name": "cue_twitter_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "cue_tone_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "respond_in_time_time",
+            "time": {
+              "param": "reaction_ms"
+            }
+          },
+          {
+            "name": "correct_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "background_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "late_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          }
+        ],
+        "counters": [],
+        "start": "attention",
+        "groups": [
+          {
+            "name": "reaction",
+            "group": null,
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "screen.touch",
+                "target": "background",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "states": [
+          {
+            "name": "attention",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "attention_time"
+              },
+              {
+                "show": "attention"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "attention_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "attention_time.done",
+                "target": {
+                  "param": "cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_twitter",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_twitter_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": {
+                  "param": "twitter"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_twitter_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_twitter_time.done",
+                "target": {
+                  "param": "window"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_tone",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_tone_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": "tone"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_tone_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_tone_time.done",
+                "target": {
+                  "param": "window"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "respond",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [],
+            "transitions": []
+          },
+          {
+            "name": "respond_in_time",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "start": "respond_in_time_time"
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "respond_in_time_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "respond_in_time_time.done",
+                "target": "late",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "background",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "background_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "background_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "background_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "late",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "late_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "late_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "late_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "layout": {
+          "attention": {
+            "x": 0,
+            "y": 0
+          },
+          "cue_twitter": {
+            "x": 300,
+            "y": 0
+          },
+          "cue_tone": {
+            "x": 300,
+            "y": 542
+          },
+          "respond": {
+            "x": 30,
+            "y": 140
+          },
+          "respond_in_time": {
+            "x": 330,
+            "y": 140
+          },
+          "reaction": {
+            "x": 600,
+            "y": 0,
+            "w": 660,
+            "h": 624
+          },
+          "correct": {
+            "x": 1300,
+            "y": 0
+          },
+          "background": {
+            "x": 1600,
+            "y": 0
+          },
+          "late": {
+            "x": 1300,
+            "y": 516
+          }
+        },
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "stimuli": [
+          {
+            "kind": "background",
+            "name": "attention",
+            "color": "#303030"
+          },
+          {
+            "kind": "background",
+            "name": "dark",
+            "color": "#000000"
+          },
+          {
+            "kind": "image",
+            "name": "m001",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "wav",
+            "name": "click",
+            "sound": null,
+            "duration": 500
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-1",
+            "sound": null,
+            "duration": 1396
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-11",
+            "sound": null,
+            "duration": 1181
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-13",
+            "sound": null,
+            "duration": 944
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-15",
+            "sound": null,
+            "duration": 1255
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-17",
+            "sound": null,
+            "duration": 1279
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-19",
+            "sound": null,
+            "duration": 1000
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-3",
+            "sound": null,
+            "duration": 1017
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-5",
+            "sound": null,
+            "duration": 1239
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-7",
+            "sound": null,
+            "duration": 1828
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-9",
+            "sound": null,
+            "duration": 1511
+          },
+          {
+            "kind": "tones",
+            "name": "tone",
+            "tones": [
+              {
+                "frequency": {
+                  "param": "tone_hz"
+                },
+                "duration": 200
+              },
+              {
+                "frequency": 0,
+                "duration": 200
+              }
+            ],
+            "duration": {
+              "param": "tone_ms"
+            }
+          }
+        ]
+      },
+      "outcomes": {
+        "correct": "correct",
+        "background": "incorrect",
+        "late": "miss"
+      }
+    },
+    {
+      "name": "visual_two_choice_training",
+      "machine": {
+        "channels": {
+          "inputs": [],
+          "outputs": [
+            "reward"
+          ]
+        },
+        "parameters": [
+          {
+            "name": "attention_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "visual_delay_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "reaction_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "inter_trial_ms",
+            "type": "time",
+            "default": 5000
+          },
+          {
+            "name": "reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "fast_until_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "medium_until_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "fast_reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "medium_reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "slow_reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "cue",
+            "type": "state",
+            "default": "cue_twitter"
+          },
+          {
+            "name": "after_cue",
+            "type": "state",
+            "default": "respond"
+          },
+          {
+            "name": "window",
+            "type": "state",
+            "default": "respond"
+          },
+          {
+            "name": "target",
+            "type": "stimulus",
+            "default": "m001"
+          },
+          {
+            "name": "distractor",
+            "type": "stimulus",
+            "default": "gfg001_small_1"
+          },
+          {
+            "name": "twitter",
+            "type": "stimulus",
+            "default": "natural-twitter-1"
+          },
+          {
+            "name": "tone_hz",
+            "type": "number",
+            "default": 2000
+          },
+          {
+            "name": "tone_ms",
+            "type": "time",
+            "default": 1000
+          }
+        ],
+        "timers": [
+          {
+            "name": "window",
+            "time": {
+              "param": "reaction_ms"
+            }
+          },
+          {
+            "name": "medium",
+            "time": {
+              "param": "medium_until_ms"
+            }
+          },
+          {
+            "name": "attention_time",
+            "time": {
+              "param": "attention_ms"
+            }
+          },
+          {
+            "name": "cue_twitter_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "cue_tone_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "arm_time",
+            "time": 0
+          },
+          {
+            "name": "fast_time",
+            "time": {
+              "param": "fast_until_ms"
+            }
+          },
+          {
+            "name": "correct_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "correct_fast_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "correct_medium_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "correct_slow_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "incorrect_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "background_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "late_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          }
+        ],
+        "counters": [],
+        "start": "attention",
+        "groups": [
+          {
+            "name": "reaction",
+            "group": null,
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001_small_1.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m002_small_1.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "gfg001_small_1.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m001_small_2.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m002_small_2.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "gfg001_small_2.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m001_small_3.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m002_small_3.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "gfg001_small_3.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m001_small_4.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "m002_small_4.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "gfg001_small_4.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "screen.touch",
+                "target": "background",
+                "actions": []
+              },
+              {
+                "event": "window.done",
+                "target": "late",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "states": [
+          {
+            "name": "attention",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "attention_time"
+              },
+              {
+                "show": "attention"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "attention_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "attention_time.done",
+                "target": {
+                  "param": "cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_twitter",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_twitter_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": {
+                  "param": "twitter"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_twitter_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_twitter_time.done",
+                "target": {
+                  "param": "after_cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_tone",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_tone_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": "tone"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_tone_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_tone_time.done",
+                "target": {
+                  "param": "after_cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "arm",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "arm_time"
+              },
+              {
+                "start": "window"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "arm_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "arm_time.done",
+                "target": {
+                  "param": "window"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "respond",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "show": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "fast",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "start": "fast_time"
+              },
+              {
+                "show": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              },
+              {
+                "start": "medium"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "fast_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "fast_time.done",
+                "target": "medium",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "medium",
+            "group": "reaction",
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "medium.done",
+                "target": "slow",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "slow",
+            "group": "reaction",
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_slow",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_slow",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_slow",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_fast",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_fast_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "fast_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_fast_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_fast_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_medium",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_medium_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "medium_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_medium_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_medium_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_slow",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_slow_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "slow_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_slow_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_slow_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "incorrect",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "incorrect_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "incorrect_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "incorrect_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "background",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "background_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "background_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "background_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "late",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "late_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "late_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "late_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "layout": {
+          "attention": {
+            "x": 0,
+            "y": 0
+          },
+          "cue_twitter": {
+            "x": 300,
+            "y": 0
+          },
+          "cue_tone": {
+            "x": 300,
+            "y": 542
+          },
+          "arm": {
+            "x": 300,
+            "y": 1084
+          },
+          "respond": {
+            "x": 30,
+            "y": 140
+          },
+          "fast": {
+            "x": 330,
+            "y": 140
+          },
+          "medium": {
+            "x": 30,
+            "y": 734
+          },
+          "slow": {
+            "x": 330,
+            "y": 734
+          },
+          "reaction": {
+            "x": 600,
+            "y": 0,
+            "w": 660,
+            "h": 968
+          },
+          "correct": {
+            "x": 1300,
+            "y": 0
+          },
+          "correct_fast": {
+            "x": 1600,
+            "y": 0
+          },
+          "correct_medium": {
+            "x": 1300,
+            "y": 542
+          },
+          "correct_slow": {
+            "x": 1600,
+            "y": 542
+          },
+          "incorrect": {
+            "x": 1300,
+            "y": 1084
+          },
+          "background": {
+            "x": 1600,
+            "y": 1084
+          },
+          "late": {
+            "x": 1300,
+            "y": 1574
+          }
+        },
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "stimuli": [
+          {
+            "kind": "background",
+            "name": "attention",
+            "color": "#303030"
+          },
+          {
+            "kind": "background",
+            "name": "dark",
+            "color": "#000000"
+          },
+          {
+            "kind": "image",
+            "name": "m001",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_small_1",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.05,
+            "height": 0.05,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_small_1",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.05,
+            "height": 0.05,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001_small_1",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.05,
+            "height": 0.05,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_small_2",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.1,
+            "height": 0.1,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_small_2",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.1,
+            "height": 0.1,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001_small_2",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.1,
+            "height": 0.1,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_small_3",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.15000000000000002,
+            "height": 0.15000000000000002,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_small_3",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.15000000000000002,
+            "height": 0.15000000000000002,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001_small_3",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.15000000000000002,
+            "height": 0.15000000000000002,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m001_small_4",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002_small_4",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001_small_4",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "wav",
+            "name": "click",
+            "sound": null,
+            "duration": 500
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-1",
+            "sound": null,
+            "duration": 1396
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-11",
+            "sound": null,
+            "duration": 1181
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-13",
+            "sound": null,
+            "duration": 944
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-15",
+            "sound": null,
+            "duration": 1255
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-17",
+            "sound": null,
+            "duration": 1279
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-19",
+            "sound": null,
+            "duration": 1000
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-3",
+            "sound": null,
+            "duration": 1017
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-5",
+            "sound": null,
+            "duration": 1239
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-7",
+            "sound": null,
+            "duration": 1828
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-9",
+            "sound": null,
+            "duration": 1511
+          },
+          {
+            "kind": "tones",
+            "name": "tone",
+            "tones": [
+              {
+                "frequency": {
+                  "param": "tone_hz"
+                },
+                "duration": 200
+              },
+              {
+                "frequency": 0,
+                "duration": 200
+              }
+            ],
+            "duration": {
+              "param": "tone_ms"
+            }
+          }
+        ]
+      },
+      "outcomes": {
+        "correct": "correct",
+        "correct_fast": "correct",
+        "correct_medium": "correct",
+        "correct_slow": "correct",
+        "incorrect": "incorrect",
+        "background": "incorrect",
+        "late": "miss"
+      }
+    },
+    {
+      "name": "visual_category_position_decoupling_training",
+      "machine": {
+        "channels": {
+          "inputs": [],
+          "outputs": [
+            "reward"
+          ]
+        },
+        "parameters": [
+          {
+            "name": "attention_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "visual_delay_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "reaction_ms",
+            "type": "time",
+            "default": 0
+          },
+          {
+            "name": "inter_trial_ms",
+            "type": "time",
+            "default": 5000
+          },
+          {
+            "name": "reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "cue",
+            "type": "state",
+            "default": "cue_twitter"
+          },
+          {
+            "name": "after_cue",
+            "type": "state",
+            "default": "respond_one"
+          },
+          {
+            "name": "window",
+            "type": "state",
+            "default": "respond_one"
+          },
+          {
+            "name": "target",
+            "type": "stimulus",
+            "default": "m001"
+          },
+          {
+            "name": "other",
+            "type": "stimulus",
+            "default": "other_gfg001"
+          },
+          {
+            "name": "target_y",
+            "type": "number",
+            "default": 0.3333333333333333
+          },
+          {
+            "name": "other_y",
+            "type": "number",
+            "default": 0.6666666666666666
+          },
+          {
+            "name": "twitter",
+            "type": "stimulus",
+            "default": "natural-twitter-1"
+          },
+          {
+            "name": "tone_hz",
+            "type": "number",
+            "default": 2000
+          },
+          {
+            "name": "tone_ms",
+            "type": "time",
+            "default": 1000
+          }
+        ],
+        "timers": [
+          {
+            "name": "window",
+            "time": {
+              "param": "reaction_ms"
+            }
+          },
+          {
+            "name": "attention_time",
+            "time": {
+              "param": "attention_ms"
+            }
+          },
+          {
+            "name": "cue_twitter_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "cue_tone_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "arm_time",
+            "time": 0
+          },
+          {
+            "name": "correct_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "incorrect_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "background_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "late_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          }
+        ],
+        "counters": [],
+        "start": "attention",
+        "groups": [
+          {
+            "name": "reaction",
+            "group": null,
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct",
+                "actions": []
+              },
+              {
+                "event": "other_m001.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "other_m002.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "other_gfg001.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "screen.touch",
+                "target": "background",
+                "actions": []
+              },
+              {
+                "event": "window.done",
+                "target": "late",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "states": [
+          {
+            "name": "attention",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "attention_time"
+              },
+              {
+                "show": "attention"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "attention_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "attention_time.done",
+                "target": {
+                  "param": "cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_twitter",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_twitter_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": {
+                  "param": "twitter"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_twitter_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_twitter_time.done",
+                "target": {
+                  "param": "after_cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_tone",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_tone_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": "tone"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_tone_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_tone_time.done",
+                "target": {
+                  "param": "after_cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "arm",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "arm_time"
+              },
+              {
+                "start": "window"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "arm_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "arm_time.done",
+                "target": {
+                  "param": "window"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "respond_one",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [],
+            "transitions": []
+          },
+          {
+            "name": "respond_two",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "show": {
+                  "param": "other"
+                }
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              }
+            ],
+            "onExit": [],
+            "transitions": []
+          },
+          {
+            "name": "correct",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "other"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "incorrect",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "incorrect_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "other"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "incorrect_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "incorrect_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "background",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "background_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "other"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "background_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "background_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "late",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "late_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "other"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "late_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "late_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "layout": {
+          "attention": {
+            "x": 0,
+            "y": 0
+          },
+          "cue_twitter": {
+            "x": 300,
+            "y": 0
+          },
+          "cue_tone": {
+            "x": 300,
+            "y": 542
+          },
+          "arm": {
+            "x": 300,
+            "y": 1084
+          },
+          "respond_one": {
+            "x": 30,
+            "y": 140
+          },
+          "respond_two": {
+            "x": 330,
+            "y": 140
+          },
+          "reaction": {
+            "x": 600,
+            "y": 0,
+            "w": 660,
+            "h": 572
+          },
+          "correct": {
+            "x": 1300,
+            "y": 0
+          },
+          "incorrect": {
+            "x": 1600,
+            "y": 0
+          },
+          "background": {
+            "x": 1300,
+            "y": 542
+          },
+          "late": {
+            "x": 1600,
+            "y": 542
+          }
+        },
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "stimuli": [
+          {
+            "kind": "background",
+            "name": "attention",
+            "color": "#303030"
+          },
+          {
+            "kind": "background",
+            "name": "dark",
+            "color": "#000000"
+          },
+          {
+            "kind": "image",
+            "name": "m001",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001",
+            "x": 0.75,
+            "y": {
+              "param": "target_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_m001",
+            "x": 0.75,
+            "y": {
+              "param": "other_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_m002",
+            "x": 0.75,
+            "y": {
+              "param": "other_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_gfg001",
+            "x": 0.75,
+            "y": {
+              "param": "other_y"
+            },
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "wav",
+            "name": "click",
+            "sound": null,
+            "duration": 500
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-1",
+            "sound": null,
+            "duration": 1396
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-11",
+            "sound": null,
+            "duration": 1181
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-13",
+            "sound": null,
+            "duration": 944
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-15",
+            "sound": null,
+            "duration": 1255
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-17",
+            "sound": null,
+            "duration": 1279
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-19",
+            "sound": null,
+            "duration": 1000
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-3",
+            "sound": null,
+            "duration": 1017
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-5",
+            "sound": null,
+            "duration": 1239
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-7",
+            "sound": null,
+            "duration": 1828
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-9",
+            "sound": null,
+            "duration": 1511
+          },
+          {
+            "kind": "tones",
+            "name": "tone",
+            "tones": [
+              {
+                "frequency": {
+                  "param": "tone_hz"
+                },
+                "duration": 200
+              },
+              {
+                "frequency": 0,
+                "duration": 200
+              }
+            ],
+            "duration": {
+              "param": "tone_ms"
+            }
+          }
+        ]
+      },
+      "outcomes": {
+        "correct": "correct",
+        "incorrect": "incorrect",
+        "background": "incorrect",
+        "late": "miss"
+      }
+    },
+    {
+      "name": "twitter_category_boundary_mapping",
+      "machine": {
+        "channels": {
+          "inputs": [],
+          "outputs": [
+            "reward"
+          ]
+        },
+        "parameters": [
+          {
+            "name": "attention_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "visual_delay_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "reaction_ms",
+            "type": "time",
+            "default": 5000
+          },
+          {
+            "name": "inter_trial_ms",
+            "type": "time",
+            "default": 5000
+          },
+          {
+            "name": "fast_until_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "medium_until_ms",
+            "type": "time",
+            "default": 3000
+          },
+          {
+            "name": "fast_reward_ms",
+            "type": "time",
+            "default": 1500
+          },
+          {
+            "name": "medium_reward_ms",
+            "type": "time",
+            "default": 1000
+          },
+          {
+            "name": "slow_reward_ms",
+            "type": "time",
+            "default": 500
+          },
+          {
+            "name": "cue",
+            "type": "state",
+            "default": "cue_natural"
+          },
+          {
+            "name": "target",
+            "type": "stimulus",
+            "default": "m001"
+          },
+          {
+            "name": "distractor",
+            "type": "stimulus",
+            "default": "other_gfg001"
+          },
+          {
+            "name": "twitter",
+            "type": "stimulus",
+            "default": "natural-twitter-1"
+          },
+          {
+            "name": "tone_hz",
+            "type": "number",
+            "default": 2000
+          },
+          {
+            "name": "tone_ms",
+            "type": "time",
+            "default": 1000
+          }
+        ],
+        "timers": [
+          {
+            "name": "window",
+            "time": {
+              "param": "reaction_ms"
+            }
+          },
+          {
+            "name": "medium",
+            "time": {
+              "param": "medium_until_ms"
+            }
+          },
+          {
+            "name": "attention_time",
+            "time": {
+              "param": "attention_ms"
+            }
+          },
+          {
+            "name": "cue_natural_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "cue_tone_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "cue_synthetic_time",
+            "time": {
+              "param": "visual_delay_ms"
+            }
+          },
+          {
+            "name": "fast_time",
+            "time": {
+              "param": "fast_until_ms"
+            }
+          },
+          {
+            "name": "correct_fast_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "correct_medium_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "correct_slow_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "incorrect_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "background_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          },
+          {
+            "name": "late_time",
+            "time": {
+              "param": "inter_trial_ms"
+            }
+          }
+        ],
+        "counters": [],
+        "start": "attention",
+        "groups": [
+          {
+            "name": "reaction",
+            "group": null,
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "other_m001.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "other_m002.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "other_gfg001.touch",
+                "target": "incorrect",
+                "actions": []
+              },
+              {
+                "event": "screen.touch",
+                "target": "background",
+                "actions": []
+              },
+              {
+                "event": "window.done",
+                "target": "late",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "states": [
+          {
+            "name": "attention",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "attention_time"
+              },
+              {
+                "show": "attention"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "attention_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "attention_time.done",
+                "target": {
+                  "param": "cue"
+                },
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_natural",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_natural_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": {
+                  "param": "twitter"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_natural_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_natural_time.done",
+                "target": "fast",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_tone",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_tone_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              },
+              {
+                "play": "tone"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_tone_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_tone_time.done",
+                "target": "fast",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "cue_synthetic",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "cue_synthetic_time"
+              },
+              {
+                "clear": true
+              },
+              {
+                "show": "dark"
+              },
+              {
+                "play": "click"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "cue_synthetic_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "cue_synthetic_time.done",
+                "target": "fast",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "fast",
+            "group": "reaction",
+            "onEntry": [
+              {
+                "start": "fast_time"
+              },
+              {
+                "show": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "show": {
+                  "param": "target"
+                }
+              },
+              {
+                "start": "window"
+              },
+              {
+                "start": "medium"
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "fast_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_fast",
+                "actions": []
+              },
+              {
+                "event": "fast_time.done",
+                "target": "medium",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "medium",
+            "group": "reaction",
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_medium",
+                "actions": []
+              },
+              {
+                "event": "medium.done",
+                "target": "slow",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "slow",
+            "group": "reaction",
+            "onEntry": [],
+            "onExit": [],
+            "transitions": [
+              {
+                "event": "m001.touch",
+                "target": "correct_slow",
+                "actions": []
+              },
+              {
+                "event": "m002.touch",
+                "target": "correct_slow",
+                "actions": []
+              },
+              {
+                "event": "gfg001.touch",
+                "target": "correct_slow",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_fast",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_fast_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "fast_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_fast_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_fast_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_medium",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_medium_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "medium_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_medium_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_medium_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "correct_slow",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "correct_slow_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              },
+              {
+                "high": "reward"
+              },
+              {
+                "low": "reward",
+                "after": {
+                  "param": "slow_reward_ms"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "correct_slow_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "correct_slow_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "incorrect",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "incorrect_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "incorrect_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "incorrect_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "background",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "background_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "background_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "background_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          },
+          {
+            "name": "late",
+            "group": null,
+            "onEntry": [
+              {
+                "start": "late_time"
+              },
+              {
+                "hide": {
+                  "param": "target"
+                }
+              },
+              {
+                "hide": {
+                  "param": "distractor"
+                }
+              }
+            ],
+            "onExit": [
+              {
+                "stop": "late_time"
+              }
+            ],
+            "transitions": [
+              {
+                "event": "late_time.done",
+                "target": "exit",
+                "actions": []
+              }
+            ]
+          }
+        ],
+        "layout": {
+          "attention": {
+            "x": 0,
+            "y": 0
+          },
+          "cue_natural": {
+            "x": 300,
+            "y": 0
+          },
+          "cue_tone": {
+            "x": 300,
+            "y": 542
+          },
+          "cue_synthetic": {
+            "x": 300,
+            "y": 1084
+          },
+          "fast": {
+            "x": 30,
+            "y": 140
+          },
+          "medium": {
+            "x": 330,
+            "y": 140
+          },
+          "slow": {
+            "x": 30,
+            "y": 760
+          },
+          "reaction": {
+            "x": 600,
+            "y": 0,
+            "w": 660,
+            "h": 968
+          },
+          "correct_fast": {
+            "x": 1300,
+            "y": 0
+          },
+          "correct_medium": {
+            "x": 1600,
+            "y": 0
+          },
+          "correct_slow": {
+            "x": 1300,
+            "y": 542
+          },
+          "incorrect": {
+            "x": 1600,
+            "y": 542
+          },
+          "background": {
+            "x": 1300,
+            "y": 1084
+          },
+          "late": {
+            "x": 1600,
+            "y": 1084
+          }
+        },
+        "screen": {
+          "width": 1920,
+          "height": 1080
+        },
+        "stimuli": [
+          {
+            "kind": "background",
+            "name": "attention",
+            "color": "#303030"
+          },
+          {
+            "kind": "background",
+            "name": "dark",
+            "color": "#000000"
+          },
+          {
+            "kind": "image",
+            "name": "m001",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "m002",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "gfg001",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_m001",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_m002",
+            "x": 0.75,
+            "y": 0.3333333333333333,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "image",
+            "name": "other_gfg001",
+            "x": 0.75,
+            "y": 0.6666666666666666,
+            "size": "fraction",
+            "width": 0.2,
+            "height": 0.2,
+            "image": null
+          },
+          {
+            "kind": "wav",
+            "name": "click",
+            "sound": null,
+            "duration": 500
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-1",
+            "sound": null,
+            "duration": 1396
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-11",
+            "sound": null,
+            "duration": 1181
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-13",
+            "sound": null,
+            "duration": 944
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-15",
+            "sound": null,
+            "duration": 1255
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-17",
+            "sound": null,
+            "duration": 1279
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-19",
+            "sound": null,
+            "duration": 1000
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-3",
+            "sound": null,
+            "duration": 1017
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-5",
+            "sound": null,
+            "duration": 1239
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-7",
+            "sound": null,
+            "duration": 1828
+          },
+          {
+            "kind": "wav",
+            "name": "natural-twitter-9",
+            "sound": null,
+            "duration": 1511
+          },
+          {
+            "kind": "tones",
+            "name": "tone",
+            "tones": [
+              {
+                "frequency": {
+                  "param": "tone_hz"
+                },
+                "duration": 200
+              },
+              {
+                "frequency": 0,
+                "duration": 200
+              }
+            ],
+            "duration": {
+              "param": "tone_ms"
+            }
+          }
+        ]
+      },
+      "outcomes": {
+        "correct_fast": "correct",
+        "correct_medium": "correct",
+        "correct_slow": "correct",
+        "incorrect": "incorrect",
+        "background": "incorrect",
+        "late": "miss"
+      }
+    }
+  ],
+  "flows": {
+    "touchscreen_training": {
+      "nodes": [
+        {
+          "id": "level",
+          "kind": "level"
+        },
+        {
+          "id": "config",
+          "kind": "config"
+        },
+        {
+          "id": "twitter",
+          "kind": "choice",
+          "names": [
+            "twitter"
+          ],
+          "rows": [
+            [
+              "natural-twitter-1"
+            ],
+            [
+              "natural-twitter-3"
+            ],
+            [
+              "natural-twitter-5"
+            ],
+            [
+              "natural-twitter-7"
+            ],
+            [
+              "natural-twitter-9"
+            ],
+            [
+              "natural-twitter-11"
+            ],
+            [
+              "natural-twitter-13"
+            ],
+            [
+              "natural-twitter-15"
+            ],
+            [
+              "natural-twitter-17"
+            ],
+            [
+              "natural-twitter-19"
+            ]
+          ]
+        },
+        {
+          "id": "trial",
+          "kind": "trial"
+        },
+        {
+          "id": "touched",
+          "kind": "logic",
+          "op": "not"
+        },
+        {
+          "id": "settle",
+          "kind": "rate_settle",
+          "levels": 1,
+          "minTrials": 20,
+          "upRate": 0.8,
+          "downRate": 0,
+          "down": false,
+          "onward": true
+        },
+        {
+          "id": "move",
+          "kind": "move"
+        },
+        {
+          "id": "window",
+          "kind": "pick",
+          "names": [
+            "window"
+          ],
+          "rows": [
+            [
+              "respond_in_time"
+            ],
+            [
+              "respond"
+            ]
+          ]
+        },
+        {
+          "id": "marmoset",
+          "kind": "choice",
+          "names": [
+            "picture"
+          ],
+          "rows": [
+            [
+              "m001"
+            ],
+            [
+              "m002"
+            ]
+          ]
+        },
+        {
+          "id": "target",
+          "kind": "format",
+          "template": "{picture}_{level}"
+        }
+      ],
+      "edges": [
+        {
+          "from": "level",
+          "port": "value",
+          "to": "config",
+          "input": "level"
+        },
+        {
+          "from": "config",
+          "port": "attention_duration_ms",
+          "to": "trial",
+          "input": "attention_ms"
+        },
+        {
+          "from": "config",
+          "port": "visual_delay_ms",
+          "to": "trial",
+          "input": "visual_delay_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_window_duration_ms",
+          "to": "trial",
+          "input": "reaction_ms"
+        },
+        {
+          "from": "config",
+          "port": "inter_trial_duration_ms",
+          "to": "trial",
+          "input": "inter_trial_ms"
+        },
+        {
+          "from": "twitter",
+          "port": "twitter",
+          "to": "trial",
+          "input": "twitter"
+        },
+        {
+          "from": "trial",
+          "port": "correct",
+          "to": "settle",
+          "input": "hit"
+        },
+        {
+          "from": "trial",
+          "port": "miss",
+          "to": "touched",
+          "input": "a"
+        },
+        {
+          "from": "touched",
+          "port": "result",
+          "to": "settle",
+          "input": "counted"
+        },
+        {
+          "from": "config",
+          "port": "level_count",
+          "to": "settle",
+          "input": "levels"
+        },
+        {
+          "from": "config",
+          "port": "level_up_trial_count_threshold",
+          "to": "settle",
+          "input": "minTrials"
+        },
+        {
+          "from": "config",
+          "port": "level_up_threshold",
+          "to": "settle",
+          "input": "upRate"
+        },
+        {
+          "from": "settle",
+          "port": "action",
+          "to": "move",
+          "input": "action"
+        },
+        {
+          "from": "config",
+          "port": "reward_duration_ms",
+          "to": "trial",
+          "input": "reward_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_timeout_enabled",
+          "to": "window",
+          "input": "condition"
+        },
+        {
+          "from": "window",
+          "port": "window",
+          "to": "trial",
+          "input": "window"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "target",
+          "input": "picture"
+        },
+        {
+          "from": "level",
+          "port": "value",
+          "to": "target",
+          "input": "level"
+        },
+        {
+          "from": "target",
+          "port": "value",
+          "to": "trial",
+          "input": "target"
+        }
+      ],
+      "layout": {
+        "level": {
+          "x": 0,
+          "y": 0
+        },
+        "twitter": {
+          "x": 0,
+          "y": 158
+        },
+        "marmoset": {
+          "x": 0,
+          "y": 716
+        },
+        "config": {
+          "x": 400,
+          "y": 0
+        },
+        "target": {
+          "x": 400,
+          "y": 466
+        },
+        "window": {
+          "x": 900,
+          "y": 0
+        },
+        "trial": {
+          "x": 1260,
+          "y": 0
+        },
+        "touched": {
+          "x": 1660,
+          "y": 0
+        },
+        "settle": {
+          "x": 2060,
+          "y": 0
+        },
+        "move": {
+          "x": 2460,
+          "y": 0
+        }
+      }
+    },
+    "target_position_generalization_training": {
+      "nodes": [
+        {
+          "id": "level",
+          "kind": "level"
+        },
+        {
+          "id": "config",
+          "kind": "config"
+        },
+        {
+          "id": "twitter",
+          "kind": "choice",
+          "names": [
+            "twitter"
+          ],
+          "rows": [
+            [
+              "natural-twitter-1"
+            ],
+            [
+              "natural-twitter-3"
+            ],
+            [
+              "natural-twitter-5"
+            ],
+            [
+              "natural-twitter-7"
+            ],
+            [
+              "natural-twitter-9"
+            ],
+            [
+              "natural-twitter-11"
+            ],
+            [
+              "natural-twitter-13"
+            ],
+            [
+              "natural-twitter-15"
+            ],
+            [
+              "natural-twitter-17"
+            ],
+            [
+              "natural-twitter-19"
+            ]
+          ]
+        },
+        {
+          "id": "trial",
+          "kind": "trial"
+        },
+        {
+          "id": "touched",
+          "kind": "logic",
+          "op": "not"
+        },
+        {
+          "id": "settle",
+          "kind": "rate_settle",
+          "levels": 1,
+          "minTrials": 20,
+          "upRate": 0.8,
+          "downRate": 0,
+          "down": false,
+          "onward": true
+        },
+        {
+          "id": "move",
+          "kind": "move"
+        },
+        {
+          "id": "is_twitter",
+          "kind": "chance",
+          "probability": 0.5
+        },
+        {
+          "id": "cue",
+          "kind": "pick",
+          "names": [
+            "cue"
+          ],
+          "rows": [
+            [
+              "cue_twitter"
+            ],
+            [
+              "cue_tone"
+            ]
+          ]
+        },
+        {
+          "id": "tone_hz",
+          "kind": "random_int",
+          "min": 2000,
+          "max": 10000
+        },
+        {
+          "id": "tone_drawn",
+          "kind": "random_int",
+          "min": 1000,
+          "max": 2000
+        },
+        {
+          "id": "tone_ms",
+          "kind": "python",
+          "name": "whole_tone_units",
+          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
+          "inputs": [
+            "drawn_ms",
+            "unit_ms",
+            "interval_ms"
+          ],
+          "fallback": 1200
+        },
+        {
+          "id": "window",
+          "kind": "pick",
+          "names": [
+            "window"
+          ],
+          "rows": [
+            [
+              "respond_in_time"
+            ],
+            [
+              "respond"
+            ]
+          ]
+        },
+        {
+          "id": "marmoset",
+          "kind": "choice",
+          "names": [
+            "picture"
+          ],
+          "rows": [
+            [
+              "m001"
+            ],
+            [
+              "m002"
+            ]
+          ]
+        },
+        {
+          "id": "synthetic",
+          "kind": "constant",
+          "value": "gfg001"
+        },
+        {
+          "id": "target",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "offset",
+          "kind": "math",
+          "op": "*",
+          "a": 0,
+          "b": 0.16666666666666666
+        },
+        {
+          "id": "left_y",
+          "kind": "math",
+          "op": "-",
+          "a": 0.5,
+          "b": 0
+        },
+        {
+          "id": "right_y",
+          "kind": "math",
+          "op": "+",
+          "a": 0.5,
+          "b": 0
+        },
+        {
+          "id": "target_y",
+          "kind": "select",
+          "type": "number"
+        }
+      ],
+      "edges": [
+        {
+          "from": "level",
+          "port": "value",
+          "to": "config",
+          "input": "level"
+        },
+        {
+          "from": "config",
+          "port": "attention_duration_ms",
+          "to": "trial",
+          "input": "attention_ms"
+        },
+        {
+          "from": "config",
+          "port": "visual_delay_ms",
+          "to": "trial",
+          "input": "visual_delay_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_window_duration_ms",
+          "to": "trial",
+          "input": "reaction_ms"
+        },
+        {
+          "from": "config",
+          "port": "inter_trial_duration_ms",
+          "to": "trial",
+          "input": "inter_trial_ms"
+        },
+        {
+          "from": "twitter",
+          "port": "twitter",
+          "to": "trial",
+          "input": "twitter"
+        },
+        {
+          "from": "trial",
+          "port": "correct",
+          "to": "settle",
+          "input": "hit"
+        },
+        {
+          "from": "trial",
+          "port": "miss",
+          "to": "touched",
+          "input": "a"
+        },
+        {
+          "from": "touched",
+          "port": "result",
+          "to": "settle",
+          "input": "counted"
+        },
+        {
+          "from": "config",
+          "port": "level_count",
+          "to": "settle",
+          "input": "levels"
+        },
+        {
+          "from": "config",
+          "port": "level_up_trial_count_threshold",
+          "to": "settle",
+          "input": "minTrials"
+        },
+        {
+          "from": "config",
+          "port": "level_up_threshold",
+          "to": "settle",
+          "input": "upRate"
+        },
+        {
+          "from": "settle",
+          "port": "action",
+          "to": "move",
+          "input": "action"
+        },
+        {
+          "from": "config",
+          "port": "twitter_trial_probability",
+          "to": "is_twitter",
+          "input": "probability"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "cue",
+          "input": "condition"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.0",
+          "to": "tone_hz",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.1",
+          "to": "tone_hz",
+          "input": "max"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.0",
+          "to": "tone_drawn",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.1",
+          "to": "tone_drawn",
+          "input": "max"
+        },
+        {
+          "from": "tone_drawn",
+          "port": "value",
+          "to": "tone_ms",
+          "input": "drawn_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_unit_duration_ms",
+          "to": "tone_ms",
+          "input": "unit_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_interval_ms",
+          "to": "tone_ms",
+          "input": "interval_ms"
+        },
+        {
+          "from": "tone_hz",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_hz"
+        },
+        {
+          "from": "tone_ms",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_ms"
+        },
+        {
+          "from": "config",
+          "port": "reward_duration_ms",
+          "to": "trial",
+          "input": "reward_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_timeout_enabled",
+          "to": "window",
+          "input": "condition"
+        },
+        {
+          "from": "window",
+          "port": "window",
+          "to": "trial",
+          "input": "window"
+        },
+        {
+          "from": "cue",
+          "port": "cue",
+          "to": "trial",
+          "input": "cue"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "target",
+          "input": "condition"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "target",
+          "input": "yes"
+        },
+        {
+          "from": "synthetic",
+          "port": "value",
+          "to": "target",
+          "input": "no"
+        },
+        {
+          "from": "target",
+          "port": "value",
+          "to": "trial",
+          "input": "target"
+        },
+        {
+          "from": "config",
+          "port": "position_offset_ratio",
+          "to": "offset",
+          "input": "a"
+        },
+        {
+          "from": "offset",
+          "port": "value",
+          "to": "left_y",
+          "input": "b"
+        },
+        {
+          "from": "offset",
+          "port": "value",
+          "to": "right_y",
+          "input": "b"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "target_y",
+          "input": "condition"
+        },
+        {
+          "from": "left_y",
+          "port": "value",
+          "to": "target_y",
+          "input": "yes"
+        },
+        {
+          "from": "right_y",
+          "port": "value",
+          "to": "target_y",
+          "input": "no"
+        },
+        {
+          "from": "target_y",
+          "port": "value",
+          "to": "trial",
+          "input": "target_y"
+        }
+      ],
+      "layout": {
+        "level": {
+          "x": 0,
+          "y": 0
+        },
+        "twitter": {
+          "x": 0,
+          "y": 158
+        },
+        "marmoset": {
+          "x": 0,
+          "y": 716
+        },
+        "synthetic": {
+          "x": 0,
+          "y": 986
+        },
+        "config": {
+          "x": 400,
+          "y": 0
+        },
+        "is_twitter": {
+          "x": 900,
+          "y": 0
+        },
+        "tone_hz": {
+          "x": 900,
+          "y": 186
+        },
+        "tone_drawn": {
+          "x": 900,
+          "y": 400
+        },
+        "window": {
+          "x": 900,
+          "y": 614
+        },
+        "offset": {
+          "x": 900,
+          "y": 912
+        },
+        "cue": {
+          "x": 1300,
+          "y": 0
+        },
+        "tone_ms": {
+          "x": 1300,
+          "y": 298
+        },
+        "target": {
+          "x": 1300,
+          "y": 540
+        },
+        "left_y": {
+          "x": 1300,
+          "y": 782
+        },
+        "right_y": {
+          "x": 1300,
+          "y": 996
+        },
+        "target_y": {
+          "x": 1700,
+          "y": 0
+        },
+        "trial": {
+          "x": 2100,
+          "y": 0
+        },
+        "touched": {
+          "x": 2500,
+          "y": 0
+        },
+        "settle": {
+          "x": 2900,
+          "y": 0
+        },
+        "move": {
+          "x": 3300,
+          "y": 0
+        }
+      }
+    },
+    "visual_two_choice_training": {
+      "nodes": [
+        {
+          "id": "level",
+          "kind": "level"
+        },
+        {
+          "id": "config",
+          "kind": "config"
+        },
+        {
+          "id": "twitter",
+          "kind": "choice",
+          "names": [
+            "twitter"
+          ],
+          "rows": [
+            [
+              "natural-twitter-1"
+            ],
+            [
+              "natural-twitter-3"
+            ],
+            [
+              "natural-twitter-5"
+            ],
+            [
+              "natural-twitter-7"
+            ],
+            [
+              "natural-twitter-9"
+            ],
+            [
+              "natural-twitter-11"
+            ],
+            [
+              "natural-twitter-13"
+            ],
+            [
+              "natural-twitter-15"
+            ],
+            [
+              "natural-twitter-17"
+            ],
+            [
+              "natural-twitter-19"
+            ]
+          ]
+        },
+        {
+          "id": "trial",
+          "kind": "trial"
+        },
+        {
+          "id": "touched",
+          "kind": "logic",
+          "op": "not"
+        },
+        {
+          "id": "settle",
+          "kind": "rate_settle",
+          "levels": 1,
+          "minTrials": 20,
+          "upRate": 0.8,
+          "downRate": 0,
+          "down": false,
+          "onward": true
+        },
+        {
+          "id": "move",
+          "kind": "move"
+        },
+        {
+          "id": "is_twitter",
+          "kind": "chance",
+          "probability": 0.5
+        },
+        {
+          "id": "cue",
+          "kind": "pick",
+          "names": [
+            "cue"
+          ],
+          "rows": [
+            [
+              "cue_twitter"
+            ],
+            [
+              "cue_tone"
+            ]
+          ]
+        },
+        {
+          "id": "tone_hz",
+          "kind": "random_int",
+          "min": 2000,
+          "max": 10000
+        },
+        {
+          "id": "tone_drawn",
+          "kind": "random_int",
+          "min": 1000,
+          "max": 2000
+        },
+        {
+          "id": "tone_ms",
+          "kind": "python",
+          "name": "whole_tone_units",
+          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
+          "inputs": [
+            "drawn_ms",
+            "unit_ms",
+            "interval_ms"
+          ],
+          "fallback": 1200
+        },
+        {
+          "id": "marmoset",
+          "kind": "choice",
+          "names": [
+            "picture"
+          ],
+          "rows": [
+            [
+              "m001"
+            ],
+            [
+              "m002"
+            ]
+          ]
+        },
+        {
+          "id": "synthetic",
+          "kind": "constant",
+          "value": "gfg001"
+        },
+        {
+          "id": "target",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "other",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "distractor",
+          "kind": "format",
+          "template": "{picture}_small_{level}"
+        },
+        {
+          "id": "graded",
+          "kind": "table",
+          "names": [
+            "window",
+            "fast_until_ms",
+            "medium_until_ms",
+            "fast_reward_ms",
+            "medium_reward_ms",
+            "slow_reward_ms"
+          ],
+          "rows": [
+            [
+              "respond",
+              0,
+              0,
+              1000,
+              1000,
+              1000
+            ],
+            [
+              "respond",
+              0,
+              0,
+              1000,
+              1000,
+              1000
+            ],
+            [
+              "respond",
+              0,
+              0,
+              1000,
+              1000,
+              1000
+            ],
+            [
+              "fast",
+              1000,
+              3000,
+              1500,
+              1000,
+              500
+            ]
+          ]
+        },
+        {
+          "id": "arm",
+          "kind": "constant",
+          "value": "arm"
+        },
+        {
+          "id": "after_cue",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "background",
+          "kind": "match",
+          "values": [
+            "background"
+          ]
+        },
+        {
+          "id": "background_rate",
+          "kind": "tally",
+          "window": null
+        }
+      ],
+      "edges": [
+        {
+          "from": "level",
+          "port": "value",
+          "to": "config",
+          "input": "level"
+        },
+        {
+          "from": "config",
+          "port": "attention_duration_ms",
+          "to": "trial",
+          "input": "attention_ms"
+        },
+        {
+          "from": "config",
+          "port": "visual_delay_ms",
+          "to": "trial",
+          "input": "visual_delay_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_window_duration_ms",
+          "to": "trial",
+          "input": "reaction_ms"
+        },
+        {
+          "from": "config",
+          "port": "inter_trial_duration_ms",
+          "to": "trial",
+          "input": "inter_trial_ms"
+        },
+        {
+          "from": "twitter",
+          "port": "twitter",
+          "to": "trial",
+          "input": "twitter"
+        },
+        {
+          "from": "trial",
+          "port": "correct",
+          "to": "settle",
+          "input": "hit"
+        },
+        {
+          "from": "trial",
+          "port": "miss",
+          "to": "touched",
+          "input": "a"
+        },
+        {
+          "from": "touched",
+          "port": "result",
+          "to": "settle",
+          "input": "counted"
+        },
+        {
+          "from": "config",
+          "port": "level_count",
+          "to": "settle",
+          "input": "levels"
+        },
+        {
+          "from": "config",
+          "port": "level_up_trial_count_threshold",
+          "to": "settle",
+          "input": "minTrials"
+        },
+        {
+          "from": "config",
+          "port": "level_up_threshold",
+          "to": "settle",
+          "input": "upRate"
+        },
+        {
+          "from": "settle",
+          "port": "action",
+          "to": "move",
+          "input": "action"
+        },
+        {
+          "from": "config",
+          "port": "twitter_trial_probability",
+          "to": "is_twitter",
+          "input": "probability"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "cue",
+          "input": "condition"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.0",
+          "to": "tone_hz",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.1",
+          "to": "tone_hz",
+          "input": "max"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.0",
+          "to": "tone_drawn",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.1",
+          "to": "tone_drawn",
+          "input": "max"
+        },
+        {
+          "from": "tone_drawn",
+          "port": "value",
+          "to": "tone_ms",
+          "input": "drawn_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_unit_duration_ms",
+          "to": "tone_ms",
+          "input": "unit_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_interval_ms",
+          "to": "tone_ms",
+          "input": "interval_ms"
+        },
+        {
+          "from": "tone_hz",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_hz"
+        },
+        {
+          "from": "tone_ms",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_ms"
+        },
+        {
+          "from": "config",
+          "port": "reward_duration_ms",
+          "to": "trial",
+          "input": "reward_ms"
+        },
+        {
+          "from": "cue",
+          "port": "cue",
+          "to": "trial",
+          "input": "cue"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "target",
+          "input": "condition"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "target",
+          "input": "yes"
+        },
+        {
+          "from": "synthetic",
+          "port": "value",
+          "to": "target",
+          "input": "no"
+        },
+        {
+          "from": "target",
+          "port": "value",
+          "to": "trial",
+          "input": "target"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "other",
+          "input": "condition"
+        },
+        {
+          "from": "synthetic",
+          "port": "value",
+          "to": "other",
+          "input": "yes"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "other",
+          "input": "no"
+        },
+        {
+          "from": "other",
+          "port": "value",
+          "to": "distractor",
+          "input": "picture"
+        },
+        {
+          "from": "level",
+          "port": "value",
+          "to": "distractor",
+          "input": "level"
+        },
+        {
+          "from": "distractor",
+          "port": "value",
+          "to": "trial",
+          "input": "distractor"
+        },
+        {
+          "from": "level",
+          "port": "value",
+          "to": "graded",
+          "input": "level"
+        },
+        {
+          "from": "graded",
+          "port": "window",
+          "to": "trial",
+          "input": "window"
+        },
+        {
+          "from": "graded",
+          "port": "fast_until_ms",
+          "to": "trial",
+          "input": "fast_until_ms"
+        },
+        {
+          "from": "graded",
+          "port": "medium_until_ms",
+          "to": "trial",
+          "input": "medium_until_ms"
+        },
+        {
+          "from": "graded",
+          "port": "fast_reward_ms",
+          "to": "trial",
+          "input": "fast_reward_ms"
+        },
+        {
+          "from": "graded",
+          "port": "medium_reward_ms",
+          "to": "trial",
+          "input": "medium_reward_ms"
+        },
+        {
+          "from": "graded",
+          "port": "slow_reward_ms",
+          "to": "trial",
+          "input": "slow_reward_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_timeout_enabled",
+          "to": "after_cue",
+          "input": "condition"
+        },
+        {
+          "from": "arm",
+          "port": "value",
+          "to": "after_cue",
+          "input": "yes"
+        },
+        {
+          "from": "graded",
+          "port": "window",
+          "to": "after_cue",
+          "input": "no"
+        },
+        {
+          "from": "after_cue",
+          "port": "value",
+          "to": "trial",
+          "input": "after_cue"
+        },
+        {
+          "from": "trial",
+          "port": "state",
+          "to": "background",
+          "input": "value"
+        },
+        {
+          "from": "background",
+          "port": "result",
+          "to": "background_rate",
+          "input": "hit"
+        }
+      ],
+      "layout": {
+        "level": {
+          "x": 0,
+          "y": 0
+        },
+        "twitter": {
+          "x": 0,
+          "y": 158
+        },
+        "marmoset": {
+          "x": 0,
+          "y": 716
+        },
+        "synthetic": {
+          "x": 0,
+          "y": 986
+        },
+        "arm": {
+          "x": 0,
+          "y": 1144
+        },
+        "config": {
+          "x": 400,
+          "y": 0
+        },
+        "graded": {
+          "x": 400,
+          "y": 802
+        },
+        "is_twitter": {
+          "x": 1310,
+          "y": 0
+        },
+        "tone_hz": {
+          "x": 1310,
+          "y": 186
+        },
+        "tone_drawn": {
+          "x": 1310,
+          "y": 400
+        },
+        "after_cue": {
+          "x": 1310,
+          "y": 614
+        },
+        "cue": {
+          "x": 1710,
+          "y": 0
+        },
+        "tone_ms": {
+          "x": 1710,
+          "y": 298
+        },
+        "target": {
+          "x": 1710,
+          "y": 540
+        },
+        "other": {
+          "x": 1710,
+          "y": 782
+        },
+        "distractor": {
+          "x": 2110,
+          "y": 0
+        },
+        "trial": {
+          "x": 2510,
+          "y": 0
+        },
+        "touched": {
+          "x": 2910,
+          "y": 0
+        },
+        "background": {
+          "x": 2910,
+          "y": 186
+        },
+        "settle": {
+          "x": 3310,
+          "y": 0
+        },
+        "background_rate": {
+          "x": 3310,
+          "y": 382
+        },
+        "move": {
+          "x": 3710,
+          "y": 0
+        }
+      }
+    },
+    "visual_category_position_decoupling_training": {
+      "nodes": [
+        {
+          "id": "level",
+          "kind": "level"
+        },
+        {
+          "id": "config",
+          "kind": "config"
+        },
+        {
+          "id": "twitter",
+          "kind": "choice",
+          "names": [
+            "twitter"
+          ],
+          "rows": [
+            [
+              "natural-twitter-1"
+            ],
+            [
+              "natural-twitter-3"
+            ],
+            [
+              "natural-twitter-5"
+            ],
+            [
+              "natural-twitter-7"
+            ],
+            [
+              "natural-twitter-9"
+            ],
+            [
+              "natural-twitter-11"
+            ],
+            [
+              "natural-twitter-13"
+            ],
+            [
+              "natural-twitter-15"
+            ],
+            [
+              "natural-twitter-17"
+            ],
+            [
+              "natural-twitter-19"
+            ]
+          ]
+        },
+        {
+          "id": "trial",
+          "kind": "trial"
+        },
+        {
+          "id": "touched",
+          "kind": "logic",
+          "op": "not"
+        },
+        {
+          "id": "settle",
+          "kind": "rate_settle",
+          "levels": 1,
+          "minTrials": 20,
+          "upRate": 0.8,
+          "downRate": 0,
+          "down": false,
+          "onward": true
+        },
+        {
+          "id": "move",
+          "kind": "move"
+        },
+        {
+          "id": "is_twitter",
+          "kind": "chance",
+          "probability": 0.5
+        },
+        {
+          "id": "cue",
+          "kind": "pick",
+          "names": [
+            "cue"
+          ],
+          "rows": [
+            [
+              "cue_twitter"
+            ],
+            [
+              "cue_tone"
+            ]
+          ]
+        },
+        {
+          "id": "tone_hz",
+          "kind": "random_int",
+          "min": 2000,
+          "max": 10000
+        },
+        {
+          "id": "tone_drawn",
+          "kind": "random_int",
+          "min": 1000,
+          "max": 2000
+        },
+        {
+          "id": "tone_ms",
+          "kind": "python",
+          "name": "whole_tone_units",
+          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
+          "inputs": [
+            "drawn_ms",
+            "unit_ms",
+            "interval_ms"
+          ],
+          "fallback": 1200
+        },
+        {
+          "id": "window",
+          "kind": "pick",
+          "names": [
+            "window"
+          ],
+          "rows": [
+            [
+              "respond_two"
+            ],
+            [
+              "respond_one"
+            ]
+          ]
+        },
+        {
+          "id": "marmoset",
+          "kind": "choice",
+          "names": [
+            "picture",
+            "other"
+          ],
+          "rows": [
+            [
+              "m001",
+              "other_m001"
+            ],
+            [
+              "m002",
+              "other_m002"
+            ]
+          ]
+        },
+        {
+          "id": "synthetic",
+          "kind": "constant",
+          "value": "gfg001"
+        },
+        {
+          "id": "other_synthetic",
+          "kind": "constant",
+          "value": "other_gfg001"
+        },
+        {
+          "id": "target",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "other",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "side",
+          "kind": "choice",
+          "names": [
+            "target_y",
+            "other_y"
+          ],
+          "rows": [
+            [
+              0.3333333333333333,
+              0.6666666666666666
+            ],
+            [
+              0.6666666666666666,
+              0.3333333333333333
+            ]
+          ]
+        },
+        {
+          "id": "arm",
+          "kind": "constant",
+          "value": "arm"
+        },
+        {
+          "id": "after_cue",
+          "kind": "select",
+          "type": "text"
+        }
+      ],
+      "edges": [
+        {
+          "from": "level",
+          "port": "value",
+          "to": "config",
+          "input": "level"
+        },
+        {
+          "from": "config",
+          "port": "attention_duration_ms",
+          "to": "trial",
+          "input": "attention_ms"
+        },
+        {
+          "from": "config",
+          "port": "visual_delay_ms",
+          "to": "trial",
+          "input": "visual_delay_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_window_duration_ms",
+          "to": "trial",
+          "input": "reaction_ms"
+        },
+        {
+          "from": "config",
+          "port": "inter_trial_duration_ms",
+          "to": "trial",
+          "input": "inter_trial_ms"
+        },
+        {
+          "from": "twitter",
+          "port": "twitter",
+          "to": "trial",
+          "input": "twitter"
+        },
+        {
+          "from": "trial",
+          "port": "correct",
+          "to": "settle",
+          "input": "hit"
+        },
+        {
+          "from": "trial",
+          "port": "miss",
+          "to": "touched",
+          "input": "a"
+        },
+        {
+          "from": "touched",
+          "port": "result",
+          "to": "settle",
+          "input": "counted"
+        },
+        {
+          "from": "config",
+          "port": "level_count",
+          "to": "settle",
+          "input": "levels"
+        },
+        {
+          "from": "config",
+          "port": "level_up_trial_count_threshold",
+          "to": "settle",
+          "input": "minTrials"
+        },
+        {
+          "from": "config",
+          "port": "level_up_threshold",
+          "to": "settle",
+          "input": "upRate"
+        },
+        {
+          "from": "settle",
+          "port": "action",
+          "to": "move",
+          "input": "action"
+        },
+        {
+          "from": "config",
+          "port": "twitter_trial_probability",
+          "to": "is_twitter",
+          "input": "probability"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "cue",
+          "input": "condition"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.0",
+          "to": "tone_hz",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.1",
+          "to": "tone_hz",
+          "input": "max"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.0",
+          "to": "tone_drawn",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.1",
+          "to": "tone_drawn",
+          "input": "max"
+        },
+        {
+          "from": "tone_drawn",
+          "port": "value",
+          "to": "tone_ms",
+          "input": "drawn_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_unit_duration_ms",
+          "to": "tone_ms",
+          "input": "unit_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_interval_ms",
+          "to": "tone_ms",
+          "input": "interval_ms"
+        },
+        {
+          "from": "tone_hz",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_hz"
+        },
+        {
+          "from": "tone_ms",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_ms"
+        },
+        {
+          "from": "config",
+          "port": "reward_duration_ms",
+          "to": "trial",
+          "input": "reward_ms"
+        },
+        {
+          "from": "cue",
+          "port": "cue",
+          "to": "trial",
+          "input": "cue"
+        },
+        {
+          "from": "config",
+          "port": "two_choice",
+          "to": "window",
+          "input": "condition"
+        },
+        {
+          "from": "window",
+          "port": "window",
+          "to": "trial",
+          "input": "window"
+        },
+        {
+          "from": "config",
+          "port": "reaction_timeout_enabled",
+          "to": "after_cue",
+          "input": "condition"
+        },
+        {
+          "from": "arm",
+          "port": "value",
+          "to": "after_cue",
+          "input": "yes"
+        },
+        {
+          "from": "window",
+          "port": "window",
+          "to": "after_cue",
+          "input": "no"
+        },
+        {
+          "from": "after_cue",
+          "port": "value",
+          "to": "trial",
+          "input": "after_cue"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "target",
+          "input": "condition"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "target",
+          "input": "yes"
+        },
+        {
+          "from": "synthetic",
+          "port": "value",
+          "to": "target",
+          "input": "no"
+        },
+        {
+          "from": "target",
+          "port": "value",
+          "to": "trial",
+          "input": "target"
+        },
+        {
+          "from": "is_twitter",
+          "port": "value",
+          "to": "other",
+          "input": "condition"
+        },
+        {
+          "from": "other_synthetic",
+          "port": "value",
+          "to": "other",
+          "input": "yes"
+        },
+        {
+          "from": "marmoset",
+          "port": "other",
+          "to": "other",
+          "input": "no"
+        },
+        {
+          "from": "other",
+          "port": "value",
+          "to": "trial",
+          "input": "other"
+        },
+        {
+          "from": "side",
+          "port": "target_y",
+          "to": "trial",
+          "input": "target_y"
+        },
+        {
+          "from": "side",
+          "port": "other_y",
+          "to": "trial",
+          "input": "other_y"
+        }
+      ],
+      "layout": {
+        "level": {
+          "x": 0,
+          "y": 0
+        },
+        "twitter": {
+          "x": 0,
+          "y": 158
+        },
+        "marmoset": {
+          "x": 0,
+          "y": 716
+        },
+        "synthetic": {
+          "x": 0,
+          "y": 1014
+        },
+        "other_synthetic": {
+          "x": 0,
+          "y": 1172
+        },
+        "side": {
+          "x": 0,
+          "y": 1330
+        },
+        "arm": {
+          "x": 0,
+          "y": 1628
+        },
+        "config": {
+          "x": 470,
+          "y": 0
+        },
+        "is_twitter": {
+          "x": 970,
+          "y": 0
+        },
+        "tone_hz": {
+          "x": 970,
+          "y": 186
+        },
+        "tone_drawn": {
+          "x": 970,
+          "y": 400
+        },
+        "window": {
+          "x": 970,
+          "y": 614
+        },
+        "cue": {
+          "x": 1370,
+          "y": 0
+        },
+        "tone_ms": {
+          "x": 1370,
+          "y": 298
+        },
+        "target": {
+          "x": 1370,
+          "y": 540
+        },
+        "other": {
+          "x": 1370,
+          "y": 782
+        },
+        "after_cue": {
+          "x": 1370,
+          "y": 1024
+        },
+        "trial": {
+          "x": 1770,
+          "y": 0
+        },
+        "touched": {
+          "x": 2170,
+          "y": 0
+        },
+        "settle": {
+          "x": 2570,
+          "y": 0
+        },
+        "move": {
+          "x": 2970,
+          "y": 0
+        }
+      }
+    },
+    "twitter_category_boundary_mapping": {
+      "nodes": [
+        {
+          "id": "config",
+          "kind": "config"
+        },
+        {
+          "id": "twitter",
+          "kind": "choice",
+          "names": [
+            "twitter"
+          ],
+          "rows": [
+            [
+              "natural-twitter-1"
+            ],
+            [
+              "natural-twitter-3"
+            ],
+            [
+              "natural-twitter-5"
+            ],
+            [
+              "natural-twitter-7"
+            ],
+            [
+              "natural-twitter-9"
+            ],
+            [
+              "natural-twitter-11"
+            ],
+            [
+              "natural-twitter-13"
+            ],
+            [
+              "natural-twitter-15"
+            ],
+            [
+              "natural-twitter-17"
+            ],
+            [
+              "natural-twitter-19"
+            ]
+          ]
+        },
+        {
+          "id": "trial",
+          "kind": "trial"
+        },
+        {
+          "id": "move",
+          "kind": "move"
+        },
+        {
+          "id": "natural",
+          "kind": "chance",
+          "probability": 0.1
+        },
+        {
+          "id": "rest",
+          "kind": "math",
+          "op": "-",
+          "a": 1,
+          "b": 0
+        },
+        {
+          "id": "tone_share",
+          "kind": "math",
+          "op": "/",
+          "a": 0,
+          "b": 1
+        },
+        {
+          "id": "tone",
+          "kind": "chance",
+          "probability": 0.5
+        },
+        {
+          "id": "cue_natural",
+          "kind": "constant",
+          "value": "cue_natural"
+        },
+        {
+          "id": "cue_tone",
+          "kind": "constant",
+          "value": "cue_tone"
+        },
+        {
+          "id": "cue_synthetic",
+          "kind": "constant",
+          "value": "cue_synthetic"
+        },
+        {
+          "id": "not_natural",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "cue",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "is_tone",
+          "kind": "match",
+          "values": [
+            "cue_tone"
+          ]
+        },
+        {
+          "id": "marmoset",
+          "kind": "choice",
+          "names": [
+            "picture",
+            "other"
+          ],
+          "rows": [
+            [
+              "m001",
+              "other_m001"
+            ],
+            [
+              "m002",
+              "other_m002"
+            ]
+          ]
+        },
+        {
+          "id": "synthetic",
+          "kind": "constant",
+          "value": "gfg001"
+        },
+        {
+          "id": "other_synthetic",
+          "kind": "constant",
+          "value": "other_gfg001"
+        },
+        {
+          "id": "target",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "distractor",
+          "kind": "select",
+          "type": "text"
+        },
+        {
+          "id": "synthetic_twitter",
+          "kind": "python",
+          "name": "make_synthetic_twitter",
+          "code": "def make_synthetic_twitter(cue):\n    # The next row of the grid of synthetic twitters, built and played by the trial.\n    ...\n",
+          "inputs": [
+            "cue"
+          ],
+          "fallback": ""
+        },
+        {
+          "id": "tone_hz",
+          "kind": "random_int",
+          "min": 2000,
+          "max": 10000
+        },
+        {
+          "id": "tone_drawn",
+          "kind": "random_int",
+          "min": 1000,
+          "max": 2000
+        },
+        {
+          "id": "tone_ms",
+          "kind": "python",
+          "name": "whole_tone_units",
+          "code": "def whole_tone_units(drawn_ms, unit_ms, interval_ms):\n    cycles, rest = divmod(drawn_ms, unit_ms + interval_ms)\n    return cycles * (unit_ms + interval_ms) + (unit_ms if rest >= unit_ms else 0)\n",
+          "inputs": [
+            "drawn_ms",
+            "unit_ms",
+            "interval_ms"
+          ],
+          "fallback": 1200
+        }
+      ],
+      "edges": [
+        {
+          "from": "config",
+          "port": "attention_duration_ms",
+          "to": "trial",
+          "input": "attention_ms"
+        },
+        {
+          "from": "config",
+          "port": "visual_delay_ms",
+          "to": "trial",
+          "input": "visual_delay_ms"
+        },
+        {
+          "from": "config",
+          "port": "reaction_window_duration_ms",
+          "to": "trial",
+          "input": "reaction_ms"
+        },
+        {
+          "from": "config",
+          "port": "inter_trial_duration_ms",
+          "to": "trial",
+          "input": "inter_trial_ms"
+        },
+        {
+          "from": "config",
+          "port": "fast_response_threshold_ms",
+          "to": "trial",
+          "input": "fast_until_ms"
+        },
+        {
+          "from": "config",
+          "port": "medium_response_threshold_ms",
+          "to": "trial",
+          "input": "medium_until_ms"
+        },
+        {
+          "from": "config",
+          "port": "fast_reward_duration_ms",
+          "to": "trial",
+          "input": "fast_reward_ms"
+        },
+        {
+          "from": "config",
+          "port": "medium_reward_duration_ms",
+          "to": "trial",
+          "input": "medium_reward_ms"
+        },
+        {
+          "from": "config",
+          "port": "slow_reward_duration_ms",
+          "to": "trial",
+          "input": "slow_reward_ms"
+        },
+        {
+          "from": "twitter",
+          "port": "twitter",
+          "to": "trial",
+          "input": "twitter"
+        },
+        {
+          "from": "config",
+          "port": "natural_twitter_probability",
+          "to": "natural",
+          "input": "probability"
+        },
+        {
+          "from": "config",
+          "port": "natural_twitter_probability",
+          "to": "rest",
+          "input": "b"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_probability",
+          "to": "tone_share",
+          "input": "a"
+        },
+        {
+          "from": "rest",
+          "port": "value",
+          "to": "tone_share",
+          "input": "b"
+        },
+        {
+          "from": "tone_share",
+          "port": "value",
+          "to": "tone",
+          "input": "probability"
+        },
+        {
+          "from": "tone",
+          "port": "value",
+          "to": "not_natural",
+          "input": "condition"
+        },
+        {
+          "from": "cue_tone",
+          "port": "value",
+          "to": "not_natural",
+          "input": "yes"
+        },
+        {
+          "from": "cue_synthetic",
+          "port": "value",
+          "to": "not_natural",
+          "input": "no"
+        },
+        {
+          "from": "natural",
+          "port": "value",
+          "to": "cue",
+          "input": "condition"
+        },
+        {
+          "from": "cue_natural",
+          "port": "value",
+          "to": "cue",
+          "input": "yes"
+        },
+        {
+          "from": "not_natural",
+          "port": "value",
+          "to": "cue",
+          "input": "no"
+        },
+        {
+          "from": "cue",
+          "port": "value",
+          "to": "trial",
+          "input": "cue"
+        },
+        {
+          "from": "cue",
+          "port": "value",
+          "to": "synthetic_twitter",
+          "input": "cue"
+        },
+        {
+          "from": "cue",
+          "port": "value",
+          "to": "is_tone",
+          "input": "value"
+        },
+        {
+          "from": "is_tone",
+          "port": "result",
+          "to": "target",
+          "input": "condition"
+        },
+        {
+          "from": "synthetic",
+          "port": "value",
+          "to": "target",
+          "input": "yes"
+        },
+        {
+          "from": "marmoset",
+          "port": "picture",
+          "to": "target",
+          "input": "no"
+        },
+        {
+          "from": "target",
+          "port": "value",
+          "to": "trial",
+          "input": "target"
+        },
+        {
+          "from": "is_tone",
+          "port": "result",
+          "to": "distractor",
+          "input": "condition"
+        },
+        {
+          "from": "marmoset",
+          "port": "other",
+          "to": "distractor",
+          "input": "yes"
+        },
+        {
+          "from": "other_synthetic",
+          "port": "value",
+          "to": "distractor",
+          "input": "no"
+        },
+        {
+          "from": "distractor",
+          "port": "value",
+          "to": "trial",
+          "input": "distractor"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.0",
+          "to": "tone_hz",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_frequency_range_hz.1",
+          "to": "tone_hz",
+          "input": "max"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.0",
+          "to": "tone_drawn",
+          "input": "min"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_duration_range_ms.1",
+          "to": "tone_drawn",
+          "input": "max"
+        },
+        {
+          "from": "tone_drawn",
+          "port": "value",
+          "to": "tone_ms",
+          "input": "drawn_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_unit_duration_ms",
+          "to": "tone_ms",
+          "input": "unit_ms"
+        },
+        {
+          "from": "config",
+          "port": "pure_tone_interval_ms",
+          "to": "tone_ms",
+          "input": "interval_ms"
+        },
+        {
+          "from": "tone_hz",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_hz"
+        },
+        {
+          "from": "tone_ms",
+          "port": "value",
+          "to": "trial",
+          "input": "tone_ms"
+        }
+      ],
+      "layout": {
+        "config": {
+          "x": 0,
+          "y": 0
+        },
+        "twitter": {
+          "x": 0,
+          "y": 690
+        },
+        "move": {
+          "x": 0,
+          "y": 1248
+        },
+        "cue_natural": {
+          "x": 0,
+          "y": 1576
+        },
+        "cue_tone": {
+          "x": 0,
+          "y": 1734
+        },
+        "cue_synthetic": {
+          "x": 0,
+          "y": 1892
+        },
+        "marmoset": {
+          "x": 0,
+          "y": 2050
+        },
+        "synthetic": {
+          "x": 0,
+          "y": 2348
+        },
+        "other_synthetic": {
+          "x": 0,
+          "y": 2506
+        },
+        "natural": {
+          "x": 500,
+          "y": 0
+        },
+        "rest": {
+          "x": 500,
+          "y": 186
+        },
+        "tone_hz": {
+          "x": 500,
+          "y": 400
+        },
+        "tone_drawn": {
+          "x": 500,
+          "y": 614
+        },
+        "tone_share": {
+          "x": 900,
+          "y": 0
+        },
+        "tone_ms": {
+          "x": 900,
+          "y": 214
+        },
+        "tone": {
+          "x": 1300,
+          "y": 0
+        },
+        "not_natural": {
+          "x": 1700,
+          "y": 0
+        },
+        "cue": {
+          "x": 2100,
+          "y": 0
+        },
+        "is_tone": {
+          "x": 2500,
+          "y": 0
+        },
+        "synthetic_twitter": {
+          "x": 2500,
+          "y": 186
+        },
+        "target": {
+          "x": 2900,
+          "y": 0
+        },
+        "distractor": {
+          "x": 2900,
+          "y": 242
+        },
+        "trial": {
+          "x": 3300,
+          "y": 0
+        }
+      }
+    }
+  },
+  "configs": {
+    "touchscreen_training": {
+      "fields": {
+        "inter_trial_duration_ms": 2000,
+        "reward_duration_ms": 1000,
+        "attention_duration_ms": 1000,
+        "visual_delay_ms": 500,
+        "border_width": 40,
+        "level_up_threshold": 0.8,
+        "level_up_trial_count_threshold": 200
+      },
+      "levels": [
+        {
+          "reaction_window_duration_ms": 5000,
+          "target_size_ratio": 0.4,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "reaction_window_duration_ms": 5000,
+          "target_size_ratio": 0.3,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "reaction_window_duration_ms": 5000,
+          "target_size_ratio": 0.25,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "reaction_window_duration_ms": 5000,
+          "target_size_ratio": 0.2,
+          "reaction_timeout_enabled": true
+        }
+      ]
+    },
+    "target_position_generalization_training": {
+      "fields": {
+        "inter_trial_duration_ms": 5000,
+        "reward_duration_ms": 1000,
+        "attention_duration_ms": 1000,
+        "visual_delay_ms": 500,
+        "pure_tone_frequency_range_hz.0": 2000,
+        "pure_tone_frequency_range_hz.1": 10000,
+        "pure_tone_unit_duration_ms": 200,
+        "pure_tone_interval_ms": 200,
+        "pure_tone_duration_range_ms.0": 1000,
+        "pure_tone_duration_range_ms.1": 2000,
+        "border_width": 40,
+        "level_up_threshold": 0.8,
+        "level_up_trial_count_threshold": 20
+      },
+      "levels": [
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "position_offset_ratio": 0,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "position_offset_ratio": 0.3333333333333333,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "position_offset_ratio": 0.6666666666666666,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "position_offset_ratio": 1,
+          "reaction_timeout_enabled": true
+        }
+      ]
+    },
+    "visual_two_choice_training": {
+      "fields": {
+        "inter_trial_duration_ms": 5000,
+        "reward_duration_ms": 1000,
+        "attention_duration_ms": 1000,
+        "visual_delay_ms": 500,
+        "pure_tone_frequency_range_hz.0": 2000,
+        "pure_tone_frequency_range_hz.1": 10000,
+        "pure_tone_unit_duration_ms": 200,
+        "pure_tone_interval_ms": 200,
+        "pure_tone_duration_range_ms.0": 1000,
+        "pure_tone_duration_range_ms.1": 2000,
+        "border_width": 40,
+        "level_up_threshold": 0.8,
+        "level_up_trial_count_threshold": 20
+      },
+      "levels": [
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "distractor_scale": 0.25,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "distractor_scale": 0.5,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "distractor_scale": 0.75,
+          "reaction_timeout_enabled": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "distractor_scale": 1,
+          "reaction_timeout_enabled": true,
+          "response_reward.fast_threshold_ms": 1000,
+          "response_reward.medium_threshold_ms": 3000,
+          "response_reward.fast_duration_ms": 1500,
+          "response_reward.medium_duration_ms": 1000,
+          "response_reward.slow_duration_ms": 500
+        }
+      ]
+    },
+    "visual_category_position_decoupling_training": {
+      "fields": {
+        "inter_trial_duration_ms": 5000,
+        "reward_duration_ms": 1000,
+        "attention_duration_ms": 1000,
+        "visual_delay_ms": 500,
+        "pure_tone_frequency_range_hz.0": 2000,
+        "pure_tone_frequency_range_hz.1": 10000,
+        "pure_tone_unit_duration_ms": 200,
+        "pure_tone_interval_ms": 200,
+        "pure_tone_duration_range_ms.0": 1000,
+        "pure_tone_duration_range_ms.1": 2000,
+        "border_width": 40,
+        "level_up_threshold": 0.8,
+        "level_up_trial_count_threshold": 20
+      },
+      "levels": [
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "reaction_timeout_enabled": true,
+          "two_choice": false
+        },
+        {
+          "twitter_trial_probability": 0.5,
+          "reaction_window_duration_ms": 5000,
+          "reaction_timeout_enabled": true,
+          "two_choice": true
+        }
+      ]
+    },
+    "twitter_category_boundary_mapping": {
+      "fields": {
+        "inter_trial_duration_ms": 5000,
+        "reward_duration_ms": 1000,
+        "attention_duration_ms": 1000,
+        "visual_delay_ms": 500,
+        "natural_twitter_probability": 0.1,
+        "pure_tone_probability": 0.1,
+        "synthetic_twitter_probability": 0.8,
+        "pure_tone_frequency_range_hz.0": 2000,
+        "pure_tone_frequency_range_hz.1": 10000,
+        "pure_tone_unit_duration_ms": 200,
+        "pure_tone_interval_ms": 200,
+        "pure_tone_duration_range_ms.0": 1000,
+        "pure_tone_duration_range_ms.1": 2000,
+        "reaction_window_duration_ms": 5000,
+        "fast_response_threshold_ms": 1000,
+        "medium_response_threshold_ms": 3000,
+        "fast_reward_duration_ms": 1500,
+        "medium_reward_duration_ms": 1000,
+        "slow_reward_duration_ms": 500,
+        "border_width": 40
+      },
+      "levels": []
+    }
+  }
+}

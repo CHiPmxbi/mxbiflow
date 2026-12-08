@@ -73,6 +73,8 @@ dev = [
 
 # The experiment format is defined in cogforge; `uv run datamodel-codegen` regenerates the
 # models after copying a new cogforge schema/experiment.schema.json over the input file.
+# A stage flow's models (src/mxbiflow/flow/models.py) come from cogforge's
+# schema/flow.schema.json the same way, with `--input` and `--output` given; see mxbiflow.flow.
 [tool.datamodel-codegen]
 input = "src/mxbiflow/statemachine/experiment.schema.json"
 input-file-type = "jsonschema"
