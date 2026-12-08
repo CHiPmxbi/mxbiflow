@@ -2,7 +2,9 @@
 
 The fixtures are cogforge's examples (``src/model/flow-example.ts`` and
 ``flow-example-2ac.ts`` on its ``stage-flow`` branch), written out as JSON: a stage with
-its flow, and the 2AC stages with their flows and default configurations.
+its flow, and the 2AC stages with their flows and default configurations. The 2AC flows
+call a function of ``mxbiflow.flow.examples``, which mxbiflow's own ``pyproject.toml``
+names.
 """
 
 import json
@@ -21,9 +23,11 @@ from mxbiflow.flow import (
     StageFlow,
     decide,
     ended,
+    load_functions,
     prepare,
 )
 from mxbiflow.flow.evaluate import Outcome
+from mxbiflow.flow.examples import whole_tone_units
 from mxbiflow.flow.models import RateSettleNode, TableNode
 from mxbiflow.statemachine.models import Stage
 from mxbiflow.statemachine.runner import default_values
@@ -33,6 +37,7 @@ EXAMPLE: dict[str, Any] = json.loads((FIXTURES / "two_pictures.json").read_text(
 STAGE = Stage.model_validate(EXAMPLE["stage"])
 FLOW = StageFlow.model_validate(EXAMPLE["flow"])
 TWO_AC: dict[str, Any] = json.loads((FIXTURES / "2ac.json").read_text())
+FUNCTIONS = load_functions(start=Path(__file__).parent)
 
 
 def dice(*numbers: float) -> Callable[[], float]:
@@ -422,8 +427,36 @@ class TwoAcTests(unittest.TestCase):
                             level=level,
                             memory={},
                             config=config,
+                            functions=FUNCTIONS,
                             draw=dice(draw),
                         )
+
+    def test_the_tone_train_is_cut_to_whole_tones_by_the_example_function(
+        self,
+    ) -> None:
+        name = "visual_two_choice_training"
+        stage = Stage.model_validate(
+            next(raw for raw in TWO_AC["stages"] if raw["name"] == name)
+        )
+        flow = StageFlow.model_validate(TWO_AC["flows"][name])
+        config = StageConfig.model_validate(TWO_AC["configs"][name])
+        prepared = prepare(
+            flow,
+            stage,
+            level=1,
+            memory={},
+            config=config,
+            functions=FUNCTIONS,
+            draw=dice(0.37),
+        )
+        drawn = prepared.trace["tone_drawn"]["value"]
+        unit = config.fields["pure_tone_unit_duration_ms"]
+        interval = config.fields["pure_tone_interval_ms"]
+        assert isinstance(drawn, int) and isinstance(unit, float | int)
+        assert isinstance(interval, float | int)
+        expected = whole_tone_units(drawn_ms=drawn, unit_ms=unit, interval_ms=interval)
+        self.assertEqual(prepared.values["tone_ms"], expected)
+        self.assertNotEqual(drawn, expected)
 
     def test_a_settlement_counts_only_the_trials_where_the_screen_was_touched(
         self,

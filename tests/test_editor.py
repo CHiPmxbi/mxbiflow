@@ -200,3 +200,43 @@ class EditorTests(unittest.TestCase):
                 }
             )
             self.assertIn("without an outcome", ws.receive_json()["message"])
+
+    def test_the_functions_of_the_project_it_runs_in(self) -> None:
+        # The tests run in mxbiflow's repository, whose pyproject.toml names its examples.
+        two_ac: dict[str, Any] = json.loads(
+            (Path(__file__).parent / "fixtures" / "flows" / "2ac.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        name = "visual_two_choice_training"
+        with self.connect() as ws:
+            ws.receive_json()
+            # A flow that calls one loads them when first asked to run.
+            ws.send_json(
+                {
+                    "kind": "prepare",
+                    "stage": next(s for s in two_ac["stages"] if s["name"] == name),
+                    "flow": two_ac["flows"][name],
+                    "level": 1,
+                    "memory": {},
+                    "config": two_ac["configs"][name],
+                }
+            )
+            prepared = ws.receive_json()
+            self.assertEqual(prepared["kind"], "prepared")
+            self.assertIn("tone_ms", prepared["trace"])
+            ws.send_json({"kind": "functions"})
+            reply = ws.receive_json()
+        self.assertEqual(reply["kind"], "functions")
+        self.assertEqual(reply["modules"], ["mxbiflow.flow.examples"])
+        self.assertEqual(reply["problems"], [])
+        [function] = reply["functions"]
+        self.assertEqual(function["name"], "whole_tone_units")
+        self.assertEqual(
+            [(port["name"], port["type"]) for port in function["inputs"]],
+            [("drawn_ms", "number"), ("unit_ms", "number"), ("interval_ms", "number")],
+        )
+        self.assertEqual(
+            function["outputs"],
+            [{"name": "value", "type": "number", "optional": False}],
+        )

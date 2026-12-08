@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from ..statemachine.models import Stage
 from ..statemachine.runner import Values, default_values
 from ..statemachine.validate import value_problems
+from .functions import NO_FUNCTIONS, FlowValue, FunctionError, Functions
 from .models import (
     ChanceNode,
     ChoiceNode,
@@ -27,13 +28,13 @@ from .models import (
     FirstNode,
     FlowAction,
     FormatNode,
+    FunctionNode,
     LevelNode,
     LogicNode,
     MatchNode,
     MathNode,
     MoveNode,
     PickNode,
-    PythonNode,
     RandomIntNode,
     RateSettleNode,
     SelectNode,
@@ -63,12 +64,11 @@ type Node = (
     | RateSettleNode
     | WhenNode
     | FirstNode
-    | PythonNode
+    | FunctionNode
     | TrialNode
     | MoveNode
 )
 type RowsNode = TableNode | ChoiceNode | PickNode
-type FlowValue = bool | int | float | str
 type Outputs = dict[str, FlowValue]
 #: What every evaluated node gave, by node id and output.
 type Trace = dict[str, Outputs]
@@ -160,12 +160,21 @@ def prepare(
     level: int,
     memory: Memory,
     config: StageConfig | None,
+    functions: Functions = NO_FUNCTIONS,
     draw: Callable[[], float] = random.random,
 ) -> Prepared:
     """The next trial's values: the machine's defaults, with what leads into the Trial
-    node. Values the machine cannot take are an error, as is a flow that cannot run."""
+    node. Values the machine cannot take are an error, as is a flow that cannot run.
+    ``functions`` are those function nodes call."""
     evaluation = _Evaluation(
-        flow, stage, level=level, memory=memory, config=config, ended=None, draw=draw
+        flow,
+        stage,
+        level=level,
+        memory=memory,
+        config=config,
+        functions=functions,
+        ended=None,
+        draw=draw,
     )
     trial = _only(flow, TrialNode, "trial")
     values: Values = {**default_values(stage.machine), **evaluation.end_inputs(trial)}
@@ -185,6 +194,7 @@ def decide(
     config: StageConfig | None,
     ended: Ended,
     prepared: Trace,
+    functions: Functions = NO_FUNCTIONS,
     draw: Callable[[], float] = random.random,
 ) -> Decided:
     """How the animal moves after the trial that has just ended. ``prepared`` is what the
@@ -196,6 +206,7 @@ def decide(
         level=level,
         memory=memory,
         config=config,
+        functions=functions,
         ended=ended,
         draw=draw,
         given=prepared,
@@ -227,6 +238,7 @@ class _Evaluation:
         level: int,
         memory: Mapping[str, JsonValue],
         config: StageConfig | None,
+        functions: Functions,
         ended: Ended | None,
         draw: Callable[[], float],
         given: Mapping[str, Outputs] | None = None,
@@ -236,6 +248,7 @@ class _Evaluation:
         self.level = level
         self.memory = dict(memory)
         self.config = config
+        self.functions = functions
         self.ended = ended
         self.draw = draw
         self.trace = {node: dict(outputs) for node, outputs in (given or {}).items()}
@@ -392,9 +405,8 @@ class _Evaluation:
             case FirstNode():
                 a = self._need(node, "a", "text")
                 return {"action": a if a != "none" else self._need(node, "b", "text")}
-            case PythonNode():
-                # The node's own code is not run yet: it gives the value written in it.
-                return {"value": node.fallback}
+            case FunctionNode():
+                return self._function(node)
             case TrialNode():
                 if self.ended is None:
                     raise FlowError(node.id, "no trial has ended")
@@ -416,6 +428,28 @@ class _Evaluation:
             raise FlowError(node.id, f"the configuration has no level {text(level)}")
         # A value a level does not have is an error when used, never another level's.
         return {**fields, "level_count": len(levels), **levels[int(level) - 1]}
+
+    def _function(self, node: FunctionNode) -> Outputs:
+        try:
+            function = self.functions.find(node.module, node.name)
+        except FunctionError as error:
+            raise FlowError(node.id, str(error)) from error
+        names = {port.name for port in function.inputs}
+        # A connection into an input the function no longer has: the file changed.
+        for edge in self.flow.edges:
+            if edge.to == node.id and edge.input not in names:
+                raise FlowError(node.id, f'{function.name} has no input "{edge.input}"')
+        inputs: Outputs = {}
+        for port in function.inputs:
+            value = self._input(node, port.name)
+            if value is not None:
+                inputs[port.name] = value
+            elif not port.optional:
+                raise FlowError(node.id, f'input "{port.name}" is not connected')
+        try:
+            return function.call(inputs)
+        except FunctionError as error:
+            raise FlowError(node.id, str(error)) from error
 
     def _math(self, node: MathNode) -> float:
         a = self._field(node, "a", node.a)

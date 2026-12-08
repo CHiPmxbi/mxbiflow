@@ -198,17 +198,15 @@ class FirstNode(BaseModel):
     kind: Literal["first"]
 
 
-class PythonNode(BaseModel):
+class FunctionNode(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         populate_by_name=True,
     )
     id: Annotated[str, Field(min_length=1)]
-    kind: Literal["python"]
-    name: str
-    code: str
-    inputs: list[Annotated[str, StringConstraints(min_length=1)]]
-    fallback: float | str
+    kind: Literal["function"]
+    module: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(min_length=1)]
 
 
 class TrialNode(BaseModel):
@@ -317,7 +315,7 @@ class StageFlow(BaseModel):
         | RateSettleNode
         | WhenNode
         | FirstNode
-        | PythonNode
+        | FunctionNode
         | TrialNode
         | MoveNode
     ]

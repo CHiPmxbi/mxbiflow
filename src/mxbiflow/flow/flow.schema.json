@@ -64,7 +64,7 @@
                 "$ref": "#/$defs/FirstNode"
               },
               {
-                "$ref": "#/$defs/PythonNode"
+                "$ref": "#/$defs/FunctionNode"
               },
               {
                 "$ref": "#/$defs/TrialNode"
@@ -662,7 +662,7 @@
       ],
       "additionalProperties": false
     },
-    "PythonNode": {
+    "FunctionNode": {
       "type": "object",
       "properties": {
         "id": {
@@ -671,35 +671,22 @@
         },
         "kind": {
           "type": "string",
-          "const": "python"
+          "const": "function"
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1
         },
         "name": {
-          "type": "string"
-        },
-        "code": {
-          "type": "string"
-        },
-        "inputs": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "fallback": {
-          "type": [
-            "number",
-            "string"
-          ]
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
         "id",
         "kind",
-        "name",
-        "code",
-        "inputs",
-        "fallback"
+        "module",
+        "name"
       ],
       "additionalProperties": false
     },

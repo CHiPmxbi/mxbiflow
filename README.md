@@ -569,6 +569,21 @@ animal's levels and what the flows remember, and sends them with each request.
 `mxbiflow/flow/models.py` is generated from cogforge's `schema/flow.schema.json`, as
 `models.py` is from the experiment schema.
 
+A flow's own Python is a function of one of the project's modules, named in its
+`pyproject.toml`:
+
+```toml
+[tool.mxbiflow]
+flow-nodes = ["twoac.nodes"]
+```
+
+Every public function of such a module is a node the editor offers. Its annotated
+parameters (`float`, `int`, `bool`, `str` or `FlowAction`) are the node's inputs, one with
+a default optional; what it returns is its output, or a dataclass of them. The editor
+reloads the modules when asked, so a changed file is seen without restarting
+(`mxbiflow.flow.functions`). mxbiflow's own `pyproject.toml` names
+`mxbiflow.flow.examples`, which the 2AC example calls.
+
 ```
 uv run mxbiflow editor --ui ../cogforge/dist                    # cogforge built with `bun run build`
 uv run mxbiflow editor --dev http://localhost:5180 --port 5190  # with cogforge's `bun run dev`

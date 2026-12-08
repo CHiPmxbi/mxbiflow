@@ -21,7 +21,8 @@ async def editor_socket(websocket: WebSocket) -> None:
     """One editor's trials: hello, then one reply to every request, in order."""
     hello = Hello(mxbiflow=version("mxbiflow"))
     await websocket.send_text(hello.model_dump_json(by_alias=True))
-    session = Session()
+    # The project is where the editor runs: `mxbiflow editor` is run in it.
+    session = Session(project=Path.cwd())
     try:
         while True:
             await websocket.send_text(_reply(session, await websocket.receive_text()))
