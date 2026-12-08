@@ -1,7 +1,8 @@
-"""Runs one trial of a machine, as cogforge's ``src/model/simulate.ts`` does.
+"""Runs one trial of a machine: the reference for what the format means.
 
-A port with the same semantics, so both pass cogforge's conformance cases, by the rules
-of the format: events are handled one at a time in order of their time; a state's
+cogforge's editor runs its trials here (``mxbiflow editor``), and the conformance cases
+(``conformance``) hold what it gives, for other implementations to check against. By the
+rules of the format: events are handled one at a time in order of their time; a state's
 transitions are tried before its groups' from the innermost outwards; a transition runs
 the state's ``onExit``, the ``onExit`` of the groups it leaves (inside out), its own
 actions, the ``onEntry`` of the groups it enters (outside in) and the state's
@@ -91,6 +92,31 @@ class Edge:
     t: float
     output: str
     high: bool
+
+
+@dataclass(frozen=True)
+class Level:
+    """A change of an input's level."""
+
+    t: float
+    input: str
+    high: bool
+
+
+class HostKind(StrEnum):
+    #: The machine tells the host to show, hide, clear, play or stop a stimulus.
+    INSTRUCTION = "instruction"
+    #: The host sends an event: a touch, or one of its own.
+    EVENT = "event"
+
+
+@dataclass(frozen=True)
+class HostMark:
+    """What the host does or is told during a trial."""
+
+    t: float
+    kind: HostKind
+    text: str
 
 
 class TrialError(StrEnum):
@@ -208,6 +234,12 @@ class Trial:
         self.outputs: dict[str, bool] = dict.fromkeys(machine.channels.outputs, False)
         #: Every change of an output so far.
         self.changes: list[Edge] = []
+        #: Every input's level at the start, then every change of one.
+        self.levels: list[Level] = [
+            Level(t, name, high) for name, high in self.inputs.items()
+        ]
+        #: The host's instructions and events, in order.
+        self.host_marks: list[HostMark] = []
         #: Timed edges still to come, in order of their time.
         self.queue: list[Edge] = []
         #: Stimuli on the screen, in the order they were shown (the last on top).
@@ -217,10 +249,12 @@ class Trial:
         self.counters: dict[str, int] = {}
         self.log: list[LogEntry] = []
 
+        #: The photodiode's coming changes: the host flashes its patch for one frame on
+        #: every change of the screen, seen one frame later.
+        self.flashes: list[tuple[float, bool]] = []
+
         # Running timers: when they are done.
         self._timers: dict[str, float] = {}
-        # The photodiode's coming changes.
-        self._flashes: list[tuple[float, bool]] = []
         # State entries at the instant ``_entries_at``.
         self._entries = 0
         self._entries_at = t
@@ -275,11 +309,16 @@ class Trial:
         self.advance(t)
         if self.state is None:
             return
-        self._fire([f"{self.stimulus_at(x, y) or 'screen'}.touch"], t)
+        event = f"{self.stimulus_at(x, y) or 'screen'}.touch"
+        self.host_marks.append(HostMark(t, HostKind.EVENT, event))
+        self._fire([event], t)
 
     def host(self, name: str, t: float) -> None:
         """The host sends the event ``host.<name>``; its time is when it is taken."""
         self.advance(t)
+        if self.state is None:
+            return
+        self.host_marks.append(HostMark(t, HostKind.EVENT, f"host.{name}"))
         self._fire([f"host.{name}"], t)
 
     def stop(self, t: float) -> None:
@@ -293,6 +332,9 @@ class Trial:
 
     def _say(self, t: float, text: str) -> None:
         self.log.append(LogEntry(t, text))
+
+    def _instruct(self, t: float, text: str) -> None:
+        self.host_marks.append(HostMark(t, HostKind.INSTRUCTION, text))
 
     def _groups_of(self, state: str | None) -> list[str]:
         """The state's groups from the innermost outwards."""
@@ -319,8 +361,8 @@ class Trial:
         changed = shown != self.shown
         self.shown = shown
         if changed and self._photodiode:
-            self._flashes = [
-                *(flash for flash in self._flashes if flash[0] < t + FRAME_MS),
+            self.flashes = [
+                *(flash for flash in self.flashes if flash[0] < t + FRAME_MS),
                 (t + FRAME_MS, True),
                 (t + 2 * FRAME_MS, False),
             ]
@@ -390,18 +432,23 @@ class Trial:
                 found = self._find(action.show, visual=True, t=t)
                 if found is not None:
                     shown = [*(n for n in shown if n != found), found]
+                    self._instruct(t, f"show {found}")
             elif isinstance(action, HideAction):
                 found = self._find(action.hide, visual=True, t=t)
                 if found is not None:
                     shown = [n for n in shown if n != found]
+                    self._instruct(t, f"hide {found}")
             elif isinstance(action, ClearAction):
                 shown = []
+                self._instruct(t, "clear")
             elif isinstance(action, ResetAction):
                 self.counters[action.reset] = 0
             elif isinstance(action, StopAction):
                 found = stimulus_in(self.values, action.stop)
                 self._timers.pop(found, None)
                 self.sounds.pop(found, None)
+                if found not in self._timer_times:
+                    self._instruct(t, f"stop {found}")
             elif isinstance(action, PlayAction):
                 found = self._find(action.play, visual=False, t=t)
                 if found is None:
@@ -415,6 +462,7 @@ class Trial:
                     self._say(t, f"{found}: a tone's duration is not positive")
                 else:
                     self.sounds[found] = t + duration_of(sound, self.values)
+                    self._instruct(t, f"play {found}")
             else:
                 time = self._timer_times.get(action.start)
                 if time is None:
@@ -528,6 +576,7 @@ class Trial:
         if self.inputs.get(name) == high:
             return
         self.inputs[name] = high
+        self.levels.append(Level(t, name, high))
         edge = f"{name}.{'rise' if high else 'fall'}"
         if self.state is None:
             self._say(t, f"{edge} (between trials)")
@@ -543,8 +592,8 @@ class Trial:
             due.append((at, lambda name=name: self._on_done(self._timers, name)))
         for name, at in self.sounds.items():
             due.append((at, lambda name=name: self._on_done(self.sounds, name)))
-        if self._flashes:
-            due.append((self._flashes[0][0], self._on_flash))
+        if self.flashes:
+            due.append((self.flashes[0][0], self._on_flash))
         # A stable sort: what falls due together is handled in the order listed.
         return sorted(due, key=lambda item: item[0])
 
@@ -557,5 +606,5 @@ class Trial:
         self._fire([f"{name}.done"], self.now)
 
     def _on_flash(self) -> None:
-        _, high = self._flashes.pop(0)
+        _, high = self.flashes.pop(0)
         self._set_level(PHOTODIODE, high, self.now)

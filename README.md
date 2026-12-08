@@ -308,9 +308,11 @@ One scene instance is one trial (`mxbiflow.statemachine`). The machine is evalua
 once per frame: timers, sounds and outputs have one-frame resolution, timed edges of
 an output included, and GPIO input edges keep their own time. Every change of an output
 is given to the rig in order, so a pulse shorter than a frame is not lost. `models.py` is generated from cogforge's JSON Schema
-(`uv run datamodel-codegen` after copying a new `experiment.schema.json`), and the
-runner passes cogforge's conformance cases (`tests/fixtures/conformance/cases.json`,
-copied from cogforge).
+(`uv run datamodel-codegen` after copying a new `experiment.schema.json`). The runner is
+the reference for how a trial runs: cogforge's editor runs its trials in it, and the
+conformance cases (`tests/fixtures/conformance/cases.json`) hold what it gives, for other
+implementations to check against. When the meaning changes on purpose, write them again
+with `uv run python -m mxbiflow.statemachine.conformance tests/fixtures/conformance/cases.json`.
 
 - **Channels**: the experiment only names them; the wiring is the rig's, under
   `channels` in the hardware configuration (`mxbiflow.driver.channels`):
@@ -550,6 +552,21 @@ The machines built are the ones in the file (a test builds every example and
 compares), except cogforge's node positions, which are left out. This goes one way:
 `eject` never writes over an existing `stages.py`. The source is printed from a syntax
 tree (`ast.unparse`) and formatted with ruff when ruff is installed.
+
+### The editor
+
+`mxbiflow editor`, run in the experiment's project, opens cogforge, the experiment
+editor, in the browser. A local server gives it cogforge's UI and runs behind it, in
+this environment, what the editor runs in Python: for now the trials of its simulator,
+in the runner a rig uses (`mxbiflow.editor`). It listens on 127.0.0.1 only and takes
+connections from the editor's own page only.
+
+```
+uv run mxbiflow editor --ui ../cogforge/dist                    # cogforge built with `bun run build`
+uv run mxbiflow editor --dev http://localhost:5180 --port 5190  # with cogforge's `bun run dev`
+```
+
+The UI does not come with mxbiflow yet, so `--ui` or `--dev` is needed.
 
 ## Experiment manifest and stage configurations
 
