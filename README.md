@@ -562,6 +562,13 @@ alone, as MATLAB users do) and, behind it in this environment, the trials of the
 simulator, in the runner a rig uses (`mxbiflow.editor`). It listens on 127.0.0.1 only and
 takes connections from the editor's own page only.
 
+The stage flows of cogforge's prototype (graphs of nodes around a stage's trial,
+cagelab/cogforge#39) are evaluated here too (`mxbiflow.flow`): before a simulated trial
+the flow gives its values, after it whether the animal moves. The editor keeps each
+animal's levels and what the flows remember, and sends them with each request.
+`mxbiflow/flow/models.py` is generated from cogforge's `schema/flow.schema.json`, as
+`models.py` is from the experiment schema.
+
 ```
 uv run mxbiflow editor --ui ../cogforge/dist                    # cogforge built with `bun run build`
 uv run mxbiflow editor --dev http://localhost:5180 --port 5190  # with cogforge's `bun run dev`

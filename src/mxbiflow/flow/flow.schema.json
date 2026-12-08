@@ -1,0 +1,771 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/StageFlow",
+  "$defs": {
+    "StageFlow": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/LevelNode"
+              },
+              {
+                "$ref": "#/$defs/ConstantNode"
+              },
+              {
+                "$ref": "#/$defs/ChanceNode"
+              },
+              {
+                "$ref": "#/$defs/ConfigNode"
+              },
+              {
+                "$ref": "#/$defs/RandomIntNode"
+              },
+              {
+                "$ref": "#/$defs/TableNode"
+              },
+              {
+                "$ref": "#/$defs/ChoiceNode"
+              },
+              {
+                "$ref": "#/$defs/PickNode"
+              },
+              {
+                "$ref": "#/$defs/CompareNode"
+              },
+              {
+                "$ref": "#/$defs/MathNode"
+              },
+              {
+                "$ref": "#/$defs/LogicNode"
+              },
+              {
+                "$ref": "#/$defs/MatchNode"
+              },
+              {
+                "$ref": "#/$defs/SelectNode"
+              },
+              {
+                "$ref": "#/$defs/FormatNode"
+              },
+              {
+                "$ref": "#/$defs/TallyNode"
+              },
+              {
+                "$ref": "#/$defs/RateSettleNode"
+              },
+              {
+                "$ref": "#/$defs/WhenNode"
+              },
+              {
+                "$ref": "#/$defs/FirstNode"
+              },
+              {
+                "$ref": "#/$defs/PythonNode"
+              },
+              {
+                "$ref": "#/$defs/TrialNode"
+              },
+              {
+                "$ref": "#/$defs/MoveNode"
+              }
+            ]
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlowEdge"
+          }
+        },
+        "layout": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "nodes",
+        "edges",
+        "layout"
+      ],
+      "additionalProperties": false
+    },
+    "LevelNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "level"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "ConstantNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "constant"
+        },
+        "value": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "ChanceNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "chance"
+        },
+        "probability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "probability"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "config"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "RandomIntNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "random_int"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "TableNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "table"
+        },
+        "names": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rows": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "names",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "ChoiceNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "choice"
+        },
+        "names": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rows": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "names",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "PickNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "pick"
+        },
+        "names": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rows": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "names",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "CompareNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "compare"
+        },
+        "op": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "value": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "op",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "Comparison": {
+      "type": "string",
+      "enum": [
+        ">=",
+        ">",
+        "<=",
+        "<",
+        "=="
+      ]
+    },
+    "MathNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "math"
+        },
+        "op": {
+          "$ref": "#/$defs/MathOp"
+        },
+        "a": {
+          "type": "number"
+        },
+        "b": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "op",
+        "a",
+        "b"
+      ],
+      "additionalProperties": false
+    },
+    "MathOp": {
+      "type": "string",
+      "enum": [
+        "+",
+        "-",
+        "*",
+        "/",
+        "min",
+        "max"
+      ]
+    },
+    "LogicNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "logic"
+        },
+        "op": {
+          "$ref": "#/$defs/LogicOp"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "op"
+      ],
+      "additionalProperties": false
+    },
+    "LogicOp": {
+      "type": "string",
+      "enum": [
+        "and",
+        "or",
+        "not"
+      ]
+    },
+    "MatchNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "match"
+        },
+        "values": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "SelectNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "select"
+        },
+        "type": {
+          "$ref": "#/$defs/SelectType"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "SelectType": {
+      "type": "string",
+      "enum": [
+        "number",
+        "text"
+      ]
+    },
+    "FormatNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "format"
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "template"
+      ],
+      "additionalProperties": false
+    },
+    "TallyNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "tally"
+        },
+        "window": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "window"
+      ],
+      "additionalProperties": false
+    },
+    "RateSettleNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "rate_settle"
+        },
+        "levels": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "minTrials": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "upRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "downRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "down": {
+          "type": "boolean"
+        },
+        "onward": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "levels",
+        "minTrials",
+        "upRate",
+        "downRate",
+        "down",
+        "onward"
+      ],
+      "additionalProperties": false
+    },
+    "WhenNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "when"
+        },
+        "action": {
+          "$ref": "#/$defs/FlowAction"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "FlowAction": {
+      "type": "string",
+      "enum": [
+        "none",
+        "level_up",
+        "level_down",
+        "next_stage",
+        "prev_stage"
+      ]
+    },
+    "FirstNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "first"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "PythonNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "python"
+        },
+        "name": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fallback": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "code",
+        "inputs",
+        "fallback"
+      ],
+      "additionalProperties": false
+    },
+    "TrialNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "trial"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "MoveNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "move"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "FlowEdge": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "from",
+        "port",
+        "to",
+        "input"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

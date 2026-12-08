@@ -1,9 +1,23 @@
-"""One editor's simulated trial, run by the runner as a rig would run it."""
+"""One editor's simulated trial, run by the runner as a rig would run it, and the
+evaluation of its stages' flows."""
 
+from .. import flow
 from ..statemachine.host import outcome_of
 from ..statemachine.models import Stage
 from ..statemachine.runner import Trial
-from .protocol import Advance, Request, SetInput, Start, Stop, Touch, TrialView
+from .protocol import (
+    Advance,
+    Decide,
+    DecidedView,
+    Prepare,
+    PreparedView,
+    Request,
+    SetInput,
+    Start,
+    Stop,
+    Touch,
+    TrialView,
+)
 
 
 class RequestError(Exception):
@@ -17,7 +31,19 @@ class Session:
         self._stage: Stage | None = None
         self._trial: Trial | None = None
 
-    def handle(self, request: Request) -> TrialView:
+    def handle(self, request: Request) -> TrialView | PreparedView | DecidedView:
+        try:
+            match request:
+                case Prepare():
+                    return _prepare(request)
+                case Decide():
+                    return _decide(request)
+                case _:
+                    return self._run(request)
+        except flow.FlowError as error:
+            raise RequestError(str(error)) from error
+
+    def _run(self, request: Start | Advance | SetInput | Touch | Stop) -> TrialView:
         if isinstance(request, Start):
             self._stage = request.stage
             self._trial = Trial(
@@ -68,3 +94,34 @@ class Session:
             flashing=bool(trial.flashes),
             log=trial.log,
         )
+
+
+def _prepare(request: Prepare) -> PreparedView:
+    prepared = flow.prepare(
+        request.flow,
+        request.stage,
+        level=request.level,
+        memory=request.memory,
+        config=request.config,
+    )
+    return PreparedView(values=prepared.values, trace=prepared.trace)
+
+
+def _decide(request: Decide) -> DecidedView:
+    ended = flow.ended(request.stage, [visit.state for visit in request.visited])
+    if ended is None:
+        raise RequestError(
+            "the trial ended without an outcome: the flow decides nothing"
+        )
+    decided = flow.decide(
+        request.flow,
+        request.stage,
+        level=request.level,
+        memory=request.memory,
+        config=request.config,
+        ended=ended,
+        prepared=request.prepared,
+    )
+    return DecidedView(
+        action=decided.action, memory=decided.memory, trace=decided.trace
+    )

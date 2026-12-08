@@ -2,15 +2,17 @@
 (The board manager's WebSockets are cogforge's own service's.)
 
 On connecting, the editor sends ``Hello``. Then every request gets exactly one reply, in
-the order the requests came: the trial as it now is (``TrialView``) or ``Failed``. Field
-names are cogforge's (camelCase).
+the order the requests came, or ``Failed``: a request about the trial gets the trial as it
+now is (``TrialView``); ``Prepare`` and ``Decide`` evaluate a stage's flow, which keeps
+nothing here (``PreparedView``, ``DecidedView``). Field names are cogforge's (camelCase).
 """
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
 from pydantic.alias_generators import to_camel
 
+from ..flow import FlowAction, StageConfig, StageFlow
 from ..statemachine.host import Outcome
 from ..statemachine.models import Stage
 from ..statemachine.runner import (
@@ -23,7 +25,10 @@ from ..statemachine.runner import (
 )
 
 #: Raised whenever a message changes in a way the other side has to follow.
-PROTOCOL = 3
+PROTOCOL = 4
+
+#: What every evaluated node of a flow gave, by node id and output.
+type Trace = dict[str, dict[str, bool | float | str]]
 
 
 class Message(BaseModel):
@@ -83,13 +88,41 @@ class Stop(Message):
     t: float
 
 
-type Request = Start | Advance | SetInput | Touch | Stop
+class Prepare(Message):
+    """The values of the next trial of ``stage`` from its flow, for an animal at
+    ``level`` (from 1) whose flow remembers ``memory``."""
+
+    kind: Literal["prepare"]
+    stage: Stage
+    flow: StageFlow
+    level: int
+    memory: dict[str, JsonValue]
+    #: The animal's configuration of the stage, if the stage has a configuration file.
+    config: StageConfig | None
+
+
+class Decide(Message):
+    """How the animal moves after its trial of ``stage`` that has just ended: the one
+    that entered ``visited`` and was prepared with ``prepared``."""
+
+    kind: Literal["decide"]
+    stage: Stage
+    flow: StageFlow
+    level: int
+    memory: dict[str, JsonValue]
+    config: StageConfig | None
+    prepared: Trace
+    visited: list[Visit]
+
+
+type Request = Start | Advance | SetInput | Touch | Stop | Prepare | Decide
 
 
 class AnyRequest(
     RootModel[
         Annotated[
-            Start | Advance | SetInput | Touch | Stop, Field(discriminator="kind")
+            Start | Advance | SetInput | Touch | Stop | Prepare | Decide,
+            Field(discriminator="kind"),
         ]
     ]
 ):
@@ -124,6 +157,23 @@ class TrialView(Message):
     #: The photodiode still has a flash to finish, so time has to keep running.
     flashing: bool
     log: list[LogEntry]
+
+
+class PreparedView(Message):
+    """The next trial's values, and what the flow's nodes gave for them."""
+
+    kind: Literal["prepared"] = "prepared"
+    values: dict[str, float | str]
+    trace: Trace
+
+
+class DecidedView(Message):
+    """How the animal moves, what the flow now remembers and what its nodes gave."""
+
+    kind: Literal["decided"] = "decided"
+    action: FlowAction
+    memory: dict[str, JsonValue]
+    trace: Trace
 
 
 class Failed(Message):

@@ -32,6 +32,32 @@ class GeneratedModelsTests(unittest.TestCase):
             f"run `uv run datamodel-codegen`\n{result.stdout}{result.stderr}",
         )
 
+    def test_flow_models_match_the_schema(self) -> None:
+        flow = ROOT / "src" / "mxbiflow" / "flow"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "datamodel_code_generator",
+                "--input",
+                str(flow / "flow.schema.json"),
+                "--output",
+                str(flow / "models.py"),
+                "--check",
+            ],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        self.assertEqual(
+            result.returncode,
+            0,
+            "flow/models.py is out of date with flow.schema.json; see mxbiflow.flow\n"
+            f"{result.stdout}{result.stderr}",
+        )
+
 
 class LoadExperimentTests(unittest.TestCase):
     def test_loads_the_cogforge_example(self) -> None:

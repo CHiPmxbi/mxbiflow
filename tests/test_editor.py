@@ -20,6 +20,12 @@ EXPERIMENT: dict[str, Any] = json.loads(
 STAGE = EXPERIMENT["stages"][0]
 VALUES = {param["name"]: param["default"] for param in STAGE["machine"]["parameters"]}
 UI = "http://localhost:5180"
+# cogforge's example of a stage with its flow.
+FLOWED: dict[str, Any] = json.loads(
+    (Path(__file__).parent / "fixtures" / "flows" / "two_pictures.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 def start() -> dict[str, Any]:
@@ -131,3 +137,66 @@ class EditorTests(unittest.TestCase):
             self.assertIn('no input "lever"', ws.receive_json()["message"])
             ws.send_json({"kind": "jump"})
             self.assertIn("not a request", ws.receive_json()["message"])
+
+    def test_a_flow_prepares_a_trial_and_decides_after_it(self) -> None:
+        run = {
+            "stage": FLOWED["stage"],
+            "flow": FLOWED["flow"],
+            "level": 1,
+            "memory": {},
+            "config": None,
+        }
+        with self.connect() as ws:
+            ws.receive_json()
+            ws.send_json({"kind": "prepare", **run})
+            prepared = ws.receive_json()
+            self.assertEqual(prepared["kind"], "prepared")
+            self.assertIn(prepared["values"]["on_left"], ("reward", "error"))
+            self.assertEqual(prepared["values"]["reward_ms"], 50)
+
+            visited = [{"state": "choice", "t": 0}, {"state": "reward", "t": 10}]
+            ws.send_json(
+                {
+                    "kind": "decide",
+                    **run,
+                    "prepared": prepared["trace"],
+                    "visited": visited,
+                }
+            )
+            decided = ws.receive_json()
+        self.assertEqual(decided["kind"], "decided")
+        self.assertEqual(decided["action"], "none")
+        self.assertEqual(
+            decided["memory"],
+            {"settle": {"level": 1, "trials": 1, "counted": 1, "hits": 1}},
+        )
+        # What was drawn before the trial is the same after it.
+        self.assertEqual(decided["trace"]["side"], prepared["trace"]["side"])
+
+    def test_a_flow_that_cannot_run_says_why(self) -> None:
+        run = {
+            "stage": FLOWED["stage"],
+            "flow": FLOWED["flow"],
+            "memory": {},
+            "config": None,
+        }
+        with self.connect() as ws:
+            ws.receive_json()
+            ws.send_json({"kind": "prepare", "level": 4, **run})
+            self.assertEqual(
+                ws.receive_json(),
+                {
+                    "kind": "failed",
+                    "message": "levels: no row for level 4",
+                },
+            )
+            ws.send_json(
+                {
+                    "kind": "decide",
+                    "level": 1,
+                    **run,
+                    "prepared": {},
+                    "visited": [{"state": "choice", "t": 0}],
+                }
+            )
+            self.assertIn("without an outcome", ws.receive_json()["message"])
