@@ -126,7 +126,7 @@ wheels = [
 [[package]]
 name = "cogforge"
 version = "0.1.0"
-source = { git = "https://github.com/cagelab/cogforge.git?subdirectory=python&rev=876131d87042d7fb6eddf77fc5b55ab60a20f41f#876131d87042d7fb6eddf77fc5b55ab60a20f41f" }
+source = { git = "https://github.com/cagelab/cogforge.git?subdirectory=python&rev=0efe91b9ffe34e96ab2900616f6fe0379cb10cd8#0efe91b9ffe34e96ab2900616f6fe0379cb10cd8" }
 dependencies = [
     { name = "anyio" },
     { name = "cyclopts" },
@@ -697,7 +697,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cogforge", git = "https://github.com/cagelab/cogforge.git?subdirectory=python&rev=876131d87042d7fb6eddf77fc5b55ab60a20f41f" },
+    { name = "cogforge", git = "https://github.com/cagelab/cogforge.git?subdirectory=python&rev=0efe91b9ffe34e96ab2900616f6fe0379cb10cd8" },
     { name = "cogmatrix", git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=22edf0f6233b2e24a98748569cc3b89eeefdb51c" },
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "gpiozero", specifier = ">=2.0.1.post3" },
