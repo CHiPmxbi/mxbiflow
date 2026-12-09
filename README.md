@@ -557,8 +557,8 @@ tree (`ast.unparse`) and formatted with ruff when ruff is installed.
 
 `mxbiflow editor`, run in the experiment's project, opens cogforge, the experiment
 editor and board manager, in the browser. It runs cogforge's local service (the `cogforge`
-package, which gives the browser the UI and reaches the boards; `uvx cogforge` runs it
-alone, as MATLAB users do) and, behind it in this environment, the trials of the
+package, which gives the browser the UI and reaches the boards; run alone with `uvx`, as
+MATLAB users do) and, behind it in this environment, the trials of the
 simulator, in the runner a rig uses (`mxbiflow.editor`). It listens on 127.0.0.1 only and
 takes connections from the editor's own page only.
 
@@ -585,11 +585,14 @@ reloads the modules when asked, so a changed file is seen without restarting
 `mxbiflow.flow.examples`, which the 2AC example calls.
 
 ```
+uv run mxbiflow editor                                          # the UI of a cogforge release
 uv run mxbiflow editor --ui ../cogforge/dist                    # cogforge built with `bun run build`
 uv run mxbiflow editor --dev http://localhost:5180 --port 5190  # with cogforge's `bun run dev`
 ```
 
-The UI does not come with mxbiflow yet, so `--ui` or `--dev` is needed.
+The UI comes with a release of the `cogforge` package: its tag adds the built UI on a
+commit beside cogforge's main. Until mxbiflow pins a release (it pins a commit of main for
+now), `--ui` or `--dev` is needed.
 
 ## Experiment manifest and stage configurations
 

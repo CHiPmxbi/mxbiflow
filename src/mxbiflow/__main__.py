@@ -60,7 +60,8 @@ def editor(
     Parameters
     ----------
     ui
-        A folder with cogforge's built UI (``bun run build`` makes ``dist``).
+        A folder with cogforge's built UI (``bun run build`` makes ``dist``), instead
+        of the one a release of cogforge carries.
     dev
         The URL of cogforge's development server (``bun run dev``) instead, which
         passes ``/ws`` on to this port.
