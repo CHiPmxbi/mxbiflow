@@ -153,17 +153,13 @@ def run_experiment(
         )
         return
 
-    local = not flags.from_cogmote
+    from_cogmote = flags.from_cogmote
     session: Session | None = None
     camera: CameraRecording | None = None
     recorder = recorder or CogMatrixRecorder()
     try:
         config: RunConfig
-        if local:
-            if not run_wizard(scene_manager):
-                return
-            config = local_run_config()
-        else:
+        if from_cogmote:
             recorder.record_pending_progress()
             config = cogmote_run_config(
                 list(scene_manager.scenes), progress_model=progress_model
@@ -173,12 +169,16 @@ def run_experiment(
                     "the configuration records the camera, but the experiment "
                     "declares no recording in CogMatrix for it to go to"
                 )
+        else:
+            if not run_wizard(scene_manager):
+                return
+            config = local_run_config()
         game = init_gameloop(scene_manager, config, max_fps)
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()
         session = mxbiflow.session
         session.set_recording(recording)
-        if not local:
+        if from_cogmote:
             clear_trials()
             begin_run(session)
             if recording is not None:
@@ -198,14 +198,14 @@ def run_experiment(
         game.play()
         recorded = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(mxbiflow, recorder, recorded, local=local)
+        _finish(mxbiflow, recorder, recorded, from_cogmote=from_cogmote)
     except (CogmoteConfigError, InvalidConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
-        if not local:
+        if from_cogmote:
             _report_not_started(str(error))
         raise SystemExit(1) from error
     except Exception as exc:
-        if local:
+        if not from_cogmote:
             logger.exception("the run crashed")
             raise
         send_crash_report(exc, session)
@@ -219,12 +219,12 @@ def _finish(
     recorder: CogMatrixRecorder,
     recording: RecordedCamera | None,
     *,
-    local: bool,
+    from_cogmote: bool,
 ) -> None:
     session = mxbiflow.session
-    send_report = session.send_email and not local
+    send_report = session.send_email and from_cogmote
     summary = run_summary(session, mxbiflow.trials)
-    if not local:
+    if from_cogmote:
         publish_summary(summary)
     names: list[str] = []
     if recorder.recording:
@@ -233,7 +233,7 @@ def _finish(
         )
     if send_report:
         names.append(SEND_REPORT)
-    steps = RunEnd(names, local=local)
+    steps = RunEnd(names, from_cogmote=from_cogmote)
 
     def work() -> None:
         try:

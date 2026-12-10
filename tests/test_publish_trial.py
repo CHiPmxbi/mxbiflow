@@ -25,7 +25,7 @@ class PublishTrialMarkTests(unittest.TestCase):
     def setUp(self) -> None:
         self.session = make_session()
         self.session.set_current_animal("animal-1")
-        self.flow = MXBIFlow(self.session, Mock(), local=True)
+        self.flow = MXBIFlow(self.session, Mock(), from_cogmote=False)
         self.session.add_trial()
 
     def level_up_trial(self) -> None:
@@ -74,7 +74,7 @@ class PublishTrialMarkTests(unittest.TestCase):
     def test_a_record_without_base_info_uses_the_session(self) -> None:
         for record in ({"trial": 1}, Plain(trial=1)):
             with self.subTest(record=type(record).__name__):
-                flow = MXBIFlow(self.session, Mock(), local=True)
+                flow = MXBIFlow(self.session, Mock(), from_cogmote=False)
                 level = self.session.level_up()
 
                 flow.publish_trial(record, correct=None)

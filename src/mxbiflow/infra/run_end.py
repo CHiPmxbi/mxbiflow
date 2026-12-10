@@ -115,8 +115,9 @@ class RunEnd:
 
     Steps are updated from the thread that runs them; :attr:`steps` may be
     read from any thread. Byte progress is sent at most every
-    ``interval_s``; every other change is sent at once. A ``local`` run's
-    steps are only shown on the rig screen.
+    ``interval_s``; every other change is sent at once. Only a run
+    ``from_cogmote`` sends them; a local run's steps are only shown on the rig
+    screen.
     """
 
     def __init__(
@@ -124,14 +125,14 @@ class RunEnd:
         names: Iterable[str],
         *,
         client: Client | None = None,
-        local: bool = False,
+        from_cogmote: bool = True,
         interval_s: float = 1.0,
     ) -> None:
         self._lock = Lock()
         self._steps = [
             Step(name=n, label=LABELS.get(n), state="waiting") for n in names
         ]
-        self._local = local
+        self._from_cogmote = from_cogmote
         self._client = client if client is not None else Client()
         self._interval_s = interval_s
         self._sent_at = 0.0
@@ -213,7 +214,7 @@ class RunEnd:
         return True
 
     def _send(self, state: State) -> None:
-        if self._local:
+        if not self._from_cogmote:
             return
         self._sent_at = time.monotonic()
         try:

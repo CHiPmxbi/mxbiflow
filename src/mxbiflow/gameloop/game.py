@@ -27,7 +27,7 @@ class Game:
         mxbi: MXBI,
         max_fps: int = 60,
         *,
-        local: bool = False,
+        from_cogmote: bool = True,
     ) -> None:
         if max_fps < 1:
             raise ValueError(f"max_fps must be >= 1, got {max_fps}")
@@ -67,14 +67,14 @@ class Game:
             stages=[name for name in scene_manager.scenes if name != IDLE.name()],
         )
         self._remote_control = (
-            None
-            if local
-            else RemoteControl(
+            RemoteControl(
                 CommandRegistry([*builtins, *scene_manager.commands.commands])
             )
+            if from_cogmote
+            else None
         )
 
-        self._mxbiflow = MXBIFlow(self._session, self._mxbi, local=local)
+        self._mxbiflow = MXBIFlow(self._session, self._mxbi, from_cogmote=from_cogmote)
 
         set_mxbiflow(self._mxbiflow)
 
