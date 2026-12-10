@@ -13,7 +13,7 @@ from .bootstrap import RunConfig, cogmote_run_config, init_gameloop, local_run_c
 from .core.config_store import InvalidConfigError
 from .core.context import MXBIFlow, get_mxbiflow
 from .core.path import get_base_path
-from .infra.camera_recording import CameraRecording, RecordedCamera
+from .infra.camera_recording import CameraRecording, CameraStartError, RecordedCamera
 from .infra.cogmatrix_sync import CogMatrixRecorder
 from .infra.cogmote_config import CogmoteConfigError
 from .infra.crash_report import send_crash_report
@@ -33,7 +33,7 @@ from .infra.run_end import (
     run_summary,
 )
 from .infra.trial_status import clear_trials
-from .models.experiment import Progress
+from .models.experiment import Progress, Recording
 from .models.session import Session
 from .scene import SceneManager
 from .ui import run_wizard
@@ -90,6 +90,7 @@ def run_experiment(
     max_fps: int = 60,
     recorder: CogMatrixRecorder | None = None,
     progress_model: type[Progress] = Progress,
+    recording: Recording | None = None,
 ) -> None:
     """Configure, play and report one run; one process run is one session.
 
@@ -117,13 +118,21 @@ def run_experiment(
 
     The rest describes a run from cogmote.
 
-    Each run is recorded in CogMatrix (:class:`CogMatrixRecorder`): the session
-    is created once the game loop is set up, ended and given its results when
-    the game loop quits; what fails is completed in the background of a later
-    run. With ``record_camera`` in the session configuration, the rig camera is
-    recorded during the game loop and uploaded with the results
-    (:class:`CameraRecording`). SIGTERM, as from ``systemctl stop``, ends the
-    game loop like the quit command.
+    The experiment declares whether a run is recorded in CogMatrix (#290):
+    with ``recording`` (a :class:`~mxbiflow.models.experiment.Recording`) the
+    session is created once the game loop is set up (:class:`CogMatrixRecorder`),
+    ended and given the files the experiment named (``DataLogger(upload=True)``,
+    ``MXBIFlow.upload_file``) and the session snapshot when the game loop quits;
+    what fails is completed in the background of a later run. Without it, the
+    default, the run creates no session and uploads nothing, as for calibration
+    or hardware tests, and naming a file to upload raises. With ``record_camera``
+    in the configuration the rig camera is recorded during the game loop and
+    uploaded with the files (:class:`CameraRecording`). The run refuses to start,
+    notified and with status 1, when ``record_camera`` is on without
+    ``recording``, and when MediaMTX cannot start recording, after ending the
+    session as aborted. A crashed run still uploads what it named and the
+    recording, and ends its session as aborted without progress. SIGTERM, as
+    from ``systemctl stop``, ends the game loop like the quit command.
 
     After the game loop, the run summary and the steps after it (CogMatrix,
     the report) are reported to cogmote and shown on the rig screen without a
@@ -159,26 +168,38 @@ def run_experiment(
             config = cogmote_run_config(
                 list(scene_manager.scenes), progress_model=progress_model
             )
+            if config.session.record_camera and recording is None:
+                raise CogmoteConfigError(
+                    "the configuration records the camera, but the experiment "
+                    "declares no recording in CogMatrix for it to go to"
+                )
         game = init_gameloop(scene_manager, config, max_fps)
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()
         session = mxbiflow.session
+        session.set_recording(recording)
         if not local:
             clear_trials()
             begin_run(session)
-            recorder.start(session)
+            if recording is not None:
+                recorder.start(session)
             # Earlier runs' uploads, recordings among them, must not delay this one.
             Thread(
                 target=recorder.retry_pending, name="cogmatrix-retry", daemon=True
             ).start()
             if session.config.record_camera:
                 camera = CameraRecording()
-                camera.start()
+                try:
+                    camera.start()
+                except CameraStartError:
+                    camera = None
+                    _end_aborted(recorder, session)
+                    raise
         game.play()
-        recording = _stop_camera(camera, mxbiflow)
+        recorded = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(mxbiflow, recorder, recording, local=local)
-    except (CogmoteConfigError, InvalidConfigError) as error:
+        _finish(mxbiflow, recorder, recorded, local=local)
+    except (CogmoteConfigError, InvalidConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
         if not local:
             _report_not_started(str(error))
@@ -260,6 +281,12 @@ def _stop_camera(
         return None
     latency = timedelta(milliseconds=mxbiflow.session.config.capture_latency_ms)
     return camera.stop(mxbiflow.trials, capture_latency=latency)
+
+
+def _end_aborted(recorder: CogMatrixRecorder, session: Session) -> None:
+    """End a run that does not start as aborted, without progress."""
+    session.end()
+    recorder.finish(session, aborted=True)
 
 
 def _finish_aborted(

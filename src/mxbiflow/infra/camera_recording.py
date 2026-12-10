@@ -84,6 +84,10 @@ class RecordedCamera(BaseModel):
     capture_latency: timedelta
 
 
+class CameraStartError(Exception):
+    """MediaMTX cannot start recording, so the run must not start (#290)."""
+
+
 class ExportError(Exception):
     """The recording cannot be exported now; its segments are kept for a retry."""
 
@@ -107,13 +111,18 @@ class CameraRecording:
         self._started: datetime | None = None
 
     def start(self) -> None:
-        """Switch recording on; a failure leaves the session unrecorded."""
+        """Switch recording on.
+
+        Raises :class:`CameraStartError` when MediaMTX refuses.
+        """
         started = datetime.now(UTC)
         try:
             self._set_record(True)
         except httpx.HTTPError as error:
-            logger.warning("camera not recorded: %s", error)
-            return
+            self._http.close()
+            raise CameraStartError(
+                f"MediaMTX cannot record the camera: {error}"
+            ) from error
         self._started = started
         logger.info("camera recording started")
 

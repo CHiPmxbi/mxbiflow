@@ -7,9 +7,13 @@ from unittest.mock import Mock, patch
 
 from mxbiflow import __main__ as cli
 from mxbiflow import run
+from mxbiflow.infra.camera_recording import CameraStartError
 from mxbiflow.infra.cogmote_config import CogmoteConfigError
 from mxbiflow.infra.hardware_config import HardwareConfigError
+from mxbiflow.models.experiment import Recording
 from mxbiflow.scene import SceneManager
+
+RECORDING = Recording()
 
 
 class RunExperimentTests(unittest.TestCase):
@@ -58,13 +62,14 @@ class RunExperimentTests(unittest.TestCase):
         self.recorder = self.mocks["CogMatrixRecorder"].return_value
         self.camera = self.mocks["CameraRecording"].return_value
         self.steps = self.mocks["RunEnd"].return_value
+        self.mocks["cogmote_run_config"].return_value.session = self.session.config
 
     def tearDown(self) -> None:
         for p in self.patches.values():
             p.stop()
 
     def test_a_run_from_cogmote_reports_everywhere(self) -> None:
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         self.assertIs(
             self.mocks["init_gameloop"].call_args.args[1],
@@ -85,6 +90,41 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["send_crash_report"].assert_not_called()
         self.assertFalse(self.mocks["RunEnd"].call_args.kwargs["local"])
         self.steps.close.assert_called_once_with()
+
+    def test_without_a_recording_no_session_is_created(self) -> None:
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+
+        self.session.set_recording.assert_called_once_with(None)
+        self.recorder.start.assert_not_called()
+        self.game.play.assert_called_once_with()
+
+    def test_the_camera_without_a_recording_refuses_the_start(self) -> None:
+        self.session.config.record_camera = True
+
+        with self.assertRaises(SystemExit) as raised:
+            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+
+        self.assertEqual(raised.exception.code, 1)
+        reason = self.mocks["notify"].call_args.args[1]
+        self.assertIn("records the camera", reason)
+        self.mocks["init_gameloop"].assert_not_called()
+
+    def test_a_camera_that_cannot_record_ends_the_session_and_refuses(self) -> None:
+        self.session.config.record_camera = True
+        self.camera.start.side_effect = CameraStartError("MediaMTX refused")
+
+        with self.assertRaises(SystemExit):
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
+
+        self.session.end.assert_called_once_with()
+        self.recorder.finish.assert_called_once_with(self.session, aborted=True)
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started", "MediaMTX refused", severity="critical"
+        )
+        self.game.play.assert_not_called()
+        self.mocks["send_crash_report"].assert_not_called()
 
     def test_a_local_run_reports_nothing(self) -> None:
         self.session.send_email = True
@@ -131,7 +171,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["init_gameloop"].assert_not_called()
 
     def test_headless_run_skips_the_wizard_and_dialogs(self) -> None:
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         self.mocks["run_wizard"].assert_not_called()
         stages = self.mocks["cogmote_run_config"].call_args.args[0]
@@ -151,7 +191,7 @@ class RunExperimentTests(unittest.TestCase):
     def test_without_send_email_no_report_is_sent(self) -> None:
         self.session.send_email = False
 
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         self.mocks["deliver_session_report"].assert_not_called()
         names = self.mocks["RunEnd"].call_args.args[0]
@@ -161,7 +201,7 @@ class RunExperimentTests(unittest.TestCase):
         self.session.send_email = True
         self.mocks["deliver_session_report"].side_effect = ConnectionError("offline")
 
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         self.steps.fail.assert_called_once_with(["send_report"], "offline", retry=False)
         self.steps.close.assert_called_once_with()
@@ -172,7 +212,9 @@ class RunExperimentTests(unittest.TestCase):
         )
 
         with self.assertRaises(SystemExit) as raised:
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
 
         self.assertEqual(raised.exception.code, 1)
         self.mocks["notify"].assert_called_once_with(
@@ -189,7 +231,9 @@ class RunExperimentTests(unittest.TestCase):
         )
 
         with self.assertRaises(SystemExit):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
 
         self.mocks["notify"].assert_called_once_with(
             "mxbiflow run not started", "start again", severity="critical"
@@ -202,7 +246,9 @@ class RunExperimentTests(unittest.TestCase):
         )
 
         with self.assertRaises(SystemExit):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
 
         self.mocks["notify"].assert_called_once_with(
             "mxbiflow run not started",
@@ -216,7 +262,9 @@ class RunExperimentTests(unittest.TestCase):
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
 
         error, session = self.mocks["send_crash_report"].call_args.args
         self.assertIsInstance(error, RuntimeError)
@@ -232,7 +280,7 @@ class RunExperimentTests(unittest.TestCase):
         self.session.config.record_camera = True
         self.camera.stop.return_value = "recorded"
 
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         self.camera.start.assert_called_once_with()
         trials = self.mocks["get_mxbiflow"]().trials
@@ -250,7 +298,9 @@ class RunExperimentTests(unittest.TestCase):
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(
+                SceneManager(), argv=["--from-cogmote"], recording=RECORDING
+            )
 
         self.recorder.finish.assert_called_once_with(
             self.session,
@@ -260,7 +310,7 @@ class RunExperimentTests(unittest.TestCase):
         )
 
     def test_sigterm_ends_the_game_loop(self) -> None:
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"], recording=RECORDING)
 
         signum, handler = self.mocks["signal"].signal.call_args.args
         self.assertIs(signum, self.mocks["signal"].SIGTERM)

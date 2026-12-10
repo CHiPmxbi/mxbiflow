@@ -100,7 +100,8 @@ class MXBIFlow:
         once, so a retry or a crashed run uploads it too; a file gone by then
         logs a warning. Its asset name drops the date and session number from
         the path: ``<animal>-<stage>-<file>``. Raises ``ValueError`` for a path
-        outside the data directory and for two files with the same asset name.
+        outside the data directory and for two files with the same asset name,
+        and ``RuntimeError`` when the experiment declares no recording (#290).
         :class:`~mxbiflow.infra.data_logger.DataLogger` names its own file.
         """
         self._session.add_upload(path)

@@ -28,7 +28,7 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .experiment import Progress
+from .experiment import Progress, Recording
 from .reward import RewardEnum
 
 
@@ -226,6 +226,7 @@ class Session(BaseModel):
     _data_root: Path | None = PrivateAttr(default=None)
     _uploads: dict[str, Path] = PrivateAttr(default_factory=dict)
     _upload_listener: Callable[[str, Path], None] | None = PrivateAttr(default=None)
+    _recording: Recording | None = PrivateAttr(default=None)
 
     @property
     def experimenter(self) -> str:
@@ -356,8 +357,24 @@ class Session(BaseModel):
         self.checkpoint()
         return path
 
+    @property
+    def recording(self) -> Recording | None:
+        """The experiment's declaration that the run is recorded in CogMatrix."""
+        return self._recording
+
+    def set_recording(self, recording: Recording | None) -> None:
+        self._recording = recording
+
     def add_upload(self, path: Path | str) -> None:
-        """Name a file to upload with this run; see ``MXBIFlow.upload_file``."""
+        """Name a file to upload with this run; see ``MXBIFlow.upload_file``.
+
+        Raises ``RuntimeError`` when the experiment declares no recording.
+        """
+        if self._recording is None:
+            raise RuntimeError(
+                f"cannot upload {path}: the experiment declares no recording "
+                "(run_experiment(recording=Recording()))"
+            )
         if self._data_root is None or self.state.data_path is None:
             raise RuntimeError("Session is not started")
         resolved = Path(path).resolve()

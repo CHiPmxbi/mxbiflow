@@ -12,7 +12,7 @@ from mxbiflow.bootstrap import init_session
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
-from mxbiflow.models.experiment import Progress
+from mxbiflow.models.experiment import Progress, Recording
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -49,8 +49,14 @@ class RecordingConfigStore:
         self.saved.append(data)
 
 
+RECORDING = Recording()
+
+
 def make_session(
-    *, tracks_progress: bool = False, progress: dict[str, Any] | None = None
+    *,
+    tracks_progress: bool = False,
+    progress: dict[str, Any] | None = None,
+    recording: Recording | None = RECORDING,
 ) -> Session:
     animal_config = AnimalConfig(
         cogmatrix_id="a1" if tracks_progress else "",
@@ -77,11 +83,13 @@ def make_session(
         animals=(animal_config,),
         tracks_progress=tracks_progress,
     )
-    return Session(
+    session = Session(
         config=config,
         mxbi_config=MXBIModel(),
         state=SessionState(animals={animal.name: animal}),
     )
+    session.set_recording(recording)
+    return session
 
 
 class AddUploadTests(unittest.TestCase):
@@ -90,6 +98,7 @@ class AddUploadTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "data"
         self.session = make_session()
+        self.session.set_recording(Recording())
         self.session.start(self.root)
         self.run_dir = self.session.absolute_animal_data_path("animal-1")
 
@@ -146,9 +155,17 @@ class AddUploadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "session snapshot"):
             self.session.add_upload(own / "session.json")
 
+    def test_naming_a_file_without_a_recording_is_an_error(self) -> None:
+        self.session.set_recording(None)
+
+        with self.assertRaisesRegex(RuntimeError, "declares no recording"):
+            self.session.add_upload(self.run_dir / "s" / "a.csv")
+
     def test_a_session_not_started_has_no_uploads(self) -> None:
+        session = make_session()
+        session.set_recording(Recording())
         with self.assertRaisesRegex(RuntimeError, "not started"):
-            make_session().add_upload("a.csv")
+            session.add_upload("a.csv")
 
 
 class RuntimeStateStoreTests(unittest.TestCase):

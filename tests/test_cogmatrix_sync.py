@@ -187,11 +187,9 @@ class CogMatrixRecorderTests(unittest.TestCase):
         session.start(self.root / "data")
         recorder.start(session)
         session.set_current_animal("animal-1")
-        path = session.register_stage_data_path(animal="animal-1", stage="s")
-        assert session.data_root is not None
-        result = session.data_root / path / "result.jsonl"
-        result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text('{"trial": 1}\n', encoding="utf-8")
+        DataLogger(session, animal="animal-1", stage="s", upload=True).save(
+            {"trial": 1}
+        )
         session.end()
         recorder.finish(session, recording=recording, steps=steps)
         return session
@@ -570,11 +568,9 @@ class CogMatrixRecorderTests(unittest.TestCase):
         session.start(self.root / "data")
         self.recorder().start(session)
         session.set_current_animal("animal-1")
-        path = session.register_stage_data_path(animal="animal-1", stage="s")
-        assert session.data_root is not None
-        result = session.data_root / path / "result.jsonl"
-        result.parent.mkdir(parents=True, exist_ok=True)
-        result.write_text('{"trial": 1}\n', encoding="utf-8")
+        DataLogger(session, animal="animal-1", stage="s", upload=True).save(
+            {"trial": 1}
+        )
         # The process dies here; the next start completes the run.
 
         self.recorder().retry_pending()
@@ -708,7 +704,12 @@ class CogMatrixRecorderTests(unittest.TestCase):
                 recorder = self.recorder()
                 recorder.start(session)
                 logger = DataLogger(
-                    session, animal="animal-1", stage="s", filename=name, type=kind
+                    session,
+                    animal="animal-1",
+                    stage="s",
+                    filename=name,
+                    type=kind,
+                    upload=True,
                 )
                 logger.save({"trial": 1})
                 logger.save({"trial": 2})
@@ -720,6 +721,25 @@ class CogMatrixRecorderTests(unittest.TestCase):
                     sorted(u["name"] for u in self.fake.uploads),
                     sorted([asset, "session.json"]),
                 )
+
+    def test_a_data_logger_without_upload_stays_on_the_rig(self) -> None:
+        session = make_session()
+        session.start(self.root / "data")
+        recorder = self.recorder()
+        recorder.start(session)
+        DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
+        session.end()
+
+        recorder.finish(session)
+
+        self.assertEqual([u["name"] for u in self.fake.uploads], ["session.json"])
+
+    def test_uploading_without_a_recording_is_an_error(self) -> None:
+        session = make_session(recording=None)
+        session.start(self.root / "data")
+
+        with self.assertRaisesRegex(RuntimeError, "declare a recording"):
+            DataLogger(session, animal="animal-1", stage="s", upload=True)
 
     def test_without_an_experiment_config_nothing_is_recorded(self) -> None:
         config = {**CONFIG, "experiment": None}
