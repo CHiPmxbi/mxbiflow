@@ -765,15 +765,19 @@ Hardware interfaces and drivers are available under `mxbiflow.driver`:
 ```python
 from mxbiflow.driver import MXBI, MXBIModel
 from mxbiflow.driver.detector import DetectorEvent
-from mxbiflow.driver.eyetracker import Eyetracker, MxEyeEyetracker
+from mxbiflow.driver.eyetracker import Eyetracker, EyetrackerPlugin
 ```
 
 An `eyetracker` is configured through the optional `eyetrackers` list of
-the hardware configuration (for example `{"type": "mx_eye", "id": 0, "enabled": true}`)
+the hardware configuration (for example `{"type": "mock", "id": 0, "enabled": true}`)
 and read at runtime through `get_mxbiflow().mxbi.eyetracker`, which is `None`
-when no eyetracker is configured. The `mx_eye` backend streams through
-py-mx-eye; until that tracker reports a screen-space mapping, its samples carry
-the pupil centre in source-image pixels.
+when no eyetracker is configured. mxbiflow itself has only the `mock` tracker;
+real trackers come from plugin packages, which add their configuration `type`
+through the `mxbiflow.eyetrackers` entry point group (see
+[docs/eyetracking.md](docs/eyetracking.md#plugins)). The mx-eye tracker is the
+private `mxbiflow-mx-eye` package: an experiment that uses it depends on that
+package, and a hardware configuration naming a `type` no installed plugin
+provides fails to load.
 
 Scenes consume gaze once per frame through `get_mxbiflow().eye_sample`, which
 is `None` when no usable sample is available. See

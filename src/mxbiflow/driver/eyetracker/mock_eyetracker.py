@@ -5,8 +5,12 @@ caller, which lets experiments and tests run on machines without a tracker.
 """
 
 import time
+from typing import Literal
+
+from pydantic import ConfigDict
 
 from .eyetracker import EyeSample
+from .plugin import EyetrackerConfig, EyetrackerPlugin
 
 
 class MockEyetracker:
@@ -55,3 +59,14 @@ class MockEyetracker:
     def clear(self) -> None:
         """Report no sample."""
         self._sample = None
+
+
+class MockEyetrackerModel(EyetrackerConfig):
+    model_config = ConfigDict(title="Mock eye tracker")
+
+    type: Literal["mock"] = "mock"
+
+
+MOCK_PLUGIN = EyetrackerPlugin(
+    model=MockEyetrackerModel, create=lambda _config: MockEyetracker()
+)

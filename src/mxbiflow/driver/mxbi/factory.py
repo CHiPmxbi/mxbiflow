@@ -1,6 +1,5 @@
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from py_mx_eye import MxEye, MxEyeConfig
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..audioplayer import AudioPlayer
@@ -22,13 +21,8 @@ from ..detector import (
     MockDetector,
     RFIDContinuousDetector,
 )
-from ..eyetracker import (
-    Eyetracker,
-    EyetrackerEnum,
-    EyetrackerModel,
-    MockEyetracker,
-    MxEyeEyetracker,
-)
+from ..eyetracker import Eyetracker, EyetrackerConfig
+from ..eyetracker.registry import create_eyetracker, discover_plugins, eyetracker_model
 from ..peripheral.beam_break_sensor import RPIIRBreakBeamSensor
 from ..peripheral.rfid import DorsetLID665v42
 from ..rewarder import (
@@ -39,6 +33,13 @@ from ..rewarder import (
     RPIGpioRewarder,
 )
 from .mxbi import MXBI
+
+# The eye tracker backends: the mock tracker and the installed plugins (mxbiflow.eyetrackers).
+EYETRACKER_PLUGINS = discover_plugins()
+if TYPE_CHECKING:
+    EyetrackerModel = EyetrackerConfig
+else:
+    EyetrackerModel = eyetracker_model(EYETRACKER_PLUGINS)
 
 
 class DetectorInputModel(BaseModel):
@@ -279,30 +280,9 @@ def _make_detector(config: DetectorModel) -> Detector:
             raise ValueError(f"Unknown detector type: {config.type}")
 
 
-def _build_eyetrackers(configs: list[EyetrackerModel]) -> dict[int, Eyetracker]:
+def _build_eyetrackers(configs: list[EyetrackerConfig]) -> dict[int, Eyetracker]:
     return {c.id: _make_eyetracker(c) for c in configs if c.enabled}
 
 
-def _make_eyetracker(config: EyetrackerModel) -> Eyetracker:
-    match config.type:
-        case EyetrackerEnum.MOCK:
-            return MockEyetracker()
-
-        case EyetrackerEnum.MX_EYE:
-            client = MxEye(
-                MxEyeConfig(
-                    host=config.host,
-                    data_port=config.data_port,
-                    control_port=config.control_port,
-                    timeout=config.timeout,
-                )
-            )
-            return MxEyeEyetracker(
-                client,
-                poll_timeout=config.poll_timeout,
-                max_age_ms=config.max_age_ms,
-                start_acquisition=config.start_acquisition,
-            )
-
-        case _:
-            raise ValueError(f"Unknown eyetracker type: {config.type}")
+def _make_eyetracker(config: EyetrackerConfig) -> Eyetracker:
+    return create_eyetracker(config, EYETRACKER_PLUGINS)
