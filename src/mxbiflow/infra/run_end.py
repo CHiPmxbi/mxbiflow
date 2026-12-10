@@ -4,7 +4,7 @@ Once the game loop quits, the run summary goes to the ``run-summary``
 broadcast and the steps after the run (ending the CogMatrix session, uploads,
 the report) to the device status: ``state`` is ``finishing`` while they run,
 then ``failed`` when one failed, else ``idle``. The steps stay in the status
-until the next run starts (:func:`begin_run`), so cogmote shows them after the
+until the next run starts (:meth:`CogmoteStatus.run_started`), so cogmote shows them after the
 rig has gone quiet. Status requests are best effort: an absent cogmoteGO never
 stops the run from finishing.
 """
@@ -83,31 +83,38 @@ def run_summary(session: Session, trials: Sequence[TrialMark]) -> RunSummary:
     )
 
 
-def begin_run(session: Session) -> None:
-    """Mark the device running and drop the last run's steps and summary."""
-    try:
-        with Client() as client:
-            client.patch_status(
-                state="running", started_at=session.start_at, steps=None
-            )
-    except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
-        logger.warning("cannot reset the device status: %s", error)
-    try:
-        with Broadcast() as broadcast:
-            broadcast.delete(SUMMARY_BROADCAST)
-    except ProblemError as error:
-        if error.status != 404:
+class CogmoteStatus:
+    """What cogmote shows of the run: the device status and the run summary.
+
+    Only a run from cogmote uses it. The steps after the run reach the status
+    through :class:`RunEnd`.
+    """
+
+    def run_started(self, session: Session) -> None:
+        """Show the device running and drop the last run's steps and summary."""
+        try:
+            with Client() as client:
+                client.patch_status(
+                    state="running", started_at=session.start_at, steps=None
+                )
+        except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
+            logger.warning("cannot reset the device status: %s", error)
+        try:
+            with Broadcast() as broadcast:
+                broadcast.delete(SUMMARY_BROADCAST)
+        except ProblemError as error:
+            if error.status != 404:
+                logger.warning("cannot clear the run summary: %s", error)
+        except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
             logger.warning("cannot clear the run summary: %s", error)
-    except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
-        logger.warning("cannot clear the run summary: %s", error)
 
-
-def publish_summary(summary: RunSummary) -> None:
-    try:
-        with Broadcast() as broadcast:
-            broadcast.publish(SUMMARY_BROADCAST, summary.model_dump(mode="json"))
-    except Exception as error:  # noqa: BLE001 - the rig screen still shows it
-        logger.warning("cannot publish the run summary: %s", error)
+    def publish_summary(self, summary: RunSummary) -> None:
+        """Show this run's summary in cogmote."""
+        try:
+            with Broadcast() as broadcast:
+                broadcast.publish(SUMMARY_BROADCAST, summary.model_dump(mode="json"))
+        except Exception as error:  # noqa: BLE001 - the rig screen still shows it
+            logger.warning("cannot publish the run summary: %s", error)
 
 
 class RunEnd:

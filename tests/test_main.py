@@ -46,8 +46,7 @@ class RunExperimentTests(unittest.TestCase):
                 "deliver_session_report": {"return_value": "https://mote/r/1"},
                 "build_session_report": {},
                 "experiment_name": {"return_value": "task"},
-                "begin_run": {},
-                "publish_summary": {},
+                "CogmoteStatus": {},
                 "run_summary": {},
                 "RunEnd": {},
                 "show_run_end": {"side_effect": lambda _s, _t, work, **_kw: work()},
@@ -63,6 +62,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks = {name: p.start() for name, p in self.patches.items()}
         self.cogmatrix = self.mocks["CogMatrixSync"].return_value
         self.camera = self.mocks["CameraRecording"].return_value
+        self.cogmote = self.mocks["CogmoteStatus"].return_value
         self.steps = self.mocks["RunEnd"].return_value
         self.mocks["cogmote_run_config"].return_value.session = self.session.config
 
@@ -85,7 +85,7 @@ class RunExperimentTests(unittest.TestCase):
             target=self.cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
         )
         self.cogmatrix.start.assert_called_once_with(self.session)
-        self.mocks["begin_run"].assert_called_once_with(self.session)
+        self.cogmote.run_started.assert_called_once_with(self.session)
         self.cogmatrix.finish.assert_called_once_with(
             self.session, camera_video=None, steps=self.steps
         )
@@ -166,10 +166,9 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["cogmote_run_config"].assert_not_called()
         for name in (
             "clear_trials",
-            "begin_run",
+            "CogmoteStatus",
             "Thread",
             "CameraRecording",
-            "publish_summary",
             "deliver_session_report",
         ):
             self.mocks[name].assert_not_called()
@@ -204,7 +203,7 @@ class RunExperimentTests(unittest.TestCase):
         stages = self.mocks["cogmote_run_config"].call_args.args[0]
         self.assertEqual(set(stages), {"idle"})
         self.game.play.assert_called_once_with()
-        self.mocks["publish_summary"].assert_called_once_with(
+        self.cogmote.publish_summary.assert_called_once_with(
             self.mocks["run_summary"].return_value
         )
         self.mocks["build_session_report"].assert_called_once_with(

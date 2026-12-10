@@ -32,9 +32,8 @@ from .infra.run_end import (
     SEND_REPORT,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
+    CogmoteStatus,
     RunEnd,
-    begin_run,
-    publish_summary,
     run_summary,
 )
 from .infra.trial_status import clear_trials
@@ -180,7 +179,7 @@ def run_experiment(
         session.set_cogmatrix_session(cogmatrix_session)
         if from_cogmote:
             clear_trials()
-            begin_run(session)
+            CogmoteStatus().run_started(session)
             if cogmatrix_session is not None:
                 cogmatrix.start(session)
             # Earlier runs' uploads, recordings among them, must not delay this one.
@@ -193,12 +192,12 @@ def run_experiment(
                     camera.start()
                 except CameraStartError:
                     camera = None
-                    _end_aborted(cogmatrix, session)
+                    _abort_unstarted_run(cogmatrix, session)
                     raise
         game.play()
         camera_video = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(mxbiflow, cogmatrix, camera_video, from_cogmote=from_cogmote)
+        _end_run(mxbiflow, cogmatrix, camera_video, from_cogmote=from_cogmote)
     except (CogmoteConfigError, InvalidConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
         if from_cogmote:
@@ -210,11 +209,11 @@ def run_experiment(
             raise
         send_crash_report(exc, session)
         if session is not None:
-            _finish_aborted(cogmatrix, session, camera)
+            _end_crashed_run(cogmatrix, session, camera)
         raise
 
 
-def _finish(
+def _end_run(
     mxbiflow: MXBIFlow,
     cogmatrix: CogMatrixSync,
     camera_video: CameraVideo | None,
@@ -225,7 +224,7 @@ def _finish(
     send_report = session.send_email and from_cogmote
     summary = run_summary(session, mxbiflow.trials)
     if from_cogmote:
-        publish_summary(summary)
+        CogmoteStatus().publish_summary(summary)
     names: list[str] = []
     if cogmatrix.has_session:
         names += [END_SESSION, UPLOAD_RESULTS] + (
@@ -318,13 +317,13 @@ def _stop_camera(
     return camera.stop(mxbiflow.trials, capture_latency=latency)
 
 
-def _end_aborted(cogmatrix: CogMatrixSync, session: Session) -> None:
+def _abort_unstarted_run(cogmatrix: CogMatrixSync, session: Session) -> None:
     """End a run that does not start as aborted, without progress."""
     session.end()
     cogmatrix.finish(session, aborted=True)
 
 
-def _finish_aborted(
+def _end_crashed_run(
     cogmatrix: CogMatrixSync, session: Session, camera: CameraRecording | None
 ) -> None:
     if cogmatrix.has_session:

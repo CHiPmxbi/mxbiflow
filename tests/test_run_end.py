@@ -11,8 +11,8 @@ from mxbiflow.infra.run_end import (
     SEND_REPORT,
     SUMMARY_BROADCAST,
     UPLOAD_RECORDING,
+    CogmoteStatus,
     RunEnd,
-    begin_run,
     run_summary,
 )
 from mxbiflow.ui.run_end_screen import draw, show_run_end
@@ -82,13 +82,13 @@ class RunEndTests(unittest.TestCase):
 
     @patch("mxbiflow.infra.run_end.Broadcast")
     @patch("mxbiflow.infra.run_end.Client")
-    def test_begin_run_drops_the_last_steps_and_summary(
+    def test_run_started_drops_the_last_steps_and_summary(
         self, client: Mock, broadcast: Mock
     ) -> None:
         session = make_session()
         session.state.start_at = datetime(2026, 10, 27, 9, tzinfo=UTC)
 
-        begin_run(session)
+        CogmoteStatus().run_started(session)
 
         client.return_value.__enter__.return_value.patch_status.assert_called_once_with(
             state="running", started_at=session.start_at, steps=None
