@@ -20,7 +20,7 @@ class RunExperimentTests(unittest.TestCase):
         self.game = Mock()
         context: list[Mock] = []
 
-        def init_gameloop(_scene_manager: object, _max_fps: int) -> Mock:
+        def init_gameloop(_scene_manager: object, _config: Mock, _max_fps: int) -> Mock:
             context.append(Mock(session=self.session))
             return self.game
 
@@ -35,8 +35,8 @@ class RunExperimentTests(unittest.TestCase):
                 "init_gameloop": {"side_effect": init_gameloop},
                 "get_mxbiflow": {"side_effect": get_mxbiflow},
                 "run_wizard": {"return_value": True},
-                "apply_cogmote_config": {},
-                "sync_hardware_config": {},
+                "cogmote_run_config": {},
+                "local_run_config": {},
                 "deliver_session_report": {"return_value": "https://mote/r/1"},
                 "build_session_report": {},
                 "experiment_name": {"return_value": "task"},
@@ -63,9 +63,13 @@ class RunExperimentTests(unittest.TestCase):
         for p in self.patches.values():
             p.stop()
 
-    def test_wizard_run_reads_the_session_after_the_game_loop(self) -> None:
-        run.run_experiment(SceneManager(), argv=[])
+    def test_a_run_from_cogmote_reports_everywhere(self) -> None:
+        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
+        self.assertIs(
+            self.mocks["init_gameloop"].call_args.args[1],
+            self.mocks["cogmote_run_config"].return_value,
+        )
         self.game.play.assert_called_once_with()
         self.mocks["clear_trials"].assert_called_once_with()
         self.mocks["Thread"].assert_called_once_with(
@@ -77,22 +81,60 @@ class RunExperimentTests(unittest.TestCase):
             self.session, recording=None, steps=self.steps
         )
         self.mocks["CameraRecording"].assert_not_called()
-        self.mocks["apply_cogmote_config"].assert_not_called()
+        self.mocks["local_run_config"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
+        self.assertFalse(self.mocks["RunEnd"].call_args.kwargs["local"])
         self.steps.close.assert_called_once_with()
+
+    def test_a_local_run_reports_nothing(self) -> None:
+        self.session.send_email = True
+        self.recorder.recording = False
+        self.session.config.record_camera = True
+
+        run.run_experiment(SceneManager(), argv=[], recorder=self.recorder)
+
+        self.mocks["run_wizard"].assert_called_once()
+        self.assertIs(
+            self.mocks["init_gameloop"].call_args.args[1],
+            self.mocks["local_run_config"].return_value,
+        )
+        self.mocks["cogmote_run_config"].assert_not_called()
+        for name in (
+            "clear_trials",
+            "begin_run",
+            "Thread",
+            "CameraRecording",
+            "publish_summary",
+            "deliver_session_report",
+        ):
+            self.mocks[name].assert_not_called()
+        self.recorder.start.assert_not_called()
+        self.mocks["RunEnd"].assert_called_once_with([], local=True)
+
+    def test_a_local_run_without_hardware_exits_1_without_a_notification(
+        self,
+    ) -> None:
+        self.mocks["local_run_config"].side_effect = HardwareConfigError("none")
+
+        with self.assertRaises(SystemExit):
+            run.run_experiment(SceneManager(), argv=[])
+
+        self.mocks["notify"].assert_not_called()
+        self.mocks["init_gameloop"].assert_not_called()
 
     def test_rejected_wizard_starts_nothing(self) -> None:
         self.mocks["run_wizard"].return_value = False
 
         run.run_experiment(SceneManager(), argv=[])
 
+        self.mocks["local_run_config"].assert_not_called()
         self.mocks["init_gameloop"].assert_not_called()
 
     def test_headless_run_skips_the_wizard_and_dialogs(self) -> None:
         run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
         self.mocks["run_wizard"].assert_not_called()
-        stages = self.mocks["apply_cogmote_config"].call_args.args[0]
+        stages = self.mocks["cogmote_run_config"].call_args.args[0]
         self.assertEqual(set(stages), {"idle"})
         self.game.play.assert_called_once_with()
         self.mocks["publish_summary"].assert_called_once_with(
@@ -125,7 +167,7 @@ class RunExperimentTests(unittest.TestCase):
         self.steps.close.assert_called_once_with()
 
     def test_unusable_config_is_notified_and_exits_1(self) -> None:
-        self.mocks["apply_cogmote_config"].side_effect = CogmoteConfigError(
+        self.mocks["cogmote_run_config"].side_effect = CogmoteConfigError(
             "unknown stages detect"
         )
 
@@ -139,20 +181,20 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["init_gameloop"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
-    def test_missing_hardware_config_is_notified_and_exits_1(self) -> None:
-        self.mocks["init_gameloop"].side_effect = HardwareConfigError(
-            "no hardware configuration"
+    def test_missing_hardware_preset_is_notified_and_exits_1(self) -> None:
+        self.mocks["cogmote_run_config"].side_effect = HardwareConfigError(
+            "no hardware preset"
         )
 
         with self.assertRaises(SystemExit):
             run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
-        self.mocks["sync_hardware_config"].assert_called_once_with()
         self.mocks["notify"].assert_called_once_with(
             "mxbiflow run not started",
-            "no hardware configuration",
+            "no hardware preset",
             severity="critical",
         )
+        self.mocks["init_gameloop"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
     def test_crash_is_reported_with_the_session(self) -> None:
@@ -218,13 +260,13 @@ class RunExperimentTests(unittest.TestCase):
         self.assertIn("--from-cogmote", out.getvalue())
         self.assertIn("--describe", out.getvalue())
         self.mocks["run_wizard"].assert_not_called()
-        self.mocks["apply_cogmote_config"].assert_not_called()
+        self.mocks["cogmote_run_config"].assert_not_called()
 
     def test_argv_defaults_to_the_command_line(self) -> None:
         with patch("sys.argv", ["main.py", "--from-cogmote"]):
             run.run_experiment(SceneManager())
 
-        self.mocks["apply_cogmote_config"].assert_called_once()
+        self.mocks["cogmote_run_config"].assert_called_once()
         self.mocks["run_wizard"].assert_not_called()
 
     def test_an_unknown_flag_exits_without_a_run(self) -> None:

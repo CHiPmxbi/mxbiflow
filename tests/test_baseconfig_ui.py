@@ -40,11 +40,10 @@ class BaseConfigTests(unittest.TestCase):
         self._home_patch.stop()
         self._temporary_directory.cleanup()
 
-    def test_panel_edits_the_device_global_config(self) -> None:
+    def test_panel_edits_the_experiment_config(self) -> None:
         config_path = get_mxbi_config_path()
         self.assertEqual(
-            config_path,
-            Path(self._temporary_directory.name) / ".config" / "mxbi" / "mxbi.json",
+            config_path, Path(self._temporary_directory.name) / "config" / "mxbi.json"
         )
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(

@@ -53,25 +53,25 @@ scene_manager.register([IDLE, Detect, Discriminate])
 run_experiment(scene_manager, max_fps=120)
 ```
 
-`run_experiment` runs the wizard, plays the session, finishes the run (see
-[Run end](#run-end)) and reports crashes. With `--from-cogmote` on the command line
-(`uv run main.py --from-cogmote`, or `mxbiflow run --from-cogmote`) it starts
-from the cogmote configuration instead, without any dialog. The building
-blocks (`run_wizard`, `init_gameloop`) stay
-available for custom flows.
+`run_experiment` configures the run, plays the session, finishes the run (see
+[Run end](#run-end)) and reports crashes. A run has one source of
+configuration, picked once from the command line:
 
-### Starting without `--from-cogmote`
+- **Run from cogmote**: `uv run main.py --from-cogmote` (or
+  `mxbiflow run --from-cogmote`) takes the experiment and the hardware only from
+  cogmoteGO, without any dialog or local configuration file (see
+  [Experiment configuration in cogmote](#experiment-configuration-in-cogmote)).
+- **Local run**: `uv run main.py` opens the wizard and uses only the
+  experiment's own files, never cogmoteGO or CogMatrix.
 
-`uv run main.py` opens the wizard. Its first panel has an **Offline** checkbox,
-remembered in `config/mxbi_panel.json`, which picks one of two modes.
+The building blocks (`run_wizard`; `local_run_config`, `cogmote_run_config` and
+`init_gameloop` in `mxbiflow.bootstrap`) stay available for custom flows.
 
-**Online** (off) reads cogmote through cogmoteGO: the hardware preset is synced
-to `~/.config/mxbi/mxbi.json` and the animals come from the experiment
-configuration. Without configured animals, because cogmoteGO is unreachable or
-nothing is configured, Continue and Save refuse and say why.
+### Local run
 
-**Offline** (on) needs no cogmoteGO, cogmote or CogMatrix, for developing and
-testing an experiment on your own machine:
+`uv run main.py` opens the wizard: the MXBI panel edits the hardware, the
+experiment panel the session. It needs no cogmoteGO, cogmote or CogMatrix, for
+developing and testing an experiment on your own machine:
 
 | What | Where |
 | --- | --- |
@@ -87,13 +87,11 @@ testing an experiment on your own machine:
 { "experimenter": ["me"], "animals": { "0001": "Mira", "0002": "Kiwi" } }
 ```
 
-The run makes no request to cogmoteGO: no hardware sync, status, trials,
-summary, command proxy, CogMatrix session or upload, report or notification. A
-crash is logged and raised. Trial data still goes to `<experiment>/data` and the
-run end screen shows the summary.
-
-Toggling the checkbox reloads the panel from the matching file, and neither
-hardware file changes until Save or Continue.
+The run makes no request to cogmoteGO: no status, trials, summary, command
+proxy, CogMatrix session or upload, camera recording, report or notification.
+A crash, or a missing or invalid `config/mxbi.json`, is logged and the process
+exits. Trial data still goes to `<experiment>/data` and the run end screen
+shows the summary.
 
 Each scene implements `SceneProtocol`:
 
@@ -190,7 +188,7 @@ when the game loop quits.
 
 ## Experiment configuration in cogmote
 
-Operators configure a run in cogmote instead of the wizard: the cage's
+Operators configure a run from cogmote there: the cage's
 subjects (`subjects`) with stage and level, and the parameters. The form is generated from
 the JSON Schema of `mxbiflow.models.ExperimentConfig`, which
 `mxbiflow schema` prints and the experiment manifest carries as its `session`
@@ -201,9 +199,9 @@ subjects and get a subject picker, and each object lists its property order in
 cogmote fills in each animal's CogMatrix name and RFID tags and sends the
 configuration to the rig with the device config.
 
-The rig never queries CogMatrix for animals: the wizard offers the animals of
-this configuration, read from cogmoteGO with `get_config()`, with their RFID
-tags (`mxbiflow.infra.cogmote_config.read_experiment_config`).
+The rig never queries CogMatrix for animals: a run from cogmote takes the
+animals of this configuration, read from cogmoteGO with `get_config()`, with
+their RFID tags (`mxbiflow.infra.cogmote_config`).
 
 RFID isn't reliable, and every animal at the device gets a task: a failed read
 and a tag of no configured animal both run as `unknown_animal_as`, a required
@@ -211,12 +209,14 @@ parameter that names one of the configured animals. Trials during the fallback
 are recorded under that animal and `rfid.log` keeps the reads. When a later read
 gives a configured animal, the run moves to it at the end of the running trial.
 
-A headless run (`--from-cogmote`) is one session: it writes the session
-configuration from cogmote and starts the game loop, as the wizard does. An
-animal keeps its local stage and level from earlier runs until an operator
-changes them in cogmote. A configuration that cannot start, for example a stage
-the experiment does not register, is sent as a critical notification and the
-process exits with status 1. Run it as a systemd user service that cogmoteGO
+A run from cogmote (`--from-cogmote`) is one session: it builds the session
+and hardware configurations from cogmote in memory and starts the game loop.
+An animal keeps its local stage and level from earlier runs (in
+`config/session.json`) until an operator changes them in cogmote. When
+cogmoteGO is unreachable, has no experiment or hardware preset, or sends a
+configuration that cannot start, for example a stage the experiment does not
+register, the run does not start: it is sent as a critical notification and
+the process exits with status 1. Nothing falls back to a local file. Run it as a systemd user service that cogmoteGO
 allows (`services` in its config), so Start and Stop in cogmote control it;
 SIGTERM ends the game loop like the quit command, so a stopped run is still
 ended and uploaded. Each run clears the `trials` broadcast first, so the
@@ -227,20 +227,17 @@ cogmote views do not replay the previous run.
 The rig hardware (screen size, rewarders, detectors, eye trackers; the
 `MXBIModel` in `mxbiflow.driver`) belongs to the device, not to an experiment.
 cogmote keeps named hardware presets per device and sends the current one
-under `hardware` in the device config. At each online start, wizard or headless,
-mxbiflow copies it to `~/.config/mxbi/mxbi.json`, which every experiment on the
-rig reads and the wizard's MXBI panel edits
-(`mxbiflow.infra.hardware_config`). When cogmote has no preset or cogmoteGO is
-unreachable, that file is used as it is; an experiment's old
-`config/mxbi.json` is moved there once if the device has none. Without any
-hardware configuration the run does not start. The device name in cogmote
-names the rig in report and CogMatrix session titles.
+under `hardware` in the device config. A run from cogmote uses that preset as
+it is and writes no copy (`mxbiflow.infra.hardware_config`); without a preset
+the run does not start. A local run reads the experiment's own
+`config/mxbi.json`, which the wizard's MXBI panel edits. The device name in
+cogmote names the rig in report and CogMatrix session titles.
 
 The speaker's frequency response table is part of it: `frequency_response_table`
 maps a tone frequency to a master volume, entered as a table in the preset, and
 stages read it from `mxbi.aplayer.frequency_response_table`. Without a table that
-is `None`, and tones play at the volume of their unit. Offline, the table comes
-from `~/.config/mxbi/frequency_response_table.json` instead.
+is `None`, and tones play at the volume of their unit. In a local run the table
+comes from `~/.config/mxbi/frequency_response_table.json` instead.
 
 ## Experiment manifest and stage configurations
 

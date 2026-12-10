@@ -18,14 +18,11 @@ from PySide6.QtWidgets import QApplication
 from mxbiflow import core, run
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.core.context import get_mxbiflow
-from mxbiflow.core.offline import set_offline
 from mxbiflow.core.path import (
     get_config_session_path,
     get_data_dir_path,
     get_database_path,
     get_mxbi_config_path,
-    get_mxbi_panel_config_path,
-    get_offline_mxbi_config_path,
     set_base_path,
 )
 from mxbiflow.infra.data_logger import DataLogger
@@ -35,8 +32,6 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
-from mxbiflow.ui.mxbi_panel import MXBIPanel
-from mxbiflow.ui.wizard import run_wizard
 
 MIRA = AnimalConfig(cogmatrix_id="a1", name="Mira", rfid_tags=("t1",), stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
@@ -55,7 +50,6 @@ class TemporaryHome(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
         set_base_path(Path(directory.name) / "experiment")
-        self.addCleanup(set_offline, False)
 
     @staticmethod
     def write(path: Path, data: object) -> None:
@@ -120,23 +114,19 @@ class Train(Scene):
         pass
 
 
-class OfflineRunTests(TemporaryHome):
+class LocalRunTests(TemporaryHome):
     def test_a_session_completes_without_any_request(self) -> None:
-        self.write(get_offline_mxbi_config_path(), HARDWARE)
+        self.write(get_mxbi_config_path(), HARDWARE)
         self.write(get_config_session_path(), SESSION.model_dump(mode="json"))
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Train})
         manager.default_scene = "idle"
 
-        def wizard(_manager: SceneManager) -> bool:
-            set_offline(True)
-            return True
-
         connections: list[object] = []
 
         def refuse(_socket: socket.socket, address: object) -> None:
             connections.append(address)
-            raise OSError("offline runs make no request")
+            raise OSError("local runs make no request")
 
         show_run_end = run.show_run_end
         summaries: list[Any] = []
@@ -147,7 +137,7 @@ class OfflineRunTests(TemporaryHome):
 
         recorder = Mock()
         with (
-            patch.object(run, "run_wizard", wizard),
+            patch.object(run, "run_wizard", return_value=True),
             patch.object(run, "show_run_end", show),
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
@@ -169,12 +159,9 @@ class OfflineRunTests(TemporaryHome):
         self.assertEqual(summaries[0].animals[0].trials, 1)
 
     def test_a_crash_is_raised_without_a_notification(self) -> None:
-        def wizard(_manager: SceneManager) -> bool:
-            set_offline(True)
-            return True
-
+        self.write(get_mxbi_config_path(), HARDWARE)
         with (
-            patch.object(run, "run_wizard", wizard),
+            patch.object(run, "run_wizard", return_value=True),
             patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
             patch.object(run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
@@ -183,17 +170,16 @@ class OfflineRunTests(TemporaryHome):
 
         send_crash_report.assert_not_called()
 
-    def test_the_wizard_makes_no_request_when_offline_is_remembered(self) -> None:
-        self.write(get_mxbi_panel_config_path(), {"offline": True})
+    def test_a_missing_hardware_file_exits_1_without_a_notification(self) -> None:
         with (
-            patch("mxbiflow.ui.wizard.require_application"),
-            patch("mxbiflow.ui.wizard.sync_hardware_config") as sync,
-            patch("mxbiflow.ui.wizard.MXBIPanel") as panel,
+            patch.object(run, "run_wizard", return_value=True),
+            patch.object(run, "notify") as notify,
+            self.assertRaises(SystemExit) as raised,
         ):
-            panel.return_value.exec.return_value = 0
-            run_wizard(Mock())
+            run.run_experiment(SceneManager(), argv=[], recorder=Mock())
 
-        sync.assert_not_called()
+        self.assertEqual(raised.exception.code, 1)
+        notify.assert_not_called()
 
 
 class Panels(TemporaryHome):
@@ -208,58 +194,6 @@ class Panels(TemporaryHome):
 
     def tearDown(self) -> None:
         self.application.processEvents()
-
-
-class HardwareToggleTests(Panels):
-    def setUp(self) -> None:
-        super().setUp()
-        self.write(get_mxbi_config_path(), {**HARDWARE, "screen_size": [800, 480]})
-        self.write(get_offline_mxbi_config_path(), HARDWARE)
-
-    def files(self) -> tuple[str, str]:
-        return (
-            get_mxbi_config_path().read_text(encoding="utf-8"),
-            get_offline_mxbi_config_path().read_text(encoding="utf-8"),
-        )
-
-    def test_toggling_reloads_the_panel_and_touches_neither_file(self) -> None:
-        before = self.files()
-        panel = MXBIPanel()
-        rewarders = len(panel.rewarders_group.cards)
-
-        for offline in (True, False, True):
-            panel.base_config.check_offline.setChecked(offline)
-            self.assertEqual(len(panel.rewarders_group.cards), rewarders)
-
-        self.assertEqual(self.files(), before)
-        panel.close()
-
-    def test_toggling_creates_no_missing_file(self) -> None:
-        get_offline_mxbi_config_path().unlink()
-        panel = MXBIPanel()
-
-        panel.base_config.check_offline.setChecked(True)
-
-        self.assertFalse(get_offline_mxbi_config_path().exists())
-        panel.close()
-
-    def test_save_writes_only_the_chosen_mode_and_remembers_it(self) -> None:
-        online, _ = self.files()
-        panel = MXBIPanel()
-        panel.base_config.check_offline.setChecked(True)
-
-        panel.save_button.click()
-
-        self.assertEqual(self.files()[0], online)
-        self.assertTrue(
-            json.loads(get_mxbi_panel_config_path().read_text(encoding="utf-8"))[
-                "offline"
-            ]
-        )
-        reopened = MXBIPanel()
-        self.assertTrue(reopened.offline)
-        panel.close()
-        reopened.close()
 
 
 class SessionLoadingTests(Panels):
@@ -278,8 +212,7 @@ class SessionLoadingTests(Panels):
         self.assertEqual(self.saved().unknown_animal_as, "Mira")
         panel.close()
 
-    def test_offline_animals_come_from_the_database_with_every_tag(self) -> None:
-        set_offline(True)
+    def test_animals_come_from_the_database_with_every_tag(self) -> None:
         self.write(
             get_database_path(),
             {
@@ -287,9 +220,7 @@ class SessionLoadingTests(Panels):
                 "animals": {"t1": "Mira", "t2": "Kiwi", "t3": "Kiwi"},
             },
         )
-        with patch("mxbiflow.ui.experiment_panel.read_experiment_config") as read:
-            panel = ExperimentPanel(SceneManager())
-        read.assert_not_called()
+        panel = ExperimentPanel(SceneManager())
 
         combo = panel.group_scene.combo_unknown_animal_as
         self.assertEqual(
@@ -297,37 +228,10 @@ class SessionLoadingTests(Panels):
         )
         self.assert_survives_continue(panel)
 
-    def test_offline_a_saved_animal_missing_from_the_database_survives(self) -> None:
-        set_offline(True)
+    def test_a_saved_animal_missing_from_the_database_survives(self) -> None:
         self.assert_survives_continue(ExperimentPanel(SceneManager()))
 
-    def test_online_names_and_tags_survive_continue(self) -> None:
-        experiment = Mock(subjects=(Mock(id="a1", rfid_tags=("t1",)),))
-        experiment.subjects[0].name = "Mira"
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            return_value=experiment,
-        ):
-            panel = ExperimentPanel(SceneManager())
-        self.assert_survives_continue(panel)
-
-    def test_online_without_animals_refuses_and_points_at_the_checkbox(self) -> None:
-        before = get_config_session_path().read_text(encoding="utf-8")
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            side_effect=ConnectionError("cogmoteGO is not running"),
-        ):
-            panel = ExperimentPanel(SceneManager())
-
-        panel.button_continue.click()
-
-        self.assertIn("Offline", panel.label_error.text())
-        self.assertEqual(panel.result(), 0)
-        self.assertEqual(get_config_session_path().read_text(encoding="utf-8"), before)
-        panel.close()
-
     def test_an_animal_card_without_an_animal_is_refused(self) -> None:
-        set_offline(True)
         get_config_session_path().unlink()
         panel = ExperimentPanel(SceneManager())
         panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
@@ -337,6 +241,58 @@ class SessionLoadingTests(Panels):
         self.assertEqual(panel.result(), 0)
         self.assertFalse(get_config_session_path().exists())
         self.assertTrue(panel.label_error.text())
+        panel.close()
+
+
+class WizardAnimalsTests(Panels):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(
+            get_database_path(),
+            {"animals": {"t1": "Mira", "t2": "Mira", "k1": "Kiwi"}},
+        )
+
+    def test_tags_come_from_the_database(self) -> None:
+        panel = ExperimentPanel(SceneManager())
+        stale = AnimalConfig(name="Mira", rfid_tags=("old",))
+        panel.group_animals.load_config(
+            SessionConfig(unknown_animal_as=stale.name, animals=(stale,))
+        )
+
+        animal = panel.group_animals.result()[-1]
+        self.assertEqual(animal.name, "Mira")
+        self.assertEqual(animal.rfid_tags, ("t1", "t2"))
+        panel.close()
+
+    def test_the_fallback_animal_is_offered_and_saved(self) -> None:
+        panel = ExperimentPanel(SceneManager())
+        combo = panel.group_scene.combo_unknown_animal_as
+
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Mira", "Kiwi"]
+        )
+        kiwi = AnimalConfig(name="Kiwi")
+        config = SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
+        panel.group_scene.load_config(config)
+        panel.group_animals.load_config(config)
+        panel.button_continue.click()
+        saved = ConfigStore(get_config_session_path(), SessionConfig).value
+        self.assertEqual(saved.unknown_animal_as, "Kiwi")
+        panel.close()
+
+    def test_a_fallback_animal_without_a_card_is_refused_with_the_reason(self) -> None:
+        panel = ExperimentPanel(SceneManager())
+        kiwi = AnimalConfig(name="Kiwi")
+        panel.group_animals.load_config(
+            SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
+        )
+        panel.group_scene.combo_unknown_animal_as.setCurrentText("Mira")
+
+        panel.button_continue.click()
+
+        self.assertIn("unknown_animal_as", panel.label_error.text())
+        self.assertEqual(panel.result(), 0)
+        self.assertFalse(get_config_session_path().exists())
         panel.close()
 
 

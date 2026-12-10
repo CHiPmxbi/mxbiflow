@@ -12,13 +12,13 @@ from ..infra.timer import FrameTimer
 from ..infra.trial_status import TrialPublisher
 from ..models.session import Session
 from ..models.trial import split_record
-from .offline import is_offline
 from .path import get_data_dir_path
 
 
 class MXBIFlow:
-    def __init__(self, session: Session, mxbi: MXBI) -> None:
+    def __init__(self, session: Session, mxbi: MXBI, *, local: bool = False) -> None:
         self._session = session
+        self._local = local
         self._timer = FrameTimer()
         self._mxbi = mxbi
         self._trial_publisher: TrialPublisher | None = None
@@ -66,7 +66,7 @@ class MXBIFlow:
         Patches the device status (animal, ``stage@level``, trial count and
         accuracy) and publishes ``record`` to the ``trials`` broadcast. Call it
         once per trial; ``correct=None`` leaves the trial out of accuracy.
-        Offline, nothing is sent; the trial still counts in the run summary.
+        A local run sends nothing; the trial still counts in the run summary.
         Pass the record model, not its dump: its ``AnimalBaseInfo`` becomes the
         event's context and its fields the table's schema hint
         (:mod:`mxbiflow.models.trial`). It also gives the subtitle's level and
@@ -86,7 +86,7 @@ class MXBIFlow:
                 correct=correct,
             )
         )
-        if is_offline():
+        if self._local:
             return
         if self._trial_publisher is None:
             self._trial_publisher = TrialPublisher(self._session)

@@ -10,18 +10,15 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.config_store import ConfigStore
-from ..core.offline import is_offline
 from ..core.path import (
     get_config_session_path,
     get_database_path,
     get_mxbi_panel_config_path,
 )
-from ..infra.cogmote_config import read_experiment_config
 from ..models.database import MXBIDatabase
 from ..models.panel import MXBIPanelConfig
 from ..models.session import SessionConfig
 from ..scene import SceneManager
-from ..utils.logger import logger
 from .components.animal import AnimalOption
 from .components.countdown import AutoAcceptCountdown
 from .components.experiment_groups import (
@@ -47,11 +44,7 @@ class ExperimentPanel(QDialog):
         )
         layout_main.addWidget(self.group_config)
 
-        self._animals = (
-            _database_animals(self._database.value)
-            if is_offline()
-            else _configured_animals()
-        )
+        self._animals = _database_animals(self._database.value)
         self.group_scene = ExperimentSceneGroup(
             self,
             stages=list(self._stage_level_tables.keys()),
@@ -118,13 +111,6 @@ class ExperimentPanel(QDialog):
 
     def _on_save(self) -> bool:
         """Save the configuration, or say why it cannot be saved."""
-        if not is_offline() and not self._animals:
-            self.label_error.setText(
-                "cogmote offers no animals: cogmoteGO is unreachable or no experiment "
-                "is configured. Turn on Offline on the first panel to use the local "
-                "configuration."
-            )
-            return False
         try:
             config = self._collect_result()
         except ValidationError as error:
@@ -134,7 +120,7 @@ class ExperimentPanel(QDialog):
             return False
         if any(not animal.name for animal in config.animals):
             self.label_error.setText(
-                "every animal card needs an animal; offline they come from the "
+                "every animal card needs an animal; they come from the "
                 f"animals in {get_database_path()}"
             )
             return False
@@ -168,21 +154,3 @@ def _database_animals(database: MXBIDatabase) -> tuple[AnimalOption, ...]:
     for tag, name in database.animals.items():
         tags.setdefault(name, []).append(tag)
     return tuple(AnimalOption("", name, tuple(t)) for name, t in tags.items())
-
-
-def _configured_animals() -> tuple[AnimalOption, ...]:
-    """The cage's animals from the cogmote configuration, with their RFID tags."""
-    try:
-        experiment = read_experiment_config()
-    except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent; the wizard still opens
-        logger.warning("cannot read the cogmote experiment configuration: %s", error)
-        return ()
-    if experiment is None:
-        logger.warning(
-            "no experiment is configured in cogmote; the wizard has no animals"
-        )
-        return ()
-    return tuple(
-        AnimalOption(animal.id, animal.name, animal.rfid_tags)
-        for animal in experiment.subjects
-    )
