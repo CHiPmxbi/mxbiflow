@@ -28,6 +28,7 @@ from .animal import (
     StageState,
     validate_context_key,
 )
+from .experiment import Progress
 from .reward import RewardEnum
 
 
@@ -54,6 +55,9 @@ class SessionConfig(BaseModel):
     # Stage configuration documents from cogmote by stage name; a stage
     # without one uses its config.json template.
     stage_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # A run from cogmote on a protocol that tracks progress: a completed run
+    # records the subjects' progress in CogMatrix (#285).
+    tracks_progress: bool = False
 
     def with_animals(self, animals: tuple[AnimalConfig, ...]) -> SessionConfig:
         return SessionConfig(
@@ -70,6 +74,7 @@ class SessionConfig(BaseModel):
             record_camera=self.record_camera,
             capture_latency_ms=self.capture_latency_ms,
             stage_configs=self.stage_configs,
+            tracks_progress=self.tracks_progress,
         )
 
     @model_validator(mode="after")
@@ -213,6 +218,7 @@ class Session(BaseModel):
 
     _session_store: RuntimeStateStore | None = PrivateAttr(default=None)
     _config_store: SessionConfigStore | None = PrivateAttr(default=None)
+    _progress_model: type[Progress] = PrivateAttr(default=Progress)
     _snapshot_store: SessionSnapshotStore | None = PrivateAttr(default=None)
     _animal_snapshot_stores: dict[str, SessionSnapshotStore] = PrivateAttr(
         default_factory=dict
@@ -377,7 +383,56 @@ class Session(BaseModel):
         self._session_store = store
 
     def set_config_store(self, store: SessionConfigStore) -> None:
+        """Save each animal's progress to ``store`` as it changes: a local run."""
         self._config_store = store
+
+    def set_progress_model(self, model: type[Progress]) -> None:
+        """Use the experiment's progress model, a subclass of :class:`Progress`."""
+        self._progress_model = model
+
+    def progress(self, *, animal: str | None = None) -> Progress:
+        """Return the animal's progress now, the current animal's by default.
+
+        The stage and level are the scheduler's; the experiment's own fields are
+        those it started with, or last set with :meth:`set_progress`.
+        """
+        state = self._resolve_animal(animal)
+        return self._progress_model.model_validate(
+            {
+                **state.config.progress,
+                **state.progress_fields,
+                "stage": state.current_stage_name,
+                "level": state.current_stage.level,
+            }
+        )
+
+    def set_progress(self, progress: Progress, *, animal: str | None = None) -> None:
+        """Keep the experiment's own progress fields of the animal.
+
+        Its stage and level stay the scheduler's, so those of ``progress`` are
+        ignored; move them with :meth:`set_current_stage`, :meth:`level_up` and
+        :meth:`level_down`. A run from cogmote records the progress in CogMatrix
+        once it completes.
+        """
+        if not isinstance(progress, self._progress_model):
+            raise TypeError(
+                f"expected {self._progress_model.__name__}, "
+                f"got {type(progress).__name__}"
+            )
+        state = self._resolve_animal(animal)
+        state.progress_fields = progress.model_dump(
+            mode="json", exclude={"stage", "level"}
+        )
+        self.checkpoint()
+
+    def subjects_progress(self) -> dict[str, dict[str, Any]]:
+        """Every animal's progress now, as JSON, by its CogMatrix subject ID."""
+        return {
+            state.config.cogmatrix_id: self.progress(animal=name).model_dump(
+                mode="json"
+            )
+            for name, state in self.state.animals.items()
+        }
 
     def set_snapshot_store(self, store: SessionSnapshotStore) -> None:
         self._snapshot_store = store

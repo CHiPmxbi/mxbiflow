@@ -8,7 +8,11 @@ from contextlib import redirect_stdout
 from pydantic import ValidationError
 
 from mxbiflow import __main__ as cli
-from mxbiflow.models.experiment import ExperimentConfig, experiment_config_schema
+from mxbiflow.models.experiment import (
+    ExperimentConfig,
+    Progress,
+    experiment_config_schema,
+)
 from mxbiflow.models.reward import RewardEnum
 
 
@@ -24,10 +28,10 @@ class ExperimentConfigTests(unittest.TestCase):
                         "id": "a1",
                         "name": "Alice",
                         "rfid_tags": ["0001"],
-                        "stage": "habituation",
-                        "level": 2,
+                        "settings": {"stages": {"habituation": {"reward_ms": 5}}},
+                        "progress": {"stage": "habituation", "level": 2},
                     },
-                    {"id": "b2", "stage": "habituation"},
+                    {"id": "b2"},
                 ],
                 "parameters": {
                     "reward_type": "m_juice",
@@ -38,7 +42,13 @@ class ExperimentConfigTests(unittest.TestCase):
         )
 
         self.assertEqual(config.subjects[0].rfid_tags, ("0001",))
-        self.assertEqual(config.subjects[1].level, 0)
+        self.assertEqual(
+            config.subjects[0].settings.stages, {"habituation": {"reward_ms": 5}}
+        )
+        self.assertEqual(
+            config.subjects[0].progress, {"stage": "habituation", "level": 2}
+        )
+        self.assertIsNone(config.subjects[1].progress)
         self.assertEqual(config.parameters.reward_type, RewardEnum.M_JUICE)
         self.assertFalse(config.parameters.fullscreen)
         self.assertTrue(config.parameters.hide_cursor)
@@ -46,25 +56,25 @@ class ExperimentConfigTests(unittest.TestCase):
     def test_rejects_invalid_configs(self) -> None:
         refs = {"protocol": {"id": "p1"}, "repository": {"id": "r1"}}
         for data in [
-            {"subjects": [{"id": "a1", "stage": "s"}]},
-            {**refs, "protocol": {"id": ""}, "subjects": [{"id": "a1", "stage": "s"}]},
+            {"subjects": [{"id": "a1"}]},
+            {**refs, "protocol": {"id": ""}, "subjects": [{"id": "a1"}]},
             {**refs, "subjects": []},
-            {**refs, "subjects": [{"id": "a1", "stage": ""}]},
-            {**refs, "subjects": [{"id": "a1", "stage": "s", "level": -1}]},
+            {**refs, "subjects": [{"id": ""}]},
+            {**refs, "subjects": [{"id": "a1", "settings": {"stages": []}}]},
             {
                 **refs,
-                "subjects": [{"id": "a1", "stage": "s"}, {"id": "a1", "stage": "t"}],
+                "subjects": [{"id": "a1"}, {"id": "a1"}],
             },
             {
                 **refs,
-                "subjects": [{"id": "a1", "stage": "s"}],
+                "subjects": [{"id": "a1"}],
                 "parameters": {"reward_type": "x", "unknown_animal_as": "a"},
             },
-            {**refs, "subjects": [{"id": "a1", "stage": "s"}]},
-            {**refs, "subjects": [{"id": "a1", "stage": "s"}], "parameters": {}},
+            {**refs, "subjects": [{"id": "a1"}]},
+            {**refs, "subjects": [{"id": "a1"}], "parameters": {}},
             {
                 **refs,
-                "subjects": [{"id": "a1", "stage": "s"}],
+                "subjects": [{"id": "a1"}],
                 "parameters": {"unknown_animal_as": ""},
             },
         ]:
@@ -82,7 +92,8 @@ class ExperimentConfigTests(unittest.TestCase):
         animal = schema["properties"]["subjects"]["items"]
         self.assertTrue(animal["properties"]["name"]["readOnly"])
         self.assertTrue(animal["properties"]["rfid_tags"]["readOnly"])
-        self.assertEqual(animal["required"], ["id", "stage"])
+        self.assertEqual(animal["required"], ["id"])
+        self.assertTrue(schema["properties"]["subjects"]["readOnly"])
         reward = schema["properties"]["parameters"]["properties"]["reward_type"]
         self.assertEqual(reward["enum"], [member.value for member in RewardEnum])
         self.assertEqual(reward["default"], "agum_one_fifth")
@@ -100,7 +111,11 @@ class ExperimentConfigTests(unittest.TestCase):
 
         animal = schema["properties"]["subjects"]["items"]
         parameters = schema["properties"]["parameters"]
-        self.assertTrue(animal["properties"]["stage"]["x-mxbi-stage"])
+        progress = animal["properties"]["progress"]
+        self.assertTrue(progress["x-cogmote-maintained"])
+        self.assertTrue(progress["properties"]["stage"]["x-mxbi-stage"])
+        self.assertEqual(progress["required"], ["stage"])
+        self.assertIn("stages", animal["properties"]["settings"]["properties"])
         self.assertTrue(parameters["properties"]["default_scene"]["x-mxbi-stage"])
         self.assertTrue(parameters["properties"]["fault_fallback"]["x-mxbi-stage"])
         self.assertTrue(parameters["properties"]["unknown_animal_as"]["x-mxbi-subject"])
@@ -111,6 +126,19 @@ class ExperimentConfigTests(unittest.TestCase):
             parameters["x-mxbi-order"][:3],
             ["reward_type", "default_scene", "fault_fallback"],
         )
+
+    def test_the_schema_declares_the_experiments_progress(self) -> None:
+        class Tuned(Progress):
+            frequency_hz: float = 1000.0
+
+        progress = experiment_config_schema(Tuned)["properties"]["subjects"]["items"][
+            "properties"
+        ]["progress"]
+
+        self.assertEqual(
+            list(progress["properties"]), ["stage", "level", "frequency_hz"]
+        )
+        self.assertNotIn("$schema", progress)
 
     def test_cli_output_is_only_the_schema(self) -> None:
         result = subprocess.run(

@@ -26,6 +26,12 @@ A run that never ended, because the rig lost power or the process died (#193),
 is ended as ``aborted`` at the next start, at its last result write, with the
 results it has.
 
+A completed run on a protocol that tracks progress records its subjects'
+progress (#285): the ``progress`` data asset, keyed by subject ID, and the
+completed end go to CogMatrix in one GraphQL request, because CogMatrix refuses
+a completed session without it (cagelab/cogmatrix ADR 0047). An aborted run
+records none.
+
 :meth:`CogMatrixRecorder.finish` reports its progress as run end steps
 (:class:`~mxbiflow.infra.run_end.RunEnd`), recordings in bytes.
 """
@@ -49,6 +55,7 @@ from cogmatrix import (
 )
 from cogmatrix.auth import CogmoteTokenAuth
 from cogmatrix.git import code_version
+from cogmatrix.graphql.input_types import CreateDataAssetInput
 from cogmatrix.transfer import STORAGE_TIMEOUT
 from pydantic import BaseModel, Field, JsonValue
 from pymotego import Client
@@ -76,6 +83,19 @@ def cogmote_client(endpoint: str, storage: httpx.Client) -> CogMatrixClient:
     )
 
 
+PROGRESS_ROLE = "progress"
+
+END_WITH_PROGRESS = """
+mutation EndExperimentSessionWithProgress(
+  $progress: CreateDataAssetInput!
+  $end: EndExperimentSessionInput!
+) {
+  createDataAsset(input: $progress) { id }
+  endExperimentSession(input: $end) { id }
+}
+"""
+
+
 def session_url(endpoint: str, session_id: str) -> str:
     """The session in the CogMatrix web app, served next to its GraphQL endpoint."""
     return urljoin(endpoint, f"/sessions?session={session_id}")
@@ -101,6 +121,8 @@ class PendingRun(BaseModel):
     files: list[str] = Field(default_factory=list)
     named_files: dict[str, str] = Field(default_factory=dict)
     """Files the experiment named, by asset name."""
+    progress: dict[str, JsonValue] | None = None
+    """The subjects' progress by subject ID, recorded with the completed end."""
     recording: RecordedCamera | None = None
     exported: bool = False
     """The exports of ``recording`` are complete in the record's directory."""
@@ -227,6 +249,8 @@ class CogMatrixRecorder:
             else ExperimentSessionStatus.completed
         )
         run.files = [str(p) for p in results if p.is_file()] + [str(snapshot)]
+        if not aborted and session.config.tracks_progress:
+            run.progress = dict(session.subjects_progress())
         run.recording = recording
         _save(run_dir, run)
         self._sync(run_dir, steps)
@@ -278,17 +302,19 @@ class CogMatrixRecorder:
                 if run.ended_at is None:
                     return False
                 if not run.ended:
-                    client.sessions.end(
-                        EndExperimentSessionInput(
-                            id=session_id,
-                            status=run.status,
-                            # CogMatrix needs the end strictly after the start; a run
-                            # that died before writing anything ends at its start.
-                            ended_at=max(
-                                run.ended_at, run.started_at + timedelta(milliseconds=1)
-                            ),
-                        )
+                    end = EndExperimentSessionInput(
+                        id=session_id,
+                        status=run.status,
+                        # CogMatrix needs the end strictly after the start; a run
+                        # that died before writing anything ends at its start.
+                        ended_at=max(
+                            run.ended_at, run.started_at + timedelta(milliseconds=1)
+                        ),
                     )
+                    if run.progress is None:
+                        client.sessions.end(end)
+                    else:
+                        _end_with_progress(client, end, run.progress)
                     run.ended = True
                     _save(run_dir, run)
                 if steps is not None:
@@ -346,6 +372,28 @@ class CogMatrixRecorder:
         shutil.rmtree(run_dir)
         logger.info("CogMatrix session %s complete", run.session_id)
         return True
+
+
+def _end_with_progress(
+    client: CogMatrixClient,
+    end: EndExperimentSessionInput,
+    progress: dict[str, JsonValue],
+) -> None:
+    """End the session and create its progress asset in one request (one transaction)."""
+    asset = CreateDataAssetInput(
+        event_id=end.id,
+        name=PROGRESS_ROLE,
+        role=PROGRESS_ROLE,
+        media_type="application/json",
+        content=progress,
+    )
+    client.execute(
+        END_WITH_PROGRESS,
+        {
+            "progress": asset.model_dump(mode="json", by_alias=True, exclude_none=True),
+            "end": end.model_dump(mode="json", by_alias=True, exclude_none=True),
+        },
+    )
 
 
 def _export(recording: RecordedCamera, exports: Path, steps: RunEnd | None) -> None:

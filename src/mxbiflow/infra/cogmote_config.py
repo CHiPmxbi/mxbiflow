@@ -2,20 +2,21 @@
 
 cogmoteGO caches the device configuration from its heartbeat; the
 ``experiment`` key holds :class:`~mxbiflow.models.experiment.ExperimentConfig`
-with each animal's CogMatrix name and RFID tags (cagelab/cogmote#344). The rig
-never queries CogMatrix for animals.
+with the subjects enrolled on the device in CogMatrix, each with its RFID tags,
+settings and current progress (cagelab/cogmote#344, #611). The rig never
+queries CogMatrix for them.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping, Sequence
 
 from pydantic import ValidationError
 from pymotego import Client
 
-from ..core.config_store import ConfigStore
-from ..core.path import get_applied_cogmote_config_path, get_config_session_path
 from ..models.animal import AnimalConfig
-from ..models.experiment import ExperimentConfig, ExperimentSubject
+from ..models.experiment import ExperimentConfig, ExperimentSubject, Progress
 from ..models.session import SessionConfig
+from ..models.stage_config import DEFAULT_KEY
+from ..scene.idle.idle import IDLE
 
 
 class CogmoteConfigError(Exception):
@@ -57,17 +58,19 @@ def experiment_config(config: Mapping[str, object]) -> ExperimentConfig:
 def session_config_from_experiment(
     experiment: ExperimentConfig,
     *,
-    stages: Collection[str],
-    previous: SessionConfig | None = None,
-    applied: ExperimentConfig | None = None,
+    stages: Sequence[str],
+    progress_model: type[Progress] = Progress,
 ) -> SessionConfig:
     """Map the cogmote configuration to the session configuration of a run.
 
-    An animal keeps its local progress (stage and level, from ``previous``)
-    while cogmote still has the stage and level that were ``applied`` at the
-    last start; an operator's change in cogmote replaces it.
+    Each subject starts from its progress and settings as cogmote sent them
+    (#285); nothing is merged from local files. ``stages`` are the stages the
+    experiment registers, in order. A subject without progress, on a protocol
+    that does not track it, starts at level 0 of the experiment's only stage.
     Raises :class:`CogmoteConfigError` for stages the experiment does not
-    register and a fallback animal the configuration does not have.
+    register, progress ``progress_model`` rejects, progress on some subjects
+    only, per-subject entries in a stage configuration, and a fallback animal
+    the configuration does not have.
     """
     names = [animal.name for animal in experiment.subjects]
     if len(set(names)) != len(names):
@@ -78,11 +81,45 @@ def session_config_from_experiment(
             f"unknown_animal_as {parameters.unknown_animal_as!r} is not one of the "
             f"configured animals: {', '.join(names)}"
         )
+    for stage, document in experiment.stages.items():
+        extra = sorted(set(document) - {DEFAULT_KEY})
+        if extra:
+            raise CogmoteConfigError(
+                f"the configuration of stage {stage} has entries {', '.join(extra)}; "
+                "per-subject overrides belong in the subject's settings"
+            )
+    tracked = {subject.progress is not None for subject in experiment.subjects}
+    if len(tracked) > 1:
+        raise CogmoteConfigError("only some subjects have progress")
+
+    def progress(subject: ExperimentSubject) -> Progress:
+        if subject.progress is None:
+            trained = [stage for stage in stages if stage != IDLE.name()]
+            if len(trained) != 1:
+                raise CogmoteConfigError(
+                    f"{subject.name} has no progress, so its stage is unknown: "
+                    "the protocol does not track progress and the experiment "
+                    f"registers {len(trained)} stages"
+                )
+            return progress_model(stage=trained[0])
+        try:
+            return progress_model.model_validate(subject.progress)
+        except ValidationError as error:
+            raise CogmoteConfigError(
+                f"the progress of {subject.name} is invalid: {error}"
+            ) from error
+
+    starts = {subject.id: progress(subject) for subject in experiment.subjects}
     unknown = sorted(
-        {animal.stage for animal in experiment.subjects}.union(
+        {p.stage for p in starts.values()}.union(
             s for s in (parameters.default_scene, parameters.fault_fallback) if s
         )
         .union(experiment.stages)
+        .union(
+            stage
+            for subject in experiment.subjects
+            for stage in subject.settings.stages
+        )
         .difference(stages)
     )
     if unknown:
@@ -91,28 +128,21 @@ def session_config_from_experiment(
             f"this experiment registers {', '.join(sorted(stages))}"
         )
 
-    local = {a.cogmatrix_id: a for a in previous.animals} if previous else {}
-    last = {a.id: a for a in applied.subjects} if applied else {}
-
-    def animal_config(animal: ExperimentSubject) -> AnimalConfig:
-        config = AnimalConfig(
-            cogmatrix_id=animal.id,
-            rfid_tags=animal.rfid_tags,
-            name=animal.name,
-            stage=animal.stage,
-            level=animal.level,
+    def animal_config(subject: ExperimentSubject) -> AnimalConfig:
+        start = starts[subject.id]
+        return AnimalConfig(
+            cogmatrix_id=subject.id,
+            rfid_tags=subject.rfid_tags,
+            name=subject.name,
+            stage=start.stage,
+            level=start.level,
+            stage_overrides=subject.settings.stages,
+            progress=(
+                start.model_dump(mode="json") if subject.progress is not None else {}
+            ),
         )
-        before, progress = last.get(animal.id), local.get(animal.id)
-        unchanged = before is not None and (before.stage, before.level) == (
-            animal.stage,
-            animal.level,
-        )
-        if unchanged and progress is not None and progress.stage in stages:
-            return config.with_progress(stage=progress.stage, level=progress.level)
-        return config
 
     return SessionConfig(
-        experimenter=previous.experimenter if previous else "auto",
         reward_type=parameters.reward_type,
         send_email=parameters.send_email,
         note=parameters.note,
@@ -121,35 +151,9 @@ def session_config_from_experiment(
         fault_fallback=parameters.fault_fallback,
         hide_cursor=parameters.hide_cursor,
         fullscreen=parameters.fullscreen,
-        animals=tuple(animal_config(animal) for animal in experiment.subjects),
+        animals=tuple(animal_config(subject) for subject in experiment.subjects),
         record_camera=experiment.recording.record_camera,
         capture_latency_ms=experiment.recording.capture_latency_ms,
         stage_configs=experiment.stages,
+        tracks_progress=tracked == {True},
     )
-
-
-def apply_cogmote_config(
-    experiment: ExperimentConfig, stages: Collection[str]
-) -> ConfigStore[SessionConfig]:
-    """Return the session configuration of a run from cogmote's experiment.
-
-    The session file keeps each animal's progress between runs, and the
-    applied experiment tells an operator's change in cogmote from it
-    (:func:`session_config_from_experiment`); both are rewritten here.
-    """
-    session_store = ConfigStore(get_config_session_path(), SessionConfig)
-    applied_path = get_applied_cogmote_config_path()
-    try:
-        applied = ExperimentConfig.model_validate_json(
-            applied_path.read_text(encoding="utf-8")
-        )
-    except OSError, ValueError:
-        applied = None
-    session_store.save(
-        session_config_from_experiment(
-            experiment, stages=stages, previous=session_store.value, applied=applied
-        )
-    )
-    applied_path.parent.mkdir(parents=True, exist_ok=True)
-    applied_path.write_text(experiment.model_dump_json(indent=2), encoding="utf-8")
-    return session_store

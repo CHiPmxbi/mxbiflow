@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field, ValidationError
 
 from mxbiflow import run
 from mxbiflow.core.path import set_base_path
+from mxbiflow.models.animal import AnimalConfig
 from mxbiflow.models.experiment import inlined_json_schema
+from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, for_animal, merge_overrides
 from mxbiflow.scene import Scene, SceneManager
 
@@ -91,12 +93,28 @@ class StageConfigTests(unittest.TestCase):
             Touch.config_template = Path(tmp) / "config.json"
             Touch.config_template.write_text(json.dumps(TEMPLATE))
             context = Mock()
-            context.session.config.stage_configs = {}
+            context.session.config = SessionConfig()
             with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
                 self.assertEqual(Touch.config_document(), TEMPLATE)
                 cogmote = {"default": {**TEMPLATE["default"], "reward_ms": 5}}
-                context.session.config.stage_configs = {"touch": cogmote}
+                context.session.config = SessionConfig(stage_configs={"touch": cogmote})
                 self.assertEqual(Touch.config_document(), cogmote)
+
+    def test_config_document_takes_overrides_from_the_animals_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Touch.config_template = Path(tmp) / "config.json"
+            Touch.config_template.write_text(json.dumps(TEMPLATE))
+            alice = AnimalConfig(
+                name="alice", stage_overrides={"touch": {"reward_ms": 9}}
+            )
+            context = Mock()
+            context.session.config = SessionConfig(
+                animals=(alice, AnimalConfig(name="bob")), unknown_animal_as="alice"
+            )
+            with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
+                document = Touch.config_document()
+
+        self.assertEqual(document, {**TEMPLATE, "alice": {"reward_ms": 9}})
 
 
 class DescribeTests(unittest.TestCase):

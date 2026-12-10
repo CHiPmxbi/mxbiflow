@@ -3,6 +3,7 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 from pydantic import BaseModel, ValidationError
@@ -11,6 +12,7 @@ from mxbiflow.bootstrap import init_session
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
+from mxbiflow.models.experiment import Progress
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -47,8 +49,12 @@ class RecordingConfigStore:
         self.saved.append(data)
 
 
-def make_session() -> Session:
+def make_session(
+    *, tracks_progress: bool = False, progress: dict[str, Any] | None = None
+) -> Session:
     animal_config = AnimalConfig(
+        cogmatrix_id="a1" if tracks_progress else "",
+        progress=progress or {},
         rfid_tags=("rfid-1",),
         name="animal-1",
         stage="vocalization_discriminate",
@@ -69,6 +75,7 @@ def make_session() -> Session:
         send_email=True,
         unknown_animal_as=animal_config.name,
         animals=(animal_config,),
+        tracks_progress=tracks_progress,
     )
     return Session(
         config=config,
@@ -386,6 +393,8 @@ class SessionModelTests(unittest.TestCase):
                 "stage": "vocalization_discriminate",
                 "level": 2,
                 "stage_order": [],
+                "stage_overrides": {},
+                "progress": {},
             },
         )
         self.assertEqual(animal["rfid_tags"], ["rfid-1"])
@@ -733,6 +742,57 @@ class SessionModelTests(unittest.TestCase):
         self.assertEqual(len(store.saved), 1)
         self.assertEqual(store.value.animals[0].stage, animal.current_stage_name)
         self.assertEqual(store.value.animals[0].level, 1)
+
+
+class Tuned(Progress):
+    frequency_hz: float = 1000.0
+
+
+class ProgressTests(unittest.TestCase):
+    def test_progress_is_the_schedulers_stage_and_level(self) -> None:
+        session = make_session(tracks_progress=True)
+        session.set_current_animal("animal-1")
+        session.level_up()
+
+        self.assertEqual(
+            session.progress(), Progress(stage="vocalization_discriminate", level=3)
+        )
+        self.assertEqual(
+            session.subjects_progress(),
+            {"a1": {"stage": "vocalization_discriminate", "level": 3}},
+        )
+
+    def test_an_experiments_own_fields_start_from_cogmote_and_can_be_set(
+        self,
+    ) -> None:
+        session = make_session(
+            tracks_progress=True,
+            progress={
+                "stage": "vocalization_discriminate",
+                "level": 2,
+                "frequency_hz": 800,
+            },
+        )
+        session.set_progress_model(Tuned)
+        session.set_current_animal("animal-1")
+
+        started = session.progress()
+        assert isinstance(started, Tuned)
+        self.assertEqual(started.frequency_hz, 800)
+        session.set_progress(Tuned(stage="ignored", level=9, frequency_hz=650))
+
+        self.assertEqual(
+            session.subjects_progress(),
+            {
+                "a1": {
+                    "stage": "vocalization_discriminate",
+                    "level": 2,
+                    "frequency_hz": 650.0,
+                }
+            },
+        )
+        with self.assertRaises(TypeError):
+            session.set_progress(Progress(stage="s"))
 
 
 class StageNavigationTests(unittest.TestCase):
