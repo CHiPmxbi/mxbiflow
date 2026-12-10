@@ -196,9 +196,9 @@ def run_experiment(
                     _end_aborted(cogmatrix, session)
                     raise
         game.play()
-        recorded = _stop_camera(camera, mxbiflow)
+        camera_video = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(mxbiflow, cogmatrix, recorded, from_cogmote=from_cogmote)
+        _finish(mxbiflow, cogmatrix, camera_video, from_cogmote=from_cogmote)
     except (CogmoteConfigError, InvalidConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
         if from_cogmote:
