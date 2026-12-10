@@ -190,16 +190,28 @@ when the game loop quits.
 
 ## Experiment configuration in cogmote
 
-Operators configure a run from cogmote there: the cage's
-subjects (`subjects`) with stage and level, and the parameters. The form is generated from
+Operators configure a run from cogmote there: the parameters, recording and
+stage configurations. The form is generated from
 the JSON Schema of `mxbiflow.models.ExperimentConfig`, which
 `mxbiflow schema` prints and the experiment manifest carries as its `session`
 setting. Fields marked `x-mxbi-stage` name a registered stage and get a
 stage picker, fields marked `x-mxbi-subject` name one of the configuration's
 subjects and get a subject picker, and each object lists its property order in
 `x-mxbi-order`.
-cogmote fills in each animal's CogMatrix name and RFID tags and sends the
-configuration to the rig with the device config.
+cogmote adds the subjects enrolled on the device in CogMatrix (`subjects`,
+read-only in the form), each with its name, RFID tags, settings and current
+progress, and sends the configuration to the rig with the device config.
+
+A subject's `settings` and `progress` belong to its enrollment in CogMatrix and
+are edited there through cogmote. `settings.stages` maps a stage name to the
+fields of its configuration that differ for this subject. `progress` is
+`mxbiflow.models.Progress` (`stage`, `level`), marked `x-cogmote-maintained` in
+the schema; it is null when the protocol does not track progress. An experiment
+with its own progress fields, such as stimulus parameters an optimizer tunes,
+subclasses `Progress` and passes it to `run_experiment(progress_model=...)` (and
+so to `--describe`). During a run the scheduler moves the stage and level as
+before; the experiment reads `session.progress()` and keeps its own fields with
+`session.set_progress(...)`.
 
 The rig never queries CogMatrix for animals: a run from cogmote takes the
 animals of this configuration, read from cogmoteGO with `get_config()`, with
@@ -213,12 +225,14 @@ gives a configured animal, the run moves to it at the end of the running trial.
 
 A run from cogmote (`--from-cogmote`) is one session: it builds the session
 and hardware configurations from cogmote in memory and starts the game loop.
-An animal keeps its local stage and level from earlier runs (in
-`config/session.json`) until an operator changes them in cogmote. When
-cogmoteGO is unreachable, has no experiment, hardware preset or device name,
-`config/session.json` is invalid, or cogmote sends a configuration that cannot
-start, for example a stage the experiment does not
-register, the run does not start: it is sent as a critical notification and
+Each subject starts from the progress cogmote sent; nothing is kept or merged
+locally. Without progress, on a protocol that does not track it, a subject
+starts at level 0 of the experiment's only stage, and an experiment with more
+stages does not start. When cogmoteGO is unreachable, has no experiment,
+hardware preset or device name, or cogmote sends a configuration that cannot
+start, for example a stage the experiment does not register, progress the
+progress model rejects, or per-subject entries in a stage configuration, the
+run does not start: it is sent as a critical notification and
 the process exits with status 1. Nothing falls back to a local file. Run it as a systemd user service that cogmoteGO
 allows (`services` in its config), so Start and Stop in cogmote control it;
 SIGTERM ends the game loop like the quit command, so a stopped run is still
@@ -291,13 +305,15 @@ class TouchscreenTraining(Scene):
 
 `StageConfig[LevelT]` gives each stage its fixed fields plus
 `levels: dict[LevelID, LevelT]`, marked `x-mxbi-levels` in the schema.
-`config.json` maps `"default"` to the stage configuration and animal names to
-overrides, only the fields that differ, merged over the default before
-validation: `for_animal(TouchConfig, TouchscreenTraining.config_document(), name)`.
+`config.json` maps `"default"` to the stage configuration; a local run's
+template may also map animal names to overrides. Overrides hold only the fields
+that differ and are merged over the default before validation:
+`for_animal(TouchConfig, TouchscreenTraining.config_document(), name)`.
 A stage without levels may use any pydantic model as `config_model`.
-`config_document()` returns the document cogmote sent for the stage with the
+`config_document()` returns the default cogmote sent for the stage with the
 run's configuration (`stages` in the experiment configuration), else the
-template.
+template, with each subject's overrides for the stage from its `settings`
+under its name.
 
 ## CogMatrix sessions
 
@@ -326,6 +342,19 @@ The file has to be under the run's data directory, and uploads under the name
 that call, and so is a path outside the data directory. A file named but gone at
 upload time logs a warning and the others still upload. There is no setting to
 turn uploads off and no pattern matching: an experiment names what it wants.
+
+A completed run on a protocol that tracks progress also records each subject's
+progress: an inline data asset with `role` `progress`, one object keyed by
+subject ID, created in the same GraphQL request that ends the session as
+`completed`, because CogMatrix refuses a completed session without it. The next
+run starts from it. An aborted run records no progress, so the next run starts
+from the last completed one.
+
+If that request fails, the run's record keeps the progress and the next start
+is refused: it writes the progress first and sends a critical notification
+either way, because cogmote configured it with the progress from before. After
+a successful write the notification says to start again; until then every start
+is refused.
 
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in

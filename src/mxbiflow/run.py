@@ -33,6 +33,7 @@ from .infra.run_end import (
     run_summary,
 )
 from .infra.trial_status import clear_trials
+from .models.experiment import Progress
 from .models.session import Session
 from .scene import SceneManager
 from .ui import run_wizard
@@ -88,6 +89,7 @@ def run_experiment(
     argv: Sequence[str] | None = None,
     max_fps: int = 60,
     recorder: CogMatrixRecorder | None = None,
+    progress_model: type[Progress] = Progress,
 ) -> None:
     """Configure, play and report one run; one process run is one session.
 
@@ -99,8 +101,13 @@ def run_experiment(
       that cogmote starts and stops. When cogmoteGO is unreachable, has no
       experiment, hardware preset or device name, or sends one that cannot
       start, such as an unknown stage, the run is sent as a critical
-      notification and exits with status 1. Only each animal's progress is
-      kept in the local session file; an invalid one refuses the run too.
+      notification and exits with status 1. Each subject starts from the
+      progress and settings cogmote sent, validated with ``progress_model``
+      (a subclass of :class:`~mxbiflow.models.experiment.Progress` for an
+      experiment with its own progress fields); nothing is kept locally (#285).
+      Progress a completed run could not record in CogMatrix blocks the next
+      start: it is written, and the start refused and notified either way
+      (:meth:`CogMatrixRecorder.record_pending_progress`).
       An invalid file in a local run is logged and exits with status 1.
     - Without it the run is local: the wizard and the experiment's own files
       (``db.json``, ``config/mxbi.json``) only. It makes no request to
@@ -130,7 +137,11 @@ def run_experiment(
     if flags is None:
         return
     if flags.describe:
-        print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
+        print(
+            json.dumps(
+                describe(scene_manager, get_base_path(), progress_model), indent=2
+            )
+        )
         return
 
     local = not flags.from_cogmote
@@ -144,7 +155,10 @@ def run_experiment(
                 return
             config = local_run_config()
         else:
-            config = cogmote_run_config(scene_manager.scenes.keys())
+            recorder.record_pending_progress()
+            config = cogmote_run_config(
+                list(scene_manager.scenes), progress_model=progress_model
+            )
         game = init_gameloop(scene_manager, config, max_fps)
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()

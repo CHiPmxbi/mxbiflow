@@ -181,6 +181,21 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["init_gameloop"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
+    def test_unrecorded_progress_refuses_the_start_before_reading_the_config(
+        self,
+    ) -> None:
+        self.recorder.record_pending_progress.side_effect = CogmoteConfigError(
+            "start again"
+        )
+
+        with self.assertRaises(SystemExit):
+            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started", "start again", severity="critical"
+        )
+        self.mocks["cogmote_run_config"].assert_not_called()
+
     def test_missing_hardware_preset_is_notified_and_exits_1(self) -> None:
         self.mocks["cogmote_run_config"].side_effect = HardwareConfigError(
             "no hardware preset"

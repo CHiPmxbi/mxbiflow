@@ -1,8 +1,13 @@
 """Experiment configuration that operators edit in cogmote (cagelab/cogmote#344).
 
-cogmote generates its form from :func:`experiment_config_schema`, looks up the
-chosen subjects in CogMatrix, and sends the result to the rig in the device
-configuration, where mxbiflow reads it with ``pymotego.Client().get_config()``.
+cogmote generates its form from :func:`experiment_config_schema` and sends the
+result to the rig in the device configuration, where mxbiflow reads it with
+``pymotego.Client().get_config()``. The subjects are not part of what operators
+save: cogmote adds those enrolled on the device in CogMatrix, each with its
+settings and current progress (CHiPmxbi/mxbiflow#285, cagelab/cogmote#611).
+The schema declares them as ``subjects[].settings`` (:class:`SubjectSettings`)
+and ``subjects[].progress`` (:class:`Progress`, marked ``x-cogmote-maintained``),
+so cogmote can edit both and knows the experiment records progress.
 Fields marked ``readOnly`` are filled by cogmote, not by the operator,
 ``x-cogmatrix`` marks CogMatrix IDs that cogmote offers pickers for and checks,
 ``x-mxbi-stages`` marks the stage configurations that cogmote's stage editor
@@ -23,6 +28,7 @@ _SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 STAGE_MARKER = "x-mxbi-stage"
 SUBJECT_MARKER = "x-mxbi-subject"
 ORDER_MARKER = "x-mxbi-order"
+MAINTAINED_MARKER = "x-cogmote-maintained"
 
 
 class CogMatrixRef(BaseModel):
@@ -38,7 +44,46 @@ class CogMatrixRef(BaseModel):
     )
 
 
+class Progress(BaseModel):
+    """How far a subject has got: what the scheduler needs to start it.
+
+    An experiment may subclass it to add its own fields, such as stimulus
+    parameters an optimizer tunes, and pass the subclass to ``run_experiment``.
+    mxbiflow keeps the stage and level; the experiment sets its own fields with
+    :meth:`~mxbiflow.models.session.Session.set_progress`. A run from cogmote
+    starts from the progress in CogMatrix and records the new one once it
+    completes.
+    """
+
+    model_config = ConfigDict(frozen=True, title="Progress")
+
+    stage: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Stage the subject trains in; must be registered by the experiment",
+        json_schema_extra={STAGE_MARKER: True},
+    )
+    level: int = Field(default=0, ge=0, description="Level within the stage")
+
+
+class SubjectSettings(BaseModel):
+    """A subject's own settings, kept with its enrollment in CogMatrix."""
+
+    model_config = ConfigDict(frozen=True, title="Settings")
+
+    stages: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        title="Stage overrides",
+        description=(
+            "Stage name to the fields of its configuration that differ for this "
+            "subject, merged over the stage's default"
+        ),
+    )
+
+
 class ExperimentSubject(BaseModel):
+    """A subject enrolled on the device, as cogmote sends it; operators edit it in cogmote."""
+
     model_config = ConfigDict(frozen=True, title="Subject")
 
     id: str = Field(
@@ -58,13 +103,14 @@ class ExperimentSubject(BaseModel):
         description="Current CogMatrix rfid identifiers; set by cogmote",
         json_schema_extra={"readOnly": True},
     )
-    stage: str = Field(
-        min_length=1,
-        max_length=200,
-        description="Stage the subject trains in; must be registered by the experiment",
-        json_schema_extra={STAGE_MARKER: True},
+    settings: SubjectSettings = Field(default_factory=SubjectSettings)
+    progress: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Current progress in CogMatrix; null when the protocol does not track "
+            "progress. Validated against the experiment's progress model."
+        ),
     )
-    level: int = Field(default=0, ge=0, description="Level within the stage")
 
 
 class ExperimentParameters(BaseModel):
@@ -142,7 +188,11 @@ class ExperimentConfig(BaseModel):
     )
     subjects: tuple[ExperimentSubject, ...] = Field(
         min_length=1,
-        description="The cage's subjects, fixed for the run; subject IDs are unique",
+        description=(
+            "The subjects enrolled on the device on this protocol; set by cogmote, "
+            "fixed for the run"
+        ),
+        json_schema_extra={"readOnly": True},
     )
     parameters: ExperimentParameters
     recording: RecordingConfig = Field(default_factory=RecordingConfig)
@@ -150,8 +200,8 @@ class ExperimentConfig(BaseModel):
         default_factory=dict,
         title="Stage configurations",
         description=(
-            "Stage name to its config.json document: the default and per-subject "
-            "overrides by subject name; a stage without one uses its template"
+            "Stage name to its config.json document, of which a run from cogmote "
+            "uses the default; a stage without one uses its template"
         ),
         json_schema_extra={"x-mxbi-stages": True},
     )
@@ -164,9 +214,18 @@ class ExperimentConfig(BaseModel):
         return self
 
 
-def experiment_config_schema() -> dict[str, Any]:
-    """Return the JSON Schema (2020-12) of :class:`ExperimentConfig`."""
-    return inlined_json_schema(ExperimentConfig)
+def experiment_config_schema(progress: type[Progress] = Progress) -> dict[str, Any]:
+    """Return the JSON Schema (2020-12) of :class:`ExperimentConfig`.
+
+    A subject's ``progress`` is the schema of ``progress``, the experiment's
+    progress model, marked ``x-cogmote-maintained``.
+    """
+    schema = inlined_json_schema(ExperimentConfig)
+    subject = schema["properties"]["subjects"]["items"]["properties"]
+    progress_schema = inlined_json_schema(progress)
+    del progress_schema["$schema"]
+    subject["progress"] = {**progress_schema, MAINTAINED_MARKER: True}
+    return schema
 
 
 def inlined_json_schema(model: type[BaseModel]) -> dict[str, Any]:

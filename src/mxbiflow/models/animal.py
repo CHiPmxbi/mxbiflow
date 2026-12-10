@@ -46,6 +46,11 @@ class AnimalConfig(BaseModel):
     level: int = Field(default=0, ge=0)
     # Ordered stage names for manual next/prev navigation; empty disables it.
     stage_order: tuple[str, ...] = ()
+    # A run from cogmote: the subject's stage overrides from its enrollment
+    # settings, and the progress it starts from, with the experiment's own
+    # fields besides stage and level (#285).
+    stage_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    progress: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -59,13 +64,8 @@ class AnimalConfig(BaseModel):
         return data
 
     def with_progress(self, *, stage: str, level: int) -> AnimalConfig:
-        return AnimalConfig(
-            cogmatrix_id=self.cogmatrix_id,
-            rfid_tags=self.rfid_tags,
-            name=self.name,
-            stage=stage,
-            level=level,
-            stage_order=self.stage_order,
+        return self.model_validate(
+            {**self.model_dump(), "stage": stage, "level": level}
         )
 
 
@@ -127,6 +127,8 @@ class Animal(ContextState):
     trial_id: int = Field(default=0, ge=0)
     current_stage_name: str = "idle"
     stages: dict[str, StageState] = Field(default_factory=dict)
+    # The experiment's own progress fields besides stage and level (#285).
+    progress_fields: dict[str, Any] = Field(default_factory=dict)
     initial_stage: StageSnapshot | None = None
     final_stage: StageSnapshot | None = None
     current_animal_session: AnimalSessionState | None = None

@@ -4,6 +4,8 @@ from .experiment import (
     ExperimentConfig,
     ExperimentParameters,
     ExperimentSubject,
+    Progress,
+    SubjectSettings,
     experiment_config_schema,
 )
 from .trial import COLUMN
@@ -16,5 +18,7 @@ __all__ = [
     "ExperimentConfig",
     "ExperimentParameters",
     "ExperimentSubject",
+    "Progress",
+    "SubjectSettings",
     "experiment_config_schema",
 ]

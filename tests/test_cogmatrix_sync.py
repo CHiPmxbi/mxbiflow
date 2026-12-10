@@ -23,6 +23,7 @@ from test_session import make_session
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.camera_recording import ExportError, RecordedCamera
 from mxbiflow.infra.cogmatrix_sync import CogMatrixRecorder, PendingRun
+from mxbiflow.infra.cogmote_config import CogmoteConfigError
 from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
 from mxbiflow.infra.run_end import (
     END_SESSION,
@@ -42,7 +43,7 @@ CONFIG: dict[str, JsonValue] = {
         "protocol": {"id": PROTOCOL, "name": "Habituation"},
         "repository": {"id": REPOSITORY, "name": "Lab S3"},
         "subjects": [
-            {"id": str(uuid4()), "name": "animal-1", "stage": "s", "level": 0}
+            {"id": str(uuid4()), "name": "animal-1", "progress": {"stage": "s"}}
         ],
     },
     "operator": {"issuer": "https://id.example", "subject": "s-1", "name": "R"},
@@ -101,6 +102,10 @@ class FakeCogMatrix:
 
     def end(self, input: Any) -> None:
         self._record("end", input)
+
+    def execute(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self._record("end_with_progress", {"query": query, **variables})
+        return {}
 
     def upload_data(
         self,
@@ -175,8 +180,10 @@ class CogMatrixRecorderTests(unittest.TestCase):
         recorder: CogMatrixRecorder,
         recording: RecordedCamera | None = None,
         steps: RunEnd | None = None,
+        *,
+        tracks_progress: bool = False,
     ) -> Session:
-        session = make_session()
+        session = make_session(tracks_progress=tracks_progress)
         session.start(self.root / "data")
         recorder.start(session)
         session.set_current_animal("animal-1")
@@ -428,6 +435,81 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.run_session(self.recorder({**CONFIG, "experiment": None}), recording)
 
         self.assertTrue(recording.segments[0].is_file())
+
+    def test_a_completed_run_records_progress_with_its_end_in_one_request(
+        self,
+    ) -> None:
+        self.run_session(self.recorder(), tracks_progress=True)
+
+        self.assertEqual(
+            self.names(),
+            [
+                "create",
+                "upload_data",
+                "end_with_progress",
+                "upload_data",
+                "upload_data",
+            ],
+        )
+        request = self.fake.calls[2][1]
+        self.assertIn("createDataAsset(input: $progress)", request["query"])
+        self.assertIn("endExperimentSession(input: $end)", request["query"])
+        self.assertEqual(
+            request["progress"],
+            {
+                "eventId": str(UUID(int=7)),
+                "name": "progress",
+                "role": "progress",
+                "mediaType": "application/json",
+                "content": {"a1": {"stage": "vocalization_discriminate", "level": 2}},
+            },
+        )
+        self.assertEqual(
+            (request["end"]["id"], request["end"]["status"]),
+            (str(UUID(int=7)), "completed"),
+        )
+
+    def test_unrecorded_progress_blocks_the_next_start_until_written(self) -> None:
+        self.fake.fail.add("end_with_progress")
+        self.run_session(self.recorder(), tracks_progress=True)
+        [run_dir] = self.state.iterdir()
+        self.assertEqual(
+            PendingRun.model_validate_json((run_dir / "run.json").read_text()).progress,
+            {"a1": {"stage": "vocalization_discriminate", "level": 2}},
+        )
+
+        self.fake.offline = True
+        with self.assertRaisesRegex(CogmoteConfigError, "stay blocked"):
+            self.recorder().record_pending_progress()
+        self.assertEqual(list(self.state.iterdir()), [run_dir])
+
+        self.fake.offline = False
+        with self.assertRaisesRegex(CogmoteConfigError, "start again"):
+            self.recorder().record_pending_progress()
+        self.assertEqual(self.names().count("end_with_progress"), 1)
+        self.assertEqual(self.names()[-1], "end_with_progress")
+
+        self.recorder().record_pending_progress()
+        self.recorder().retry_pending()
+        self.assertEqual(self.names().count("end_with_progress"), 1)
+        self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_runs_without_unrecorded_progress_do_not_block_a_start(self) -> None:
+        self.fake.offline = True
+        self.run_session(self.recorder())
+
+        self.recorder().record_pending_progress()
+
+    def test_an_aborted_run_records_no_progress(self) -> None:
+        recorder = self.recorder()
+        session = make_session(tracks_progress=True)
+        session.start(self.root / "data")
+        recorder.start(session)
+        session.end()
+        recorder.finish(session, aborted=True)
+
+        self.assertEqual(self.names()[2], "end")
+        self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
 
     def test_aborted_runs_end_as_aborted(self) -> None:
         recorder = self.recorder()

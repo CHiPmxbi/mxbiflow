@@ -2,35 +2,29 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-from mxbiflow.core.config_store import InvalidConfigError
-from mxbiflow.core.path import (
-    get_applied_cogmote_config_path,
-    get_config_session_path,
-    set_base_path,
-)
+from mxbiflow.bootstrap import cogmote_run_config
+from mxbiflow.core.path import get_config_session_path, set_base_path
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.infra.cogmote_config import (
     CogmoteConfigError,
-    apply_cogmote_config,
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
 )
-from mxbiflow.models.animal import AnimalConfig
-from mxbiflow.models.experiment import ExperimentConfig, RecordingConfig
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.experiment import ExperimentConfig, Progress, RecordingConfig
 
 EXPERIMENT = {
     "protocol": {"id": "p1"},
     "repository": {"id": "r1"},
     "subjects": [
-        {"id": "a1", "name": "Mira", "rfid_tags": ["t1", "t2"], "stage": "idle"},
-        {"id": "b2", "name": "Kiwi", "rfid_tags": [], "stage": "idle"},
+        {"id": "a1", "name": "Mira", "rfid_tags": ["t1", "t2"]},
+        {"id": "b2", "name": "Kiwi", "rfid_tags": []},
     ],
     "parameters": {"unknown_animal_as": "Mira"},
 }
@@ -73,7 +67,13 @@ class ReadExperimentConfigTests(unittest.TestCase):
             read_cogmote_config(broken)
 
 
-def experiment(stage: str = "detect", level: int = 1) -> ExperimentConfig:
+def experiment(
+    stage: str = "detect",
+    level: int = 1,
+    *,
+    progress: dict[str, Any] | None = None,
+    settings: dict[str, Any] | None = None,
+) -> ExperimentConfig:
     return ExperimentConfig.model_validate(
         {
             "protocol": {"id": "p1"},
@@ -83,8 +83,8 @@ def experiment(stage: str = "detect", level: int = 1) -> ExperimentConfig:
                     "id": "a1",
                     "name": "Mira",
                     "rfid_tags": ["t1"],
-                    "stage": stage,
-                    "level": level,
+                    "settings": settings or {},
+                    "progress": progress or {"stage": stage, "level": level},
                 }
             ],
             "parameters": {
@@ -116,6 +116,8 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         self.assertEqual(config.reward_type, "m_juice")
         self.assertFalse(config.fullscreen)
         self.assertFalse(config.record_camera)
+        self.assertTrue(config.tracks_progress)
+        self.assertEqual(animal.progress, {"stage": "detect", "level": 1})
 
     def test_maps_the_recording_switch(self) -> None:
         recorded = experiment().model_copy(
@@ -161,9 +163,13 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         bad_config = experiment().model_copy(update={"stages": {"gone": {}}})
         with self.assertRaisesRegex(CogmoteConfigError, "gone"):
             session_config_from_experiment(bad_config, stages=self.stages)
+        with self.assertRaisesRegex(CogmoteConfigError, "unknown stages left"):
+            session_config_from_experiment(
+                experiment(settings={"stages": {"left": {}}}), stages=self.stages
+            )
 
     def test_maps_the_stage_configurations(self) -> None:
-        document = {"default": {"levels": {}}, "Mira": {"reward_ms": 5}}
+        document = {"default": {"levels": {}}}
         configured = experiment().model_copy(update={"stages": {"detect": document}})
 
         config = session_config_from_experiment(configured, stages=self.stages)
@@ -177,41 +183,79 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             {},
         )
 
-    def test_local_progress_survives_until_the_operator_changes_it(self) -> None:
-        progressed = SessionConfig(
-            unknown_animal_as="Mira",
-            animals=(
-                AnimalConfig(
-                    cogmatrix_id="a1", name="Mira", stage="discriminate", level=4
-                ),
-            ),
-        )
+    def test_per_animal_entries_in_a_stage_configuration_are_rejected(self) -> None:
+        document = {"default": {"levels": {}}, "Mira": {"reward_ms": 5}}
+        configured = experiment().model_copy(update={"stages": {"detect": document}})
 
-        kept = session_config_from_experiment(
-            experiment(), stages=self.stages, previous=progressed, applied=experiment()
-        )
-        changed = session_config_from_experiment(
-            experiment(level=2),
+        with self.assertRaisesRegex(CogmoteConfigError, "entries Mira"):
+            session_config_from_experiment(configured, stages=self.stages)
+
+    def test_overrides_come_from_the_subjects_settings(self) -> None:
+        config = session_config_from_experiment(
+            experiment(settings={"stages": {"detect": {"reward_ms": 5}}}),
             stages=self.stages,
-            previous=progressed,
-            applied=experiment(),
-        )
-        first = session_config_from_experiment(
-            experiment(), stages=self.stages, previous=progressed
         )
 
         self.assertEqual(
-            (kept.animals[0].stage, kept.animals[0].level), ("discriminate", 4)
-        )
-        self.assertEqual(
-            (changed.animals[0].stage, changed.animals[0].level), ("detect", 2)
-        )
-        self.assertEqual(
-            (first.animals[0].stage, first.animals[0].level), ("detect", 1)
+            config.animals[0].stage_overrides, {"detect": {"reward_ms": 5}}
         )
 
+    def test_the_experiments_progress_model_validates_the_progress(self) -> None:
+        class Tuned(Progress):
+            frequency_hz: float = 1000.0
 
-class ApplyCogmoteConfigTests(unittest.TestCase):
+        config = session_config_from_experiment(
+            experiment(
+                progress={"stage": "discriminate", "level": 4, "frequency_hz": 800}
+            ),
+            stages=self.stages,
+            progress_model=Tuned,
+        )
+
+        self.assertEqual(
+            config.animals[0].progress,
+            {"stage": "discriminate", "level": 4, "frequency_hz": 800.0},
+        )
+        self.assertEqual(
+            (config.animals[0].stage, config.animals[0].level), ("discriminate", 4)
+        )
+        with self.assertRaisesRegex(CogmoteConfigError, "progress of Mira"):
+            session_config_from_experiment(
+                experiment(progress={"stage": "detect", "frequency_hz": "x"}),
+                stages=self.stages,
+                progress_model=Tuned,
+            )
+
+    def test_without_progress_the_only_stage_starts_at_level_0(self) -> None:
+        untracked = ExperimentConfig.model_validate(
+            {**EXPERIMENT, "subjects": [{"id": "a1", "name": "Mira"}]}
+        )
+
+        config = session_config_from_experiment(untracked, stages=("idle", "detect"))
+
+        self.assertFalse(config.tracks_progress)
+        self.assertEqual(
+            (config.animals[0].stage, config.animals[0].level), ("detect", 0)
+        )
+        with self.assertRaisesRegex(CogmoteConfigError, "registers 2 stages"):
+            session_config_from_experiment(untracked, stages=self.stages)
+
+    def test_progress_on_some_subjects_only_is_rejected(self) -> None:
+        mixed = ExperimentConfig.model_validate(
+            {
+                **EXPERIMENT,
+                "subjects": [
+                    {"id": "a1", "name": "Mira", "progress": {"stage": "detect"}},
+                    {"id": "b2", "name": "Kiwi"},
+                ],
+            }
+        )
+
+        with self.assertRaisesRegex(CogmoteConfigError, "only some subjects"):
+            session_config_from_experiment(mixed, stages=self.stages)
+
+
+class CogmoteRunConfigTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary_directory = tempfile.TemporaryDirectory()
         set_base_path(Path(self._temporary_directory.name))
@@ -219,29 +263,29 @@ class ApplyCogmoteConfigTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._temporary_directory.cleanup()
 
-    def test_an_invalid_session_file_refuses_to_start(self) -> None:
-        path = get_config_session_path()
-        path.parent.mkdir(parents=True)
-        path.write_text("{", encoding="utf-8")
-
-        with self.assertRaisesRegex(InvalidConfigError, "session.json is invalid"):
-            apply_cogmote_config(experiment(), ("idle", "detect"))
-        self.assertEqual(path.read_text(encoding="utf-8"), "{")
-
     def test_a_configuration_without_the_fallback_animal_refuses_to_start(self) -> None:
         without = {**EXPERIMENT, "parameters": {}}
         with self.assertRaisesRegex(CogmoteConfigError, "unknown_animal_as"):
             experiment_config({"experiment": without})
 
-    def test_writes_the_session_config_and_remembers_the_applied_one(self) -> None:
-        store = apply_cogmote_config(experiment(), ("idle", "detect"))
+    def test_a_run_from_cogmote_touches_no_local_session_file(self) -> None:
+        path = get_config_session_path()
+        path.parent.mkdir(parents=True)
+        path.write_text("{", encoding="utf-8")
+        config = {
+            "device": {"code": "mxbi3", "name": "mxbi3"},
+            "experiment": {
+                **EXPERIMENT,
+                "subjects": [{"id": "a1", "name": "Mira"}],
+            },
+        }
 
-        saved = SessionConfig.model_validate_json(
-            get_config_session_path().read_text(encoding="utf-8")
-        )
-        self.assertEqual(saved.animals[0].rfid_tags, ("t1",))
-        self.assertEqual(store.value, saved)
-        self.assertTrue(get_applied_cogmote_config_path().is_file())
+        with patch("mxbiflow.bootstrap.cogmote_hardware_config"):
+            run = cogmote_run_config(("idle", "detect"), client(config))
+
+        self.assertIsNone(run.store)
+        self.assertEqual(run.session.animals[0].stage, "detect")
+        self.assertEqual(path.read_text(encoding="utf-8"), "{")
 
 
 class DetectorBridgeTagTests(unittest.TestCase):

@@ -1,5 +1,5 @@
 import socket
-from collections.abc import Collection
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pymotego import Client
@@ -11,9 +11,9 @@ from .driver import build_mxbi as build_driver_mxbi
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game
 from .infra.cogmote_config import (
-    apply_cogmote_config,
     experiment_config,
     read_cogmote_config,
+    session_config_from_experiment,
 )
 from .infra.hardware_config import (
     cogmote_device_name,
@@ -21,6 +21,7 @@ from .infra.hardware_config import (
     local_hardware_config,
 )
 from .models.animal import Animal, StageState
+from .models.experiment import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
 from .scene import SceneManager
 from .utils.logger import logger
@@ -30,33 +31,44 @@ from .utils.logger import logger
 class RunConfig:
     """Everything a run is configured with, from one source.
 
-    ``local`` runs make no request to cogmoteGO or CogMatrix.
+    ``local`` runs make no request to cogmoteGO or CogMatrix, and keep each
+    animal's progress in ``store``, the local session file; a run from cogmote
+    keeps it in memory and records it in CogMatrix (#285).
     """
 
-    session: ConfigStore[SessionConfig]
+    session: SessionConfig
     hardware: MXBIModel
     device_name: str
     local: bool
+    store: ConfigStore[SessionConfig] | None = None
+    progress_model: type[Progress] = Progress
 
 
 def cogmote_run_config(
-    stages: Collection[str], client: Client | None = None
+    stages: Sequence[str],
+    client: Client | None = None,
+    *,
+    progress_model: type[Progress] = Progress,
 ) -> RunConfig:
     """Return the configuration of a run from cogmote, read from cogmoteGO.
 
     Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError` (or its
     :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`) when cogmoteGO
     is unreachable, has no experiment, hardware preset or device name, or sends
-    one that cannot start a run, and
-    :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
-    local session file, which keeps the animals' progress.
+    one that cannot start a run.
     """
     config = read_cogmote_config(client)
     hardware = cogmote_hardware_config(config)
     device_name = cogmote_device_name(config)
-    session = apply_cogmote_config(experiment_config(config), stages)
+    session = session_config_from_experiment(
+        experiment_config(config), stages=stages, progress_model=progress_model
+    )
     return RunConfig(
-        session=session, hardware=hardware, device_name=device_name, local=False
+        session=session,
+        hardware=hardware,
+        device_name=device_name,
+        local=False,
+        progress_model=progress_model,
     )
 
 
@@ -68,11 +80,13 @@ def local_run_config() -> RunConfig:
     :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
     session file.
     """
+    store = ConfigStore(get_config_session_path(), SessionConfig)
     return RunConfig(
-        session=ConfigStore(get_config_session_path(), SessionConfig),
+        session=store.value,
         hardware=local_hardware_config(),
         device_name=socket.gethostname(),
         local=True,
+        store=store,
     )
 
 
@@ -103,11 +117,12 @@ def init_gameloop(
     """
     mxbi = build_mxbi(config.hardware)
     session = init_session(
-        config.session.value,
+        config.session,
         config.hardware,
-        config_store=config.session,
+        config_store=config.store,
         device_name=config.device_name,
     )
+    session.set_progress_model(config.progress_model)
 
     animals_map = {
         tag: animal.config.name

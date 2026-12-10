@@ -13,7 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from ..driver import MXBIModel
-from ..models.experiment import experiment_config_schema, inlined_json_schema
+from ..models.experiment import (
+    Progress,
+    experiment_config_schema,
+    inlined_json_schema,
+)
 from ..models.stage_config import DEFAULT_KEY
 from ..scene import Scene, SceneManager
 from ..scene.idle.idle import IDLE
@@ -21,8 +25,15 @@ from ..scene.idle.idle import IDLE
 MANIFEST_VERSION = 2
 
 
-def describe(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
-    """Return the manifest of the experiment at ``base_path`` with its registered stages."""
+def describe(
+    scene_manager: SceneManager,
+    base_path: Path,
+    progress_model: type[Progress] = Progress,
+) -> dict[str, Any]:
+    """Return the manifest of the experiment at ``base_path`` with its registered stages.
+
+    The run settings declare the subjects' progress with ``progress_model``.
+    """
     project = _project(base_path)
     return {
         "manifest_version": MANIFEST_VERSION,
@@ -38,7 +49,7 @@ def describe(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
             {
                 "key": "session",
                 "scope": "run",
-                "schema": experiment_config_schema(),
+                "schema": experiment_config_schema(progress_model),
             },
         ],
         "stages": [

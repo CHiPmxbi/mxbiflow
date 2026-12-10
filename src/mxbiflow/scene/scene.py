@@ -23,17 +23,25 @@ class Scene(ABC):
         """Return this run's stage configuration document.
 
         It is the one cogmote sent for this stage with the run's configuration,
-        else the stage's ``config.json`` template. Pass it to
-        :func:`~mxbiflow.models.stage_config.for_animal`.
+        else the stage's ``config.json`` template. In a run from cogmote each
+        animal's overrides come from its settings (#285), under its name as
+        :func:`~mxbiflow.models.stage_config.for_animal` expects them. Pass it
+        to that function.
         """
         from ..core.context import get_mxbiflow
 
-        document = get_mxbiflow().session.config.stage_configs.get(cls.name())
-        if document is not None:
-            return dict(document)
-        if cls.config_template is None:
-            raise ValueError(f"stage {cls.name()} has no config template")
-        return json.loads(cls.config_template.read_text(encoding="utf-8"))
+        config = get_mxbiflow().session.config
+        document = config.stage_configs.get(cls.name())
+        if document is None:
+            if cls.config_template is None:
+                raise ValueError(f"stage {cls.name()} has no config template")
+            document = json.loads(cls.config_template.read_text(encoding="utf-8"))
+        overrides = {
+            animal.name: animal.stage_overrides[cls.name()]
+            for animal in config.animals
+            if cls.name() in animal.stage_overrides
+        }
+        return {**document, **overrides}
 
     @classmethod
     def name(cls) -> str:
