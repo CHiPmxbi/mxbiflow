@@ -23,6 +23,7 @@ from test_session import make_session
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.camera_recording import ExportError, RecordedCamera
 from mxbiflow.infra.cogmatrix_sync import CogMatrixRecorder, PendingRun
+from mxbiflow.infra.cogmote_config import CogmoteConfigError
 from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
 from mxbiflow.infra.run_end import (
     END_SESSION,
@@ -468,19 +469,36 @@ class CogMatrixRecorderTests(unittest.TestCase):
             (str(UUID(int=7)), "completed"),
         )
 
-    def test_unrecorded_progress_is_kept_for_the_next_start(self) -> None:
+    def test_unrecorded_progress_blocks_the_next_start_until_written(self) -> None:
         self.fake.fail.add("end_with_progress")
         self.run_session(self.recorder(), tracks_progress=True)
         [run_dir] = self.state.iterdir()
-
         self.assertEqual(
             PendingRun.model_validate_json((run_dir / "run.json").read_text()).progress,
             {"a1": {"stage": "vocalization_discriminate", "level": 2}},
         )
-        self.recorder().retry_pending()
 
+        self.fake.offline = True
+        with self.assertRaisesRegex(CogmoteConfigError, "stay blocked"):
+            self.recorder().record_pending_progress()
+        self.assertEqual(list(self.state.iterdir()), [run_dir])
+
+        self.fake.offline = False
+        with self.assertRaisesRegex(CogmoteConfigError, "start again"):
+            self.recorder().record_pending_progress()
+        self.assertEqual(self.names().count("end_with_progress"), 1)
+        self.assertEqual(self.names()[-1], "end_with_progress")
+
+        self.recorder().record_pending_progress()
+        self.recorder().retry_pending()
         self.assertEqual(self.names().count("end_with_progress"), 1)
         self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_runs_without_unrecorded_progress_do_not_block_a_start(self) -> None:
+        self.fake.offline = True
+        self.run_session(self.recorder())
+
+        self.recorder().record_pending_progress()
 
     def test_an_aborted_run_records_no_progress(self) -> None:
         recorder = self.recorder()

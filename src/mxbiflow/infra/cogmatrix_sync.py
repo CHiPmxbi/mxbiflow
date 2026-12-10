@@ -32,6 +32,11 @@ completed end go to CogMatrix in one GraphQL request, because CogMatrix refuses
 a completed session without it (cagelab/cogmatrix ADR 0047). An aborted run
 records none.
 
+Progress that a completed run could not record blocks the next start
+(:meth:`CogMatrixRecorder.record_pending_progress`): the start writes it and is
+refused either way, because cogmote sent that start the progress from before
+the run. The run's other uploads follow in the background of the next start.
+
 :meth:`CogMatrixRecorder.finish` reports its progress as run end steps
 (:class:`~mxbiflow.infra.run_end.RunEnd`), recordings in bytes.
 """
@@ -64,6 +69,7 @@ from ..core.path import get_base_path, get_internal_state_path
 from ..models.session import SNAPSHOT_ASSET, Session
 from ..utils.logger import logger
 from .camera_recording import RecordedCamera, export_recording
+from .cogmote_config import CogmoteConfigError
 from .run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
@@ -164,6 +170,33 @@ class CogMatrixRecorder:
                 _end_abandoned(run_dir)
                 self._sync(run_dir)
 
+    def record_pending_progress(self) -> None:
+        """Record progress that earlier completed runs left unrecorded.
+
+        Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError`
+        whenever there was any, so this start, configured with the progress from
+        before those runs, does not run: the next start gets the recorded one.
+        The records are kept until CogMatrix has the progress.
+        """
+        if not self._state_dir.is_dir():
+            return
+        pending = [
+            run_dir
+            for run_dir in sorted(self._state_dir.iterdir())
+            if run_dir.is_dir() and _unrecorded_progress(run_dir)
+        ]
+        if not pending:
+            return
+        failed = [d.name for d in pending if not self._sync(d, until_ended=True)]
+        if failed:
+            raise CogmoteConfigError(
+                "progress of earlier runs is not recorded in CogMatrix "
+                f"({', '.join(failed)}); runs stay blocked until it is"
+            )
+        raise CogmoteConfigError(
+            "the previous run's progress is now recorded in CogMatrix; start again"
+        )
+
     def start(self, session: Session) -> None:
         """Record the started run and create its CogMatrix session."""
         try:
@@ -256,8 +289,14 @@ class CogMatrixRecorder:
         self._sync(run_dir, steps)
         self._current = None
 
-    def _sync(self, run_dir: Path, steps: RunEnd | None = None) -> bool:
-        """Push what CogMatrix lacks; True when the run is complete and forgotten."""
+    def _sync(
+        self, run_dir: Path, steps: RunEnd | None = None, *, until_ended: bool = False
+    ) -> bool:
+        """Push what CogMatrix lacks; True when the run is complete and forgotten.
+
+        ``until_ended`` stops once the session is ended, True then, and keeps
+        the record for the uploads.
+        """
         try:
             run = _load(run_dir)
         except (OSError, ValueError) as error:
@@ -317,6 +356,8 @@ class CogMatrixRecorder:
                         _end_with_progress(client, end, run.progress)
                     run.ended = True
                     _save(run_dir, run)
+                if until_ended:
+                    return True
                 if steps is not None:
                     steps.done(
                         END_SESSION, url=session_url(run.endpoint, run.session_id)
@@ -372,6 +413,14 @@ class CogMatrixRecorder:
         shutil.rmtree(run_dir)
         logger.info("CogMatrix session %s complete", run.session_id)
         return True
+
+
+def _unrecorded_progress(run_dir: Path) -> bool:
+    try:
+        run = _load(run_dir)
+    except OSError, ValueError:
+        return False
+    return run.progress is not None and not run.ended
 
 
 def _end_with_progress(

@@ -105,6 +105,9 @@ def run_experiment(
       progress and settings cogmote sent, validated with ``progress_model``
       (a subclass of :class:`~mxbiflow.models.experiment.Progress` for an
       experiment with its own progress fields); nothing is kept locally (#285).
+      Progress a completed run could not record in CogMatrix blocks the next
+      start: it is written, and the start refused and notified either way
+      (:meth:`CogMatrixRecorder.record_pending_progress`).
       An invalid file in a local run is logged and exits with status 1.
     - Without it the run is local: the wizard and the experiment's own files
       (``db.json``, ``config/mxbi.json``) only. It makes no request to
@@ -152,6 +155,7 @@ def run_experiment(
                 return
             config = local_run_config()
         else:
+            recorder.record_pending_progress()
             config = cogmote_run_config(
                 list(scene_manager.scenes), progress_model=progress_model
             )

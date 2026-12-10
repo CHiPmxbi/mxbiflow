@@ -350,6 +350,12 @@ subject ID, created in the same GraphQL request that ends the session as
 run starts from it. An aborted run records no progress, so the next run starts
 from the last completed one.
 
+If that request fails, the run's record keeps the progress and the next start
+is refused: it writes the progress first and sends a critical notification
+either way, because cogmote configured it with the progress from before. After
+a successful write the notification says to start again; until then every start
+is refused.
+
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in
 the background of the next run. Without an experiment config in cogmote the run
