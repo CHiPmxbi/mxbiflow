@@ -28,7 +28,7 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .experiment import Progress, Recording
+from .experiment import CogMatrixSession, Progress
 from .reward import RewardEnum
 
 
@@ -226,7 +226,7 @@ class Session(BaseModel):
     _data_root: Path | None = PrivateAttr(default=None)
     _uploads: dict[str, Path] = PrivateAttr(default_factory=dict)
     _upload_listener: Callable[[str, Path], None] | None = PrivateAttr(default=None)
-    _recording: Recording | None = PrivateAttr(default=None)
+    _cogmatrix_session: CogMatrixSession | None = PrivateAttr(default=None)
 
     @property
     def experimenter(self) -> str:
@@ -358,22 +358,22 @@ class Session(BaseModel):
         return path
 
     @property
-    def recording(self) -> Recording | None:
+    def cogmatrix_session(self) -> CogMatrixSession | None:
         """The experiment's declaration that the run is recorded in CogMatrix."""
-        return self._recording
+        return self._cogmatrix_session
 
-    def set_recording(self, recording: Recording | None) -> None:
-        self._recording = recording
+    def set_cogmatrix_session(self, cogmatrix_session: CogMatrixSession | None) -> None:
+        self._cogmatrix_session = cogmatrix_session
 
     def add_upload(self, path: Path | str) -> None:
         """Name a file to upload with this run; see ``MXBIFlow.upload_file``.
 
-        Raises ``RuntimeError`` when the experiment declares no recording.
+        Raises ``RuntimeError`` when the experiment declares no CogMatrix session.
         """
-        if self._recording is None:
+        if self._cogmatrix_session is None:
             raise RuntimeError(
-                f"cannot upload {path}: the experiment declares no recording "
-                "(run_experiment(recording=Recording()))"
+                f"cannot upload {path}: the experiment declares no CogMatrix session "
+                "(run_experiment(cogmatrix_session=CogMatrixSession()))"
             )
         if self._data_root is None or self.state.data_path is None:
             raise RuntimeError("Session is not started")

@@ -1,11 +1,11 @@
 from .animal import Animal, AnimalBaseInfo
 from .experiment import (
     CogMatrixRef,
+    CogMatrixSession,
     ExperimentConfig,
     ExperimentParameters,
     ExperimentSubject,
     Progress,
-    Recording,
     SubjectSettings,
     experiment_config_schema,
 )
@@ -16,11 +16,11 @@ __all__ = [
     "Animal",
     "AnimalBaseInfo",
     "CogMatrixRef",
+    "CogMatrixSession",
     "ExperimentConfig",
     "ExperimentParameters",
     "ExperimentSubject",
     "Progress",
-    "Recording",
     "SubjectSettings",
     "experiment_config_schema",
 ]

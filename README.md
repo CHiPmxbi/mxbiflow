@@ -321,11 +321,13 @@ The experiment declares whether a run from cogmote is recorded in CogMatrix;
 nothing is recorded implicitly:
 
 ```python
-run_experiment(scene_manager, recording=Recording(), progress_model=MyProgress)
+run_experiment(
+    scene_manager, cogmatrix_session=CogMatrixSession(), progress_model=MyProgress
+)
 ```
 
-`recording=None`, the default, creates no session and uploads nothing, as for
-calibration or hardware tests. `Recording` holds only what the experiment
+`cogmatrix_session=None`, the default, creates no session and uploads nothing, as for
+calibration or hardware tests. `CogMatrixSession` holds only what the experiment
 decides, such as an optional session `title`; the protocol, subjects and
 repository come from the cogmote configuration. Local runs ignore it.
 
@@ -355,7 +357,7 @@ The file has to be under the run's data directory, and uploads under the name
 that call, and so is a path outside the data directory. A file named but gone at
 upload time logs a warning and the others still upload. There is no pattern
 matching: an experiment names what it wants. Naming a file, with `upload_file`
-or `DataLogger(upload=True)`, when the experiment declares `recording=None` is a
+or `DataLogger(upload=True)`, when the experiment declares `cogmatrix_session=None` is a
 programming error and raises.
 
 A crashed run still uploads the files named so far and the camera recording,
@@ -403,7 +405,7 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 4 GiB. Each MP4 gets a WebVTT subtitle file with one cue per published trial (trial,
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
-An experiment that declares `recording=None` is not in CogMatrix, so its exports
+An experiment that declares `cogmatrix_session=None` is not in CogMatrix, so its exports
 stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its

@@ -11,8 +11,8 @@ import httpx
 from mxbiflow.infra.camera_recording import (
     CameraRecording,
     CameraStartError,
+    CameraVideo,
     ExportError,
-    RecordedCamera,
     TrialMark,
     export_recording,
     segment_start,
@@ -131,8 +131,8 @@ class ExportTests(unittest.TestCase):
         self.exports = root / "exports"
         self.start = local(2026, 10, 27, 9).isoformat()
 
-    def recorded(self, trials: list[TrialMark] | None = None) -> RecordedCamera:
-        return RecordedCamera(
+    def recorded(self, trials: list[TrialMark] | None = None) -> CameraVideo:
+        return CameraVideo(
             segments=[self.segment],
             stopped=local(2026, 10, 27, 10),
             trials=trials or [],
