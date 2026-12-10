@@ -75,7 +75,7 @@ class TrialMark:
         )
 
 
-class RecordedCamera(BaseModel):
+class CameraVideo(BaseModel):
     """A session's recording, kept in the run's record until it is exported."""
 
     segments: list[Path]
@@ -128,7 +128,7 @@ class CameraRecording:
 
     def stop(
         self, trials: Sequence[TrialMark], *, capture_latency: timedelta
-    ) -> RecordedCamera | None:
+    ) -> CameraVideo | None:
         """Switch recording off and return what it wrote, if anything."""
         started, self._started = self._started, None
         if started is None:
@@ -151,7 +151,7 @@ class CameraRecording:
         logger.info("camera recording stopped: %d segments", len(segments))
         if not segments:
             return None
-        return RecordedCamera(
+        return CameraVideo(
             segments=segments,
             stopped=datetime.now(UTC),
             trials=list(trials),
@@ -163,7 +163,7 @@ class CameraRecording:
 
 
 def export_recording(
-    recorded: RecordedCamera,
+    recorded: CameraVideo,
     directory: Path,
     *,
     http: httpx.Client | None = None,

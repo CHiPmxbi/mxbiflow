@@ -1,6 +1,6 @@
 """Record each run in CogMatrix: a session at start, its data assets at the end (#172).
 
-Only an experiment that declares a recording (``run_experiment(recording=Recording())``,
+Only an experiment that declares a CogMatrix session (``run_experiment(cogmatrix_session=CogMatrixSession())``,
 #290) is recorded, and only the files it names upload: a ``DataLogger(upload=True)``
 file, ``MXBIFlow.upload_file``, and the session snapshot, which every recorded
 run uploads.
@@ -21,7 +21,7 @@ are named) with the list kept open, then the camera recordings (#195), closing i
 already has, so a retry uploads only the rest, and marks the session's data
 complete once every file arrived.
 
-A recording is exported to standard MP4 inside the record's directory before it
+A camera video is exported to standard MP4 inside the record's directory before it
 is uploaded (#245), which needs MediaMTX's playback server. A failure keeps the
 segments and retries from them at the next start; once the record says exported,
 a retry only uploads. MediaMTX's segments are deleted once CogMatrix has the
@@ -73,7 +73,7 @@ from pymotego import Client
 from ..core.path import get_base_path, get_internal_state_path
 from ..models.session import SNAPSHOT_ASSET, Session
 from ..utils.logger import logger
-from .camera_recording import RecordedCamera, export_recording
+from .camera_recording import CameraVideo, export_recording
 from .cogmote_config import CogmoteConfigError
 from .run_end import (
     COGMATRIX_STEPS,
@@ -134,9 +134,9 @@ class PendingRun(BaseModel):
     """Files the experiment named, by asset name."""
     progress: dict[str, JsonValue] | None = None
     """The subjects' progress by subject ID, recorded with the completed end."""
-    recording: RecordedCamera | None = None
+    camera_video: CameraVideo | None = None
     exported: bool = False
-    """The exports of ``recording`` are complete in the record's directory."""
+    """The exports of ``camera_video`` are complete in the record's directory."""
 
 
 def get_cogmatrix_state_path() -> Path:
@@ -237,8 +237,9 @@ class CogMatrixSync:
             code=code,
             started_at=_milliseconds(session.start_at),
             title=(
-                session.recording.title
-                if session.recording is not None and session.recording.title
+                session.cogmatrix_session.title
+                if session.cogmatrix_session is not None
+                and session.cogmatrix_session.title
                 else f"{session.device_name} session {session.session_id}"
             ),
             notes=session.note or None,
@@ -264,12 +265,12 @@ class CogMatrixSync:
         session: Session,
         *,
         aborted: bool = False,
-        recording: RecordedCamera | None = None,
+        camera_video: CameraVideo | None = None,
         steps: RunEnd | None = None,
     ) -> None:
-        """End the run's CogMatrix session and upload its results and recording.
+        """End the run's CogMatrix session and upload its results and camera video.
 
-        The recording's segments are deleted once uploaded. ``steps`` receives the
+        The camera video's segments are deleted once uploaded. ``steps`` receives the
         progress.
         """
         run_dir = self._current
@@ -290,7 +291,7 @@ class CogMatrixSync:
         run.files = [str(snapshot)]
         if not aborted and session.config.tracks_progress:
             run.progress = dict(session.subjects_progress())
-        run.recording = recording
+        run.camera_video = camera_video
         _save(run_dir, run)
         self._sync(run_dir, steps)
         self._current = None
@@ -308,7 +309,7 @@ class CogMatrixSync:
         except (OSError, ValueError) as error:
             logger.warning("unreadable CogMatrix record %s: %s", run_dir, error)
             return False
-        sent: int | None = None  # recording bytes, counted once the recordings start
+        sent: int | None = None  # camera video bytes, counted once their upload starts
 
         def count_sent(response: httpx.Response) -> None:
             nonlocal sent
@@ -382,8 +383,8 @@ class CogMatrixSync:
                     steps.progress(UPLOAD_RESULTS, len(files))
                     steps.done(UPLOAD_RESULTS)
                 exports = run_dir / "camera"
-                if run.recording is not None and not run.exported:
-                    _export(run.recording, exports, steps)
+                if run.camera_video is not None and not run.exported:
+                    _export(run.camera_video, exports, steps)
                     run.exported = True
                     _save(run_dir, run)
                 if steps is not None:
@@ -398,8 +399,8 @@ class CogMatrixSync:
                     {f"camera-{f.name}": f for f in recordings},
                     repository_id=repository_id,
                 )
-                if run.recording is not None:
-                    for segment in run.recording.segments:
+                if run.camera_video is not None:
+                    for segment in run.camera_video.segments:
                         segment.unlink(missing_ok=True)
                 if steps is not None:
                     steps.done(UPLOAD_RECORDING)
@@ -449,11 +450,11 @@ def _end_with_progress(
     )
 
 
-def _export(recording: RecordedCamera, exports: Path, steps: RunEnd | None) -> None:
+def _export(camera_video: CameraVideo, exports: Path, steps: RunEnd | None) -> None:
     if steps is None:
-        export_recording(recording, exports)
+        export_recording(camera_video, exports)
         return
-    total = sum(s.stat().st_size for s in recording.segments if s.is_file())
+    total = sum(s.stat().st_size for s in camera_video.segments if s.is_file())
     steps.start(EXPORT_RECORDING, done=0, total=total, unit=True)
     written = 0
 
@@ -462,7 +463,7 @@ def _export(recording: RecordedCamera, exports: Path, steps: RunEnd | None) -> N
         written += size
         steps.progress(EXPORT_RECORDING, written)
 
-    export_recording(recording, exports, on_bytes=count_written)
+    export_recording(camera_video, exports, on_bytes=count_written)
 
 
 def _end_abandoned(run_dir: Path) -> None:

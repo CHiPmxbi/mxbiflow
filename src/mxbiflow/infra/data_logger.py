@@ -30,13 +30,13 @@ class DataLogger:
         """Write records to the stage's data directory.
 
         With ``upload`` the file is uploaded with the run's results (#290),
-        which needs the experiment to declare a recording; without it the file
+        which needs the experiment to declare a CogMatrix session; without it the file
         stays on the rig.
         """
-        if upload and session.recording is None:
+        if upload and session.cogmatrix_session is None:
             raise RuntimeError(
                 "DataLogger(upload=True) needs the experiment to declare a "
-                "recording (run_experiment(recording=Recording()))"
+                "CogMatrix session (run_experiment(cogmatrix_session=CogMatrixSession()))"
             )
         if session.data_root is None:
             raise RuntimeError(

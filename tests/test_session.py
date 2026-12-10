@@ -12,7 +12,7 @@ from mxbiflow.bootstrap import init_session
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
-from mxbiflow.models.experiment import Progress, Recording
+from mxbiflow.models.experiment import CogMatrixSession, Progress
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -49,14 +49,14 @@ class RecordingConfigStore:
         self.saved.append(data)
 
 
-RECORDING = Recording()
+COGMATRIX_SESSION = CogMatrixSession()
 
 
 def make_session(
     *,
     tracks_progress: bool = False,
     progress: dict[str, Any] | None = None,
-    recording: Recording | None = RECORDING,
+    cogmatrix_session: CogMatrixSession | None = COGMATRIX_SESSION,
 ) -> Session:
     animal_config = AnimalConfig(
         cogmatrix_id="a1" if tracks_progress else "",
@@ -88,7 +88,7 @@ def make_session(
         mxbi_config=MXBIModel(),
         state=SessionState(animals={animal.name: animal}),
     )
-    session.set_recording(recording)
+    session.set_cogmatrix_session(cogmatrix_session)
     return session
 
 
@@ -98,7 +98,7 @@ class AddUploadTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "data"
         self.session = make_session()
-        self.session.set_recording(Recording())
+        self.session.set_cogmatrix_session(CogMatrixSession())
         self.session.start(self.root)
         self.run_dir = self.session.absolute_animal_data_path("animal-1")
 
@@ -155,15 +155,15 @@ class AddUploadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "session snapshot"):
             self.session.add_upload(own / "session.json")
 
-    def test_naming_a_file_without_a_recording_is_an_error(self) -> None:
-        self.session.set_recording(None)
+    def test_naming_a_file_without_a_cogmatrix_session_is_an_error(self) -> None:
+        self.session.set_cogmatrix_session(None)
 
-        with self.assertRaisesRegex(RuntimeError, "declares no recording"):
+        with self.assertRaisesRegex(RuntimeError, "declares no CogMatrix session"):
             self.session.add_upload(self.run_dir / "s" / "a.csv")
 
     def test_a_session_not_started_has_no_uploads(self) -> None:
         session = make_session()
-        session.set_recording(Recording())
+        session.set_cogmatrix_session(CogMatrixSession())
         with self.assertRaisesRegex(RuntimeError, "not started"):
             session.add_upload("a.csv")
 
