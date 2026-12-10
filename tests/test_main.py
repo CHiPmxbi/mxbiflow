@@ -88,7 +88,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["CameraRecording"].assert_not_called()
         self.mocks["local_run_config"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
-        self.assertFalse(self.mocks["RunEnd"].call_args.kwargs["local"])
+        self.assertTrue(self.mocks["RunEnd"].call_args.kwargs["from_cogmote"])
         self.steps.close.assert_called_once_with()
 
     def test_without_a_recording_no_session_is_created(self) -> None:
@@ -149,7 +149,7 @@ class RunExperimentTests(unittest.TestCase):
         ):
             self.mocks[name].assert_not_called()
         self.recorder.start.assert_not_called()
-        self.mocks["RunEnd"].assert_called_once_with([], local=True)
+        self.mocks["RunEnd"].assert_called_once_with([], from_cogmote=False)
 
     def test_a_local_run_without_hardware_exits_1_without_a_notification(
         self,

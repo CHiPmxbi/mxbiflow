@@ -31,15 +31,15 @@ from .utils.logger import logger
 class RunConfig:
     """Everything a run is configured with, from one source.
 
-    ``local`` runs make no request to cogmoteGO or CogMatrix, and keep each
-    animal's progress in ``store``, the local session file; a run from cogmote
-    keeps it in memory and records it in CogMatrix (#285).
+    A run ``from_cogmote`` keeps each animal's progress in memory and records
+    it in CogMatrix (#285); a local run makes no request to cogmoteGO or
+    CogMatrix, and keeps it in ``store``, the local session file.
     """
 
     session: SessionConfig
     hardware: MXBIModel
     device_name: str
-    local: bool
+    from_cogmote: bool
     store: ConfigStore[SessionConfig] | None = None
     progress_model: type[Progress] = Progress
 
@@ -67,7 +67,7 @@ def cogmote_run_config(
         session=session,
         hardware=hardware,
         device_name=device_name,
-        local=False,
+        from_cogmote=True,
         progress_model=progress_model,
     )
 
@@ -85,7 +85,7 @@ def local_run_config() -> RunConfig:
         session=store.value,
         hardware=local_hardware_config(),
         device_name=socket.gethostname(),
-        local=True,
+        from_cogmote=False,
         store=store,
     )
 
@@ -137,7 +137,7 @@ def init_gameloop(
         detector_bridge,
         mxbi,
         max_fps=max_fps,
-        local=config.local,
+        from_cogmote=config.from_cogmote,
     )
 
 

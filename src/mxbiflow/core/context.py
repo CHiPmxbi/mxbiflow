@@ -16,9 +16,11 @@ from .path import get_data_dir_path
 
 
 class MXBIFlow:
-    def __init__(self, session: Session, mxbi: MXBI, *, local: bool = False) -> None:
+    def __init__(
+        self, session: Session, mxbi: MXBI, *, from_cogmote: bool = True
+    ) -> None:
         self._session = session
-        self._local = local
+        self._from_cogmote = from_cogmote
         self._timer = FrameTimer()
         self._mxbi = mxbi
         self._trial_publisher: TrialPublisher | None = None
@@ -86,7 +88,7 @@ class MXBIFlow:
                 correct=correct,
             )
         )
-        if self._local:
+        if not self._from_cogmote:
             return
         if self._trial_publisher is None:
             self._trial_publisher = TrialPublisher(self._session)
