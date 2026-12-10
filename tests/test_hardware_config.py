@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mxbiflow.core.path import (
-    get_offline_mxbi_config_path,
     get_mxbi_config_path,
+    get_offline_mxbi_config_path,
     set_base_path,
 )
 from mxbiflow.infra.hardware_config import (
