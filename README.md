@@ -81,7 +81,8 @@ developing and testing an experiment on your own machine:
 | Wizard settings | `<experiment>/config/mxbi_panel.json` |
 | Frequency response table | `~/.config/mxbi/frequency_response_table.json` |
 
-`db.json` lists the experimenters and maps each RFID tag to an animal's name:
+`db.json` lists the experimenters and maps each RFID tag to an animal's name;
+the experiment panel saves only animals listed there:
 
 ```json
 { "experimenter": ["me"], "animals": { "0001": "Mira", "0002": "Kiwi" } }
@@ -89,8 +90,9 @@ developing and testing an experiment on your own machine:
 
 The run makes no request to cogmoteGO: no status, trials, summary, command
 proxy, CogMatrix session or upload, camera recording, report or notification.
-A crash, or a missing or invalid `config/mxbi.json`, is logged and the process
-exits. Trial data still goes to `<experiment>/data` and the run end screen
+A crash, a missing `config/mxbi.json`, or any of these files that exists but is
+invalid is logged and the process exits; nothing replaces an invalid file with
+defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end screen
 shows the summary.
 
 Each scene implements `SceneProtocol`:
@@ -213,8 +215,9 @@ A run from cogmote (`--from-cogmote`) is one session: it builds the session
 and hardware configurations from cogmote in memory and starts the game loop.
 An animal keeps its local stage and level from earlier runs (in
 `config/session.json`) until an operator changes them in cogmote. When
-cogmoteGO is unreachable, has no experiment or hardware preset, or sends a
-configuration that cannot start, for example a stage the experiment does not
+cogmoteGO is unreachable, has no experiment, hardware preset or device name,
+`config/session.json` is invalid, or cogmote sends a configuration that cannot
+start, for example a stage the experiment does not
 register, the run does not start: it is sent as a critical notification and
 the process exits with status 1. Nothing falls back to a local file. Run it as a systemd user service that cogmoteGO
 allows (`services` in its config), so Start and Stop in cogmote control it;

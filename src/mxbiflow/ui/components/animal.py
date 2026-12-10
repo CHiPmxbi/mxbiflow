@@ -123,7 +123,7 @@ class AnimalCard(CardFrame):
 
     def load_config(self, config: AnimalConfig) -> None:
         self._stage_order = config.stage_order
-        # A saved animal keeps its name and tags even when it is no longer offered.
+        # A saved animal no longer offered stays visible, so saving can refuse it.
         if config.name and self.combo_animal_name.findText(config.name) < 0:
             self._animal_ids.append(config.cogmatrix_id)
             self._animal_tags.append(config.rfid_tags)

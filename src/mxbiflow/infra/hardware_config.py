@@ -7,7 +7,6 @@ reads the experiment's own ``config/mxbi.json``, which the wizard's MXBI panel
 edits.
 """
 
-import socket
 from collections.abc import Mapping
 
 from pydantic import ValidationError
@@ -71,8 +70,12 @@ def local_hardware_config() -> MXBIModel:
 
 
 def cogmote_device_name(config: Mapping[str, object]) -> str:
-    """Return the device name in cogmote, or the host name without one."""
+    """Return the device name in cogmote.
+
+    Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError` without one.
+    """
     device = config.get("device")
-    if isinstance(device, dict) and isinstance(name := device.get("name"), str):
+    name = device.get("name") if isinstance(device, dict) else None
+    if isinstance(name, str) and name:
         return name
-    return socket.gethostname()
+    raise CogmoteConfigError("the device has no name in cogmote")

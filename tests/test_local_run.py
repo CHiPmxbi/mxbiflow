@@ -16,7 +16,7 @@ from pygame import Event, Surface
 from PySide6.QtWidgets import QApplication
 
 from mxbiflow import core, run
-from mxbiflow.core.config_store import ConfigStore
+from mxbiflow.core.config_store import ConfigStore, InvalidConfigError
 from mxbiflow.core.context import get_mxbiflow
 from mxbiflow.core.path import (
     get_config_session_path,
@@ -181,6 +181,18 @@ class LocalRunTests(TemporaryHome):
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
 
+    def test_an_invalid_hardware_file_in_the_wizard_exits_1(self) -> None:
+        self.write(get_mxbi_config_path(), {"screen_size": "big"})
+        with (
+            patch("mxbiflow.ui.wizard.require_application"),
+            patch.object(run, "notify") as notify,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            run.run_experiment(SceneManager(), argv=[], recorder=Mock())
+
+        self.assertEqual(raised.exception.code, 1)
+        notify.assert_not_called()
+
 
 class Panels(TemporaryHome):
     application: QApplication
@@ -228,8 +240,22 @@ class SessionLoadingTests(Panels):
         )
         self.assert_survives_continue(panel)
 
-    def test_a_saved_animal_missing_from_the_database_survives(self) -> None:
-        self.assert_survives_continue(ExperimentPanel(SceneManager()))
+    def test_a_saved_animal_missing_from_the_database_is_refused(self) -> None:
+        before = get_config_session_path().read_text(encoding="utf-8")
+        panel = ExperimentPanel(SceneManager())
+
+        panel.button_continue.click()
+
+        self.assertEqual(panel.result(), 0)
+        self.assertIn("Mira not in", panel.label_error.text())
+        self.assertEqual(get_config_session_path().read_text(encoding="utf-8"), before)
+        panel.close()
+
+    def test_an_invalid_session_file_refuses_the_panel(self) -> None:
+        get_config_session_path().write_text("{", encoding="utf-8")
+
+        with self.assertRaisesRegex(InvalidConfigError, "session.json is invalid"):
+            ExperimentPanel(SceneManager())
 
     def test_an_animal_card_without_an_animal_is_refused(self) -> None:
         get_config_session_path().unlink()
