@@ -13,7 +13,12 @@ from .bootstrap import RunConfig, cogmote_run_config, init_gameloop, local_run_c
 from .core.config_store import InvalidConfigError
 from .core.context import MXBIFlow, get_mxbiflow
 from .core.path import get_base_path
-from .infra.camera_recording import CameraRecording, CameraStartError, RecordedCamera
+from .infra.camera_recording import (
+    CameraRecording,
+    CameraStartError,
+    RecordedCamera,
+    export_recording,
+)
 from .infra.cogmatrix_sync import CogMatrixSync
 from .infra.cogmote_config import CogmoteConfigError
 from .infra.crash_report import send_crash_report
@@ -164,11 +169,6 @@ def run_experiment(
             config = cogmote_run_config(
                 list(scene_manager.scenes), progress_model=progress_model
             )
-            if config.session.record_camera and recording is None:
-                raise CogmoteConfigError(
-                    "the configuration records the camera, but the experiment "
-                    "declares no recording in CogMatrix for it to go to"
-                )
         else:
             if not run_wizard(scene_manager):
                 return
@@ -231,16 +231,21 @@ def _finish(
         names += [END_SESSION, UPLOAD_RESULTS] + (
             [EXPORT_RECORDING, UPLOAD_RECORDING] if recording else []
         )
+    elif recording is not None:
+        names.append(EXPORT_RECORDING)
     if send_report:
         names.append(SEND_REPORT)
     steps = RunEnd(names, from_cogmote=from_cogmote)
 
     def work() -> None:
-        try:
-            cogmatrix.finish(session, recording=recording, steps=steps)
-        except Exception as error:  # noqa: BLE001 - the report still goes out
-            logger.exception("cannot record the run in CogMatrix")
-            steps.fail(COGMATRIX_STEPS, str(error), retry=False)
+        if cogmatrix.has_session:
+            try:
+                cogmatrix.finish(session, recording=recording, steps=steps)
+            except Exception as error:  # noqa: BLE001 - the report still goes out
+                logger.exception("cannot record the run in CogMatrix")
+                steps.fail(COGMATRIX_STEPS, str(error), retry=False)
+        elif recording is not None:
+            _export_locally(session, recording, steps)
         if send_report:
             steps.start(SEND_REPORT)
             try:
@@ -265,6 +270,36 @@ def _finish(
         fullscreen=session.fullscreen,
     )
     steps.close()
+
+
+def _export_locally(session: Session, recording: RecordedCamera, steps: RunEnd) -> None:
+    """Export the recording of a run that is not in CogMatrix into its data directory.
+
+    The MP4 files and their subtitles go to ``<data root>/<data path>/camera``, for
+    fetching from the device; nothing is uploaded. A failed export leaves the
+    segments to MediaMTX's retention.
+    """
+    directory = session.absolute_data_path
+    if directory is None:
+        steps.fail([EXPORT_RECORDING], "the session was never started", retry=False)
+        return
+    total = sum(s.stat().st_size for s in recording.segments if s.is_file())
+    steps.start(EXPORT_RECORDING, done=0, total=total, unit=True)
+    written = 0
+
+    def count_written(size: int) -> None:
+        nonlocal written
+        written += size
+        steps.progress(EXPORT_RECORDING, written)
+
+    try:
+        export_recording(recording, directory / "camera", on_bytes=count_written)
+    except Exception as error:  # noqa: BLE001 - shown on the run end screen
+        logger.exception("cannot export the camera recording")
+        steps.fail([EXPORT_RECORDING], str(error) or type(error).__name__, retry=False)
+        return
+    logger.info("camera recording exported to %s", directory / "camera")
+    steps.done(EXPORT_RECORDING)
 
 
 def _report_not_started(reason: str) -> None:
@@ -292,17 +327,19 @@ def _end_aborted(cogmatrix: CogMatrixSync, session: Session) -> None:
 def _finish_aborted(
     cogmatrix: CogMatrixSync, session: Session, camera: CameraRecording | None
 ) -> None:
-    steps = RunEnd(["run", *COGMATRIX_STEPS] if cogmatrix.has_session else ["run"])
+    if cogmatrix.has_session:
+        steps = RunEnd(["run", *COGMATRIX_STEPS])
+    else:
+        steps = RunEnd(["run", EXPORT_RECORDING] if camera is not None else ["run"])
     steps.fail(["run"], "the run crashed; see the crash report", retry=False)
     try:
         if session.start_at is not None and session.end_at is None:
             session.end()
-        cogmatrix.finish(
-            session,
-            aborted=True,
-            recording=_stop_camera(camera, get_mxbiflow()),
-            steps=steps,
-        )
+        recording = _stop_camera(camera, get_mxbiflow())
+        if cogmatrix.has_session:
+            cogmatrix.finish(session, aborted=True, recording=recording, steps=steps)
+        elif recording is not None:
+            _export_locally(session, recording, steps)
     except Exception:  # noqa: BLE001 - the crash report is already out
         logger.exception("cannot record the aborted run in CogMatrix")
     finally:
