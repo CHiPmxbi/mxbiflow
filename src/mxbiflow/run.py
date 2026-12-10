@@ -10,6 +10,7 @@ from threading import Thread
 from cyclopts import App, Parameter
 
 from .bootstrap import RunConfig, cogmote_run_config, init_gameloop, local_run_config
+from .core.config_store import InvalidConfigError
 from .core.context import MXBIFlow, get_mxbiflow
 from .core.path import get_base_path
 from .infra.camera_recording import CameraRecording, RecordedCamera
@@ -96,9 +97,11 @@ def run_experiment(
       experiment and the hardware come only from cogmoteGO, without the wizard
       or a local configuration file, so the run works as a systemd user service
       that cogmote starts and stops. When cogmoteGO is unreachable, has no
-      experiment or hardware preset, or sends one that cannot start, such as an
-      unknown stage, the run is sent as a critical notification and exits with
-      status 1. Only each animal's progress is kept in the local session file.
+      experiment, hardware preset or device name, or sends one that cannot
+      start, such as an unknown stage, the run is sent as a critical
+      notification and exits with status 1. Only each animal's progress is
+      kept in the local session file; an invalid one refuses the run too.
+      An invalid file in a local run is logged and exits with status 1.
     - Without it the run is local: the wizard and the experiment's own files
       (``db.json``, ``config/mxbi.json``) only. It makes no request to
       cogmoteGO: no status, trials, summary, command proxy, CogMatrix, camera,
@@ -161,7 +164,7 @@ def run_experiment(
         recording = _stop_camera(camera, mxbiflow)
         camera = None
         _finish(mxbiflow, recorder, recording, local=local)
-    except CogmoteConfigError as error:
+    except (CogmoteConfigError, InvalidConfigError) as error:
         logger.error("run not started: %s", error)
         if not local:
             _report_not_started(str(error))

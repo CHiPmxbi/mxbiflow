@@ -46,17 +46,17 @@ def cogmote_run_config(
 
     Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError` (or its
     :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`) when cogmoteGO
-    is unreachable, has no experiment or hardware preset, or sends one that
-    cannot start a run.
+    is unreachable, has no experiment, hardware preset or device name, or sends
+    one that cannot start a run, and
+    :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
+    local session file, which keeps the animals' progress.
     """
     config = read_cogmote_config(client)
     hardware = cogmote_hardware_config(config)
+    device_name = cogmote_device_name(config)
     session = apply_cogmote_config(experiment_config(config), stages)
     return RunConfig(
-        session=session,
-        hardware=hardware,
-        device_name=cogmote_device_name(config),
-        local=False,
+        session=session, hardware=hardware, device_name=device_name, local=False
     )
 
 
@@ -64,7 +64,9 @@ def local_run_config() -> RunConfig:
     """Return the configuration of a local run: the experiment's own files.
 
     Raises :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`
-    without a usable ``config/mxbi.json``.
+    without a usable ``config/mxbi.json``, and
+    :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
+    session file.
     """
     return RunConfig(
         session=ConfigStore(get_config_session_path(), SessionConfig),

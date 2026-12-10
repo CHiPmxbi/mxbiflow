@@ -124,6 +124,14 @@ class ExperimentPanel(QDialog):
                 f"animals in {get_database_path()}"
             )
             return False
+        offered = {animal.name for animal in self._animals}
+        missing = [a.name for a in config.animals if a.name not in offered]
+        if missing:
+            self.label_error.setText(
+                f"{', '.join(missing)} not in {get_database_path()}: add them "
+                "there or remove their cards"
+            )
+            return False
         self.label_error.clear()
         self._config.save(config)
         return True

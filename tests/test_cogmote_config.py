@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.path import (
     get_applied_cogmote_config_path,
     get_config_session_path,
@@ -217,6 +218,15 @@ class ApplyCogmoteConfigTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._temporary_directory.cleanup()
+
+    def test_an_invalid_session_file_refuses_to_start(self) -> None:
+        path = get_config_session_path()
+        path.parent.mkdir(parents=True)
+        path.write_text("{", encoding="utf-8")
+
+        with self.assertRaisesRegex(InvalidConfigError, "session.json is invalid"):
+            apply_cogmote_config(experiment(), ("idle", "detect"))
+        self.assertEqual(path.read_text(encoding="utf-8"), "{")
 
     def test_a_configuration_without_the_fallback_animal_refuses_to_start(self) -> None:
         without = {**EXPERIMENT, "parameters": {}}

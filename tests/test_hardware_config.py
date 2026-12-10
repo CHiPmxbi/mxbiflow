@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.infra.cogmote_config import CogmoteConfigError
 from mxbiflow.infra.hardware_config import (
     HardwareConfigError,
     cogmote_device_name,
@@ -41,9 +42,11 @@ class CogmoteHardwareConfigTests(unittest.TestCase):
             cogmote_device_name({"device": {"code": "mxbi3", "name": "Rig 3"}}),
             "Rig 3",
         )
-        with patch("mxbiflow.infra.hardware_config.socket.gethostname") as host:
-            host.return_value = "raspberrypi"
-            self.assertEqual(cogmote_device_name({}), "raspberrypi")
+
+    def test_no_device_name_is_an_error(self) -> None:
+        for config in ({}, {"device": {"code": "mxbi3"}}, {"device": {"name": ""}}):
+            with self.assertRaisesRegex(CogmoteConfigError, "no name"):
+                cogmote_device_name(config)
 
 
 class LocalHardwareConfigTests(unittest.TestCase):
