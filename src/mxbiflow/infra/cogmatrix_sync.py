@@ -38,11 +38,11 @@ a completed session without it (cagelab/cogmatrix ADR 0047). An aborted run
 records none.
 
 Progress that a completed run could not record blocks the next start
-(:meth:`CogMatrixRecorder.record_pending_progress`): the start writes it and is
+(:meth:`CogMatrixSync.record_pending_progress`): the start writes it and is
 refused either way, because cogmote sent that start the progress from before
 the run. The run's other uploads follow in the background of the next start.
 
-:meth:`CogMatrixRecorder.finish` reports its progress as run end steps
+:meth:`CogMatrixSync.finish` reports its progress as run end steps
 (:class:`~mxbiflow.infra.run_end.RunEnd`), recordings in bytes.
 """
 
@@ -143,7 +143,7 @@ def get_cogmatrix_state_path() -> Path:
     return get_internal_state_path() / "cogmatrix"
 
 
-class CogMatrixRecorder:
+class CogMatrixSync:
     """Creates the run's CogMatrix session, ends it and uploads its results."""
 
     def __init__(
@@ -159,7 +159,7 @@ class CogMatrixRecorder:
         self._current: Path | None = None
 
     @property
-    def recording(self) -> bool:
+    def has_session(self) -> bool:
         """The current run is in CogMatrix, so :meth:`finish` has steps to report."""
         return self._current is not None
 
@@ -181,15 +181,24 @@ class CogMatrixRecorder:
         Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError`
         whenever there was any, so this start, configured with the progress from
         before those runs, does not run: the next start gets the recorded one.
-        The records are kept until CogMatrix has the progress.
+        The records are kept until CogMatrix has the progress. An unreadable
+        record may hold progress too, so it refuses the start as well, naming
+        the record to repair or remove.
         """
         if not self._state_dir.is_dir():
             return
-        pending = [
-            run_dir
-            for run_dir in sorted(self._state_dir.iterdir())
-            if run_dir.is_dir() and _unrecorded_progress(run_dir)
-        ]
+        run_dirs = [d for d in sorted(self._state_dir.iterdir()) if d.is_dir()]
+        pending: list[Path] = []
+        for run_dir in run_dirs:
+            try:
+                if _unrecorded_progress(run_dir):
+                    pending.append(run_dir)
+            except (OSError, ValueError) as error:
+                raise CogmoteConfigError(
+                    f"the CogMatrix record {run_dir / 'run.json'} cannot be read, "
+                    f"so it may hold unrecorded progress: {error}; repair or "
+                    "remove it to start"
+                ) from error
         if not pending:
             return
         failed = [d.name for d in pending if not self._sync(d, until_ended=True)]
@@ -418,10 +427,8 @@ class CogMatrixRecorder:
 
 
 def _unrecorded_progress(run_dir: Path) -> bool:
-    try:
-        run = _load(run_dir)
-    except OSError, ValueError:
-        return False
+    """Raises :class:`OSError` or :class:`ValueError` for an unreadable record."""
+    run = _load(run_dir)
     return run.progress is not None and not run.ended
 
 
@@ -467,7 +474,8 @@ def _end_abandoned(run_dir: Path) -> None:
     """End a run that no process ended as aborted, with the files it named."""
     try:
         run = _load(run_dir)
-    except OSError, ValueError:
+    except (OSError, ValueError) as error:
+        logger.warning("unreadable CogMatrix record %s: %s", run_dir, error)
         return
     if run.ended_at is not None:
         return
