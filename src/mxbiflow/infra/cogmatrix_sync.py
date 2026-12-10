@@ -274,11 +274,6 @@ class CogMatrixSync:
         """
         run_dir = self._current
         if run_dir is None:
-            if recording is not None:
-                logger.warning(
-                    "camera recordings kept, the run is not in CogMatrix: %s",
-                    ", ".join(str(p) for p in recording.segments),
-                )
             return
         run = _load(run_dir)
         snapshot = run_dir / "session.json"

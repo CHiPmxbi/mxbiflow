@@ -1,8 +1,10 @@
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mxbiflow import __main__ as cli
@@ -98,16 +100,35 @@ class RunExperimentTests(unittest.TestCase):
         self.cogmatrix.start.assert_not_called()
         self.game.play.assert_called_once_with()
 
-    def test_the_camera_without_a_recording_refuses_the_start(self) -> None:
+    def test_the_camera_without_a_recording_exports_into_the_data_directory(
+        self,
+    ) -> None:
         self.session.config.record_camera = True
+        self.cogmatrix.has_session = False
+        recorded = Mock(segments=[])
+        self.camera.stop.return_value = recorded
+        with tempfile.TemporaryDirectory() as tmp:
+            self.session.absolute_data_path = Path(tmp)
+            with patch.object(run, "export_recording") as export:
+                run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
-        with self.assertRaises(SystemExit) as raised:
+        self.camera.start.assert_called_once_with()
+        self.cogmatrix.finish.assert_not_called()
+        self.assertEqual(export.call_args.args, (recorded, Path(tmp) / "camera"))
+        self.assertIn("export_recording", self.mocks["RunEnd"].call_args.args[0])
+        self.steps.done.assert_any_call("export_recording")
+
+    def test_a_failed_local_export_is_shown_and_not_raised(self) -> None:
+        self.session.config.record_camera = True
+        self.cogmatrix.has_session = False
+        self.camera.stop.return_value = Mock(segments=[])
+        self.session.absolute_data_path = Path("/nonexistent")
+        with patch.object(run, "export_recording", side_effect=OSError("disk full")):
             run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
-        self.assertEqual(raised.exception.code, 1)
-        reason = self.mocks["notify"].call_args.args[1]
-        self.assertIn("records the camera", reason)
-        self.mocks["init_gameloop"].assert_not_called()
+        self.steps.fail.assert_called_once_with(
+            ["export_recording"], "disk full", retry=False
+        )
 
     def test_a_camera_that_cannot_record_ends_the_session_and_refuses(self) -> None:
         self.session.config.record_camera = True

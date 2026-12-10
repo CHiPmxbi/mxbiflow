@@ -389,10 +389,9 @@ run's record, so the next start records it once the device exists.
 
 With **Record the camera** on in the device's cogmote configuration
 (`recording.record_camera`), the rig records its own camera during the game
-loop of a recorded run (`mxbiflow.infra.camera_recording`). The run refuses to
-start, with a critical notification and status 1, when the configuration
-records the camera but the experiment declares `recording=None`, and when
-MediaMTX cannot start recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
+loop of a run from cogmote (`mxbiflow.infra.camera_recording`). The run refuses to
+start, with a critical notification and status 1, when MediaMTX cannot start
+recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
 loopback API (`PATCH /v3/config/paths/patch/live`). MediaMTX writes fMP4
 segments to `~/recordings/live/` (`cagelab.cogmote`'s `mediamtx` role configures it).
@@ -404,6 +403,9 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 4 GiB. Each MP4 gets a WebVTT subtitle file with one cue per published trial (trial,
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
+An experiment that declares `recording=None` is not in CogMatrix, so its exports
+stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
+SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
 start minus `recording.capture_latency_ms`, the delay from the camera to MediaMTX,
 measured once by filming a millisecond clock.
