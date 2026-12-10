@@ -22,7 +22,7 @@ from test_session import make_session
 
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.camera_recording import ExportError, RecordedCamera
-from mxbiflow.infra.cogmatrix_sync import CogMatrixRecorder, PendingRun
+from mxbiflow.infra.cogmatrix_sync import CogMatrixSync, PendingRun
 from mxbiflow.infra.cogmote_config import CogmoteConfigError
 from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
 from mxbiflow.infra.run_end import (
@@ -147,7 +147,7 @@ class FakeCogMatrix:
             raise SessionDataMismatch(SimpleNamespace(files=files))  # type: ignore[arg-type]
 
 
-class CogMatrixRecorderTests(unittest.TestCase):
+class CogMatrixSyncTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary_directory = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary_directory.name)
@@ -168,8 +168,8 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._temporary_directory.cleanup()
 
-    def recorder(self, config: dict[str, JsonValue] = CONFIG) -> CogMatrixRecorder:
-        return CogMatrixRecorder(
+    def cogmatrix(self, config: dict[str, JsonValue] = CONFIG) -> CogMatrixSync:
+        return CogMatrixSync(
             state_dir=self.state,
             client_factory=self.fake,  # type: ignore[arg-type]
             read_config=lambda: config,
@@ -177,7 +177,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
     def run_session(
         self,
-        recorder: CogMatrixRecorder,
+        cogmatrix: CogMatrixSync,
         recording: RecordedCamera | None = None,
         steps: RunEnd | None = None,
         *,
@@ -185,13 +185,13 @@ class CogMatrixRecorderTests(unittest.TestCase):
     ) -> Session:
         session = make_session(tracks_progress=tracks_progress)
         session.start(self.root / "data")
-        recorder.start(session)
+        cogmatrix.start(session)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
         )
         session.end()
-        recorder.finish(session, recording=recording, steps=steps)
+        cogmatrix.finish(session, recording=recording, steps=steps)
         return session
 
     def recording(self) -> RecordedCamera:
@@ -225,7 +225,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         return [value for name, value in self.fake.calls if name == "upload_data"]
 
     def test_records_a_run_and_forgets_it(self) -> None:
-        self.run_session(self.recorder())
+        self.run_session(self.cogmatrix())
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
@@ -268,14 +268,14 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.recorder().start(session)
+        self.cogmatrix().start(session)
 
         self.assertEqual(self.names(), ["create", "upload_data"])
         self.assertEqual(self.data_calls()[0]["complete"], False)
 
     def test_an_offline_run_is_completed_at_the_next_start(self) -> None:
         self.fake.offline = True
-        self.run_session(self.recorder())
+        self.run_session(self.cogmatrix())
 
         self.assertEqual(self.names(), [])
         [run_dir] = list(self.state.iterdir())
@@ -284,7 +284,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.assertIsNotNone(pending.ended_at)
 
         self.fake.offline = False
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
@@ -304,14 +304,14 @@ class CogMatrixRecorderTests(unittest.TestCase):
             patch.object(self.fake, "create_from_device", unregistered),
             self.assertLogs("mxbiflow", "ERROR") as logs,
         ):
-            self.run_session(self.recorder())
+            self.run_session(self.cogmatrix())
 
         self.assertIn("No device has the code mxbi-01.", "\n".join(logs.output))
         [run_dir] = list(self.state.iterdir())
         pending = PendingRun.model_validate_json((run_dir / "run.json").read_text())
         self.assertIsNone(pending.session_id)
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
@@ -320,13 +320,13 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
     def test_failed_uploads_are_retried_without_repeating_done_steps(self) -> None:
         self.fake.fail = {"upload"}
-        self.run_session(self.recorder())
+        self.run_session(self.cogmatrix())
 
         self.assertEqual(self.names(), ["create", "upload_data", "end", "upload_data"])
         self.assertEqual(self.fake.uploads, [])
         [run_dir] = list(self.state.iterdir())
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             self.names()[4:], ["upload_data", "upload_data"], "end is not repeated"
@@ -342,7 +342,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         recording = self.recording()
         self.fake.mismatch = {"session.json"}
 
-        self.run_session(self.recorder(), recording, steps)
+        self.run_session(self.cogmatrix(), recording, steps)
 
         [run_dir] = list(self.state.iterdir())
         self.assertTrue(recording.segments[0].is_file())
@@ -351,7 +351,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.assertIn("session.json", results.reason or "")
 
         self.fake.mismatch = set()  # someone invalidated the wrong asset
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertFalse(run_dir.exists())
         self.assertFalse(recording.segments[0].exists())
@@ -359,11 +359,11 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_the_exports_are_uploaded_last_and_the_segments_deleted(self) -> None:
         recording = self.recording()
         self.fake.fail = {"upload"}
-        self.run_session(self.recorder(), recording)
+        self.run_session(self.cogmatrix(), recording)
 
         self.assertTrue(recording.segments[0].is_file())
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             [u["name"] for u in self.fake.uploads[2:]],
@@ -382,7 +382,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         recording = self.recording()
         self.export_error = ExportError("playback is off")
 
-        self.run_session(self.recorder(), recording, steps)
+        self.run_session(self.cogmatrix(), recording, steps)
 
         _, results, export, upload = steps.steps
         self.assertEqual(results.state, "done")
@@ -396,7 +396,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.assertFalse(self.data_calls()[-1]["complete"])
 
         self.export_error = None
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(len(self.fake.uploads), 4)
         self.assertFalse(recording.segments[0].exists())
@@ -406,7 +406,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         recording = self.recording()
         self.fake.arrived |= {"session.json", "animal-1-s-result.jsonl"}
         self.fake.fail = {"upload"}
-        self.run_session(self.recorder(), recording)
+        self.run_session(self.cogmatrix(), recording)
         [run_dir] = list(self.state.iterdir())
         record = PendingRun.model_validate_json((run_dir / "run.json").read_text())
         self.assertTrue(record.exported)
@@ -414,7 +414,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.assertEqual(record.recording.segments, recording.segments)
         self.export_error = ExportError("MediaMTX is down now")
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(self.exports, 1)
         self.assertEqual(list(self.state.iterdir()), [])
@@ -423,21 +423,21 @@ class CogMatrixRecorderTests(unittest.TestCase):
         recording = self.recording()
         recording.segments[0].unlink()
 
-        self.run_session(self.recorder(), recording)
+        self.run_session(self.cogmatrix(), recording)
 
         self.assertEqual(list(self.state.iterdir()), [])
 
     def test_recordings_of_a_run_not_in_cogmatrix_are_kept(self) -> None:
         recording = self.recording()
 
-        self.run_session(self.recorder({**CONFIG, "experiment": None}), recording)
+        self.run_session(self.cogmatrix({**CONFIG, "experiment": None}), recording)
 
         self.assertTrue(recording.segments[0].is_file())
 
     def test_a_completed_run_records_progress_with_its_end_in_one_request(
         self,
     ) -> None:
-        self.run_session(self.recorder(), tracks_progress=True)
+        self.run_session(self.cogmatrix(), tracks_progress=True)
 
         self.assertEqual(
             self.names(),
@@ -469,7 +469,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
     def test_unrecorded_progress_blocks_the_next_start_until_written(self) -> None:
         self.fake.fail.add("end_with_progress")
-        self.run_session(self.recorder(), tracks_progress=True)
+        self.run_session(self.cogmatrix(), tracks_progress=True)
         [run_dir] = self.state.iterdir()
         self.assertEqual(
             PendingRun.model_validate_json((run_dir / "run.json").read_text()).progress,
@@ -478,44 +478,53 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
         self.fake.offline = True
         with self.assertRaisesRegex(CogmoteConfigError, "stay blocked"):
-            self.recorder().record_pending_progress()
+            self.cogmatrix().record_pending_progress()
         self.assertEqual(list(self.state.iterdir()), [run_dir])
 
         self.fake.offline = False
         with self.assertRaisesRegex(CogmoteConfigError, "start again"):
-            self.recorder().record_pending_progress()
+            self.cogmatrix().record_pending_progress()
         self.assertEqual(self.names().count("end_with_progress"), 1)
         self.assertEqual(self.names()[-1], "end_with_progress")
 
-        self.recorder().record_pending_progress()
-        self.recorder().retry_pending()
+        self.cogmatrix().record_pending_progress()
+        self.cogmatrix().retry_pending()
         self.assertEqual(self.names().count("end_with_progress"), 1)
         self.assertEqual(list(self.state.iterdir()), [])
 
+    def test_an_unreadable_record_refuses_the_start(self) -> None:
+        run_dir = self.state / "broken"
+        run_dir.mkdir(parents=True)
+        (run_dir / "run.json").write_text("{not json", encoding="utf-8")
+
+        with self.assertRaisesRegex(CogmoteConfigError, "cannot be read"):
+            self.cogmatrix().record_pending_progress()
+        self.assertEqual(list(self.state.iterdir()), [run_dir])
+
     def test_runs_without_unrecorded_progress_do_not_block_a_start(self) -> None:
         self.fake.offline = True
-        self.run_session(self.recorder())
+        self.run_session(self.cogmatrix())
 
-        self.recorder().record_pending_progress()
+        self.cogmatrix().record_pending_progress()
 
     def test_an_aborted_run_records_no_progress(self) -> None:
-        recorder = self.recorder()
+        cogmatrix = self.cogmatrix()
         session = make_session(tracks_progress=True)
         session.start(self.root / "data")
-        recorder.start(session)
+        cogmatrix.start(session)
         session.end()
-        recorder.finish(session, aborted=True)
+        cogmatrix.finish(session, aborted=True)
 
         self.assertEqual(self.names()[2], "end")
         self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
 
     def test_aborted_runs_end_as_aborted(self) -> None:
-        recorder = self.recorder()
+        cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        recorder.start(session)
+        cogmatrix.start(session)
         session.end()
-        recorder.finish(session, aborted=True)
+        cogmatrix.finish(session, aborted=True)
 
         end = self.fake.calls[2][1]
         self.assertEqual(end.status, ExperimentSessionStatus.aborted)
@@ -529,7 +538,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_finish_reports_each_step(self) -> None:
         client = Mock()
         steps = self.steps(client)
-        self.run_session(self.recorder(), self.recording(), steps)
+        self.run_session(self.cogmatrix(), self.recording(), steps)
 
         end, results, export, recording = steps.steps
         self.assertEqual(end.state, "done")
@@ -553,7 +562,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
         steps = self.steps(Mock())
         self.fake.fail = {"upload"}
 
-        self.run_session(self.recorder(), self.recording(), steps)
+        self.run_session(self.cogmatrix(), self.recording(), steps)
 
         end, results, export, recording = steps.steps
         self.assertEqual(end.state, "done")
@@ -566,14 +575,14 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_a_run_that_never_ended_is_ended_as_aborted_at_the_next_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.recorder().start(session)
+        self.cogmatrix().start(session)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
         )
         # The process dies here; the next start completes the run.
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
@@ -588,10 +597,10 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_a_run_that_died_before_any_result_ends_after_its_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.recorder().start(session)
+        self.cogmatrix().start(session)
         # The process dies before any trial; the next start ends it as aborted.
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
@@ -611,17 +620,17 @@ class CogMatrixRecorderTests(unittest.TestCase):
         session.add_upload(path)
         return path
 
-    def run_named(self, recorder: CogMatrixRecorder) -> Path:
+    def run_named(self, cogmatrix: CogMatrixSync) -> Path:
         session = make_session()
         session.start(self.root / "data")
-        recorder.start(session)
+        cogmatrix.start(session)
         path = self.named_file(session)
         session.end()
-        recorder.finish(session)
+        cogmatrix.finish(session)
         return path
 
     def test_a_named_file_uploads_with_the_results(self) -> None:
-        path = self.run_named(self.recorder())
+        path = self.run_named(self.cogmatrix())
 
         self.assertEqual(
             {u["name"]: u["path"] for u in self.fake.uploads},
@@ -630,12 +639,12 @@ class CogMatrixRecorderTests(unittest.TestCase):
         self.assertEqual(self.data_calls()[1]["complete"], False)
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_a_file_named_before_the_recorder_started_is_kept(self) -> None:
+    def test_a_file_named_before_cogmatrix_started_is_kept(self) -> None:
         session = make_session()
         session.start(self.root / "data")
         self.named_file(session)
 
-        self.recorder().start(session)
+        self.cogmatrix().start(session)
 
         [run_dir] = list(self.state.iterdir())
         self.assertIn(
@@ -645,10 +654,10 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
     def test_a_retry_uploads_the_named_file(self) -> None:
         self.fake.fail = {"upload"}
-        path = self.run_named(self.recorder())
+        path = self.run_named(self.cogmatrix())
         self.assertEqual(self.fake.uploads, [])
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertIn(
             ("animal-1-s-fit.csv", path),
@@ -659,11 +668,11 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_a_crashed_run_uploads_its_named_files(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.recorder().start(session)
+        self.cogmatrix().start(session)
         path = self.named_file(session)
         # The process dies here; there is no result.jsonl, only the named file.
 
-        self.recorder().retry_pending()
+        self.cogmatrix().retry_pending()
 
         self.assertEqual(
             [(u["name"], u["path"]) for u in self.fake.uploads],
@@ -676,14 +685,14 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_a_named_file_gone_at_upload_does_not_fail_the_others(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        recorder = self.recorder()
-        recorder.start(session)
+        cogmatrix = self.cogmatrix()
+        cogmatrix.start(session)
         self.named_file(session).unlink()
         kept = self.named_file(session, "kept.csv")
         session.end()
 
         with self.assertLogs("mxbiflow", "WARNING") as logs:
-            recorder.finish(session)
+            cogmatrix.finish(session)
 
         self.assertIn("is gone", "".join(logs.output))
         self.assertIn(kept, [u["path"] for u in self.fake.uploads])
@@ -701,8 +710,8 @@ class CogMatrixRecorderTests(unittest.TestCase):
                 self.fake.arrived.clear()
                 session = make_session()
                 session.start(self.root / "data")
-                recorder = self.recorder()
-                recorder.start(session)
+                cogmatrix = self.cogmatrix()
+                cogmatrix.start(session)
                 logger = DataLogger(
                     session,
                     animal="animal-1",
@@ -715,7 +724,7 @@ class CogMatrixRecorderTests(unittest.TestCase):
                 logger.save({"trial": 2})
                 session.end()
 
-                recorder.finish(session)
+                cogmatrix.finish(session)
 
                 self.assertEqual(
                     sorted(u["name"] for u in self.fake.uploads),
@@ -725,12 +734,12 @@ class CogMatrixRecorderTests(unittest.TestCase):
     def test_a_data_logger_without_upload_stays_on_the_rig(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        recorder = self.recorder()
-        recorder.start(session)
+        cogmatrix = self.cogmatrix()
+        cogmatrix.start(session)
         DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
         session.end()
 
-        recorder.finish(session)
+        cogmatrix.finish(session)
 
         self.assertEqual([u["name"] for u in self.fake.uploads], ["session.json"])
 
@@ -743,14 +752,14 @@ class CogMatrixRecorderTests(unittest.TestCase):
 
     def test_without_an_experiment_config_nothing_is_recorded(self) -> None:
         config = {**CONFIG, "experiment": None}
-        self.run_session(self.recorder(config))
+        self.run_session(self.cogmatrix(config))
 
         self.assertEqual(self.names(), [])
         self.assertFalse(self.state.exists())
 
     def test_the_snapshot_is_the_session_at_the_end(self) -> None:
         self.fake.fail = {"upload"}
-        session = self.run_session(self.recorder())
+        session = self.run_session(self.cogmatrix())
 
         [run_dir] = list(self.state.iterdir())
         snapshot = json.loads((run_dir / "session.json").read_text())
