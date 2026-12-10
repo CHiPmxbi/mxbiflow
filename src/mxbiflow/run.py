@@ -132,10 +132,10 @@ def run_experiment(
     default, the run creates no session and uploads nothing, as for calibration
     or hardware tests, and naming a file to upload raises. With ``record_camera``
     in the configuration the rig camera is recorded during the game loop and
-    uploaded with the files (:class:`CameraRecording`). The run refuses to start,
-    notified and with status 1, when ``record_camera`` is on without
-    ``recording``, and when MediaMTX cannot start recording, after ending the
-    session as aborted. A crashed run still uploads what it named and the
+    uploaded with the files (:class:`CameraRecording`); without ``recording`` it
+    is exported into the run's data directory instead and stays on the rig. The
+    run refuses to start, notified and with status 1, when MediaMTX cannot start
+    recording, after ending the session as aborted. A crashed run still uploads what it named and the
     recording, and ends its session as aborted without progress. SIGTERM, as
     from ``systemctl stop``, ends the game loop like the quit command.
 
