@@ -14,13 +14,7 @@ from mxbiflow.driver.detector import (
     MockDetectorModel,
     RFIDContinuousDetectorModel,
 )
-from mxbiflow.driver.eyetracker import (
-    EyetrackerEnum,
-    EyetrackerModel,
-    MockEyetracker,
-    MockEyetrackerModel,
-    MxEyeEyetrackerModel,
-)
+from mxbiflow.driver.eyetracker import MockEyetracker, MockEyetrackerModel
 from mxbiflow.driver.mxbi.factory import (
     MXBIModel,
     _make_detector,
@@ -125,87 +119,11 @@ class DetectorFactoryTests(unittest.TestCase):
         self.assertIs(result, detector_type.return_value)
 
 
-class EyetrackerModelTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.adapter = TypeAdapter(EyetrackerModel)  # pyright: ignore[reportArgumentType]
-
-    def test_supported_eyetracker_types_are_valid(self) -> None:
-        cases = [
-            ("mx_eye", MxEyeEyetrackerModel),
-            ("mock", MockEyetrackerModel),
-        ]
-
-        for eyetracker_type, model_type in cases:
-            with self.subTest(eyetracker_type=eyetracker_type):
-                model = self.adapter.validate_python({"type": eyetracker_type})
-                self.assertIsInstance(model, model_type)
-
-    def test_unknown_eyetracker_type_is_rejected(self) -> None:
-        with self.assertRaises(ValidationError):
-            self.adapter.validate_python({"type": "tobii"})
-
-    def test_mx_eye_defaults(self) -> None:
-        model = MxEyeEyetrackerModel()
-
-        self.assertFalse(model.enabled)
-        self.assertEqual(model.id, 0)
-        self.assertEqual(model.host, "127.0.0.1")
-        self.assertEqual(model.data_port, 5556)
-        self.assertEqual(model.control_port, 5557)
-        self.assertEqual(model.timeout, 3.0)
-        self.assertEqual(model.poll_timeout, 0.1)
-        self.assertEqual(model.max_age_ms, 50.0)
-        self.assertFalse(model.start_acquisition)
-        self.assertEqual(model.device_type, str(EyetrackerEnum.MX_EYE))
-
-    def test_mx_eye_rejects_invalid_values(self) -> None:
-        with self.assertRaises(ValidationError):
-            MxEyeEyetrackerModel(data_port=0)
-        with self.assertRaises(ValidationError):
-            MxEyeEyetrackerModel(max_age_ms=0)
-
-
 class EyetrackerFactoryTests(unittest.TestCase):
     def test_builds_mock_eyetracker(self) -> None:
         eyetracker = _make_eyetracker(MockEyetrackerModel())
 
         self.assertIsInstance(eyetracker, MockEyetracker)
-
-    @patch("mxbiflow.driver.mxbi.factory.MxEyeEyetracker")
-    @patch("mxbiflow.driver.mxbi.factory.MxEye")
-    @patch("mxbiflow.driver.mxbi.factory.MxEyeConfig")
-    def test_builds_mx_eye_eyetracker(
-        self,
-        config_type,
-        client_type,
-        eyetracker_type,
-    ) -> None:
-        config = MxEyeEyetrackerModel(
-            host="10.0.0.5",
-            data_port=6000,
-            control_port=6001,
-            timeout=5.0,
-            poll_timeout=0.25,
-            max_age_ms=25.0,
-            start_acquisition=True,
-        )
-
-        result = _make_eyetracker(config)
-
-        config_type.assert_called_once_with(
-            host="10.0.0.5",
-            data_port=6000,
-            control_port=6001,
-            timeout=5.0,
-        )
-        client_type.assert_called_once_with(config_type.return_value)
-        eyetracker_type.assert_called_once_with(
-            client_type.return_value,
-            poll_timeout=0.25,
-            max_age_ms=25.0,
-            start_acquisition=True,
-        )
-        self.assertIs(result, eyetracker_type.return_value)
 
 
 class MXBIModelEyetrackerTests(unittest.TestCase):

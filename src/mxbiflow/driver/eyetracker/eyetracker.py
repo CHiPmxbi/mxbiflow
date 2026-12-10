@@ -1,15 +1,7 @@
 """Eye-tracker interfaces shared by all backends."""
 
 from dataclasses import dataclass
-from enum import StrEnum, auto
 from typing import Protocol
-
-
-class EyetrackerEnum(StrEnum):
-    """Supported eye-tracker backends."""
-
-    MX_EYE = auto()
-    MOCK = auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,9 +20,8 @@ class EyeSample:
 
     Notes
     -----
-    ``x``/``y`` carry the gaze coordinates supplied by the configured tracker.
-    For mx-eye, these come from the SDK frame's gaze-output fields rather than
-    its separate raw pupil or corneal-reflection coordinates.
+    ``x``/``y`` carry the gaze coordinates supplied by the configured tracker,
+    in the tracker's output space; each plugin documents what its backend reports.
     """
 
     timestamp_ns: int
