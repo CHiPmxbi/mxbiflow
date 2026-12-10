@@ -8,7 +8,7 @@ index, so a browser walks every fragment to open it. After the session
 :func:`export_recording` asks MediaMTX's playback server for standard MP4,
 without re-encoding, one file per recorded timespan with its WebVTT subtitles
 (#245). The exports are uploaded as session data and the segments deleted
-(:class:`~mxbiflow.infra.cogmatrix_sync.CogMatrixRecorder`).
+(:class:`~mxbiflow.infra.cogmatrix_sync.CogMatrixSync`).
 
 Segment names carry the segment start (``recordPath`` ends in
 ``%Y-%m-%d_%H-%M-%S-%f``, local time) and trials are stamped when they are
