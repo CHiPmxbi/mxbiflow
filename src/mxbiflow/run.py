@@ -14,7 +14,7 @@ from .core.config_store import InvalidConfigError
 from .core.context import MXBIFlow, get_mxbiflow
 from .core.path import get_base_path
 from .infra.camera_recording import CameraRecording, CameraStartError, RecordedCamera
-from .infra.cogmatrix_sync import CogMatrixRecorder
+from .infra.cogmatrix_sync import CogMatrixSync
 from .infra.cogmote_config import CogmoteConfigError
 from .infra.crash_report import send_crash_report
 from .infra.manifest import describe, experiment_name
@@ -88,7 +88,7 @@ def run_experiment(
     *,
     argv: Sequence[str] | None = None,
     max_fps: int = 60,
-    recorder: CogMatrixRecorder | None = None,
+    cogmatrix: CogMatrixSync | None = None,
     progress_model: type[Progress] = Progress,
     recording: Recording | None = None,
 ) -> None:
@@ -108,7 +108,7 @@ def run_experiment(
       experiment with its own progress fields); nothing is kept locally (#285).
       Progress a completed run could not record in CogMatrix blocks the next
       start: it is written, and the start refused and notified either way
-      (:meth:`CogMatrixRecorder.record_pending_progress`).
+      (:meth:`CogMatrixSync.record_pending_progress`).
       An invalid file in a local run is logged and exits with status 1.
     - Without it the run is local: the wizard and the experiment's own files
       (``db.json``, ``config/mxbi.json``) only. It makes no request to
@@ -120,7 +120,7 @@ def run_experiment(
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
     with ``recording`` (a :class:`~mxbiflow.models.experiment.Recording`) the
-    session is created once the game loop is set up (:class:`CogMatrixRecorder`),
+    session is created once the game loop is set up (:class:`CogMatrixSync`),
     ended and given the files the experiment named (``DataLogger(upload=True)``,
     ``MXBIFlow.upload_file``) and the session snapshot when the game loop quits;
     what fails is completed in the background of a later run. Without it, the
@@ -156,11 +156,11 @@ def run_experiment(
     from_cogmote = flags.from_cogmote
     session: Session | None = None
     camera: CameraRecording | None = None
-    recorder = recorder or CogMatrixRecorder()
+    cogmatrix = cogmatrix or CogMatrixSync()
     try:
         config: RunConfig
         if from_cogmote:
-            recorder.record_pending_progress()
+            cogmatrix.record_pending_progress()
             config = cogmote_run_config(
                 list(scene_manager.scenes), progress_model=progress_model
             )
@@ -182,10 +182,10 @@ def run_experiment(
             clear_trials()
             begin_run(session)
             if recording is not None:
-                recorder.start(session)
+                cogmatrix.start(session)
             # Earlier runs' uploads, recordings among them, must not delay this one.
             Thread(
-                target=recorder.retry_pending, name="cogmatrix-retry", daemon=True
+                target=cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
             ).start()
             if session.config.record_camera:
                 camera = CameraRecording()
@@ -193,12 +193,12 @@ def run_experiment(
                     camera.start()
                 except CameraStartError:
                     camera = None
-                    _end_aborted(recorder, session)
+                    _end_aborted(cogmatrix, session)
                     raise
         game.play()
         recorded = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(mxbiflow, recorder, recorded, from_cogmote=from_cogmote)
+        _finish(mxbiflow, cogmatrix, recorded, from_cogmote=from_cogmote)
     except (CogmoteConfigError, InvalidConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
         if from_cogmote:
@@ -210,13 +210,13 @@ def run_experiment(
             raise
         send_crash_report(exc, session)
         if session is not None:
-            _finish_aborted(recorder, session, camera)
+            _finish_aborted(cogmatrix, session, camera)
         raise
 
 
 def _finish(
     mxbiflow: MXBIFlow,
-    recorder: CogMatrixRecorder,
+    cogmatrix: CogMatrixSync,
     recording: RecordedCamera | None,
     *,
     from_cogmote: bool,
@@ -227,7 +227,7 @@ def _finish(
     if from_cogmote:
         publish_summary(summary)
     names: list[str] = []
-    if recorder.recording:
+    if cogmatrix.has_session:
         names += [END_SESSION, UPLOAD_RESULTS] + (
             [EXPORT_RECORDING, UPLOAD_RECORDING] if recording else []
         )
@@ -237,7 +237,7 @@ def _finish(
 
     def work() -> None:
         try:
-            recorder.finish(session, recording=recording, steps=steps)
+            cogmatrix.finish(session, recording=recording, steps=steps)
         except Exception as error:  # noqa: BLE001 - the report still goes out
             logger.exception("cannot record the run in CogMatrix")
             steps.fail(COGMATRIX_STEPS, str(error), retry=False)
@@ -283,21 +283,21 @@ def _stop_camera(
     return camera.stop(mxbiflow.trials, capture_latency=latency)
 
 
-def _end_aborted(recorder: CogMatrixRecorder, session: Session) -> None:
+def _end_aborted(cogmatrix: CogMatrixSync, session: Session) -> None:
     """End a run that does not start as aborted, without progress."""
     session.end()
-    recorder.finish(session, aborted=True)
+    cogmatrix.finish(session, aborted=True)
 
 
 def _finish_aborted(
-    recorder: CogMatrixRecorder, session: Session, camera: CameraRecording | None
+    cogmatrix: CogMatrixSync, session: Session, camera: CameraRecording | None
 ) -> None:
-    steps = RunEnd(["run", *COGMATRIX_STEPS] if recorder.recording else ["run"])
+    steps = RunEnd(["run", *COGMATRIX_STEPS] if cogmatrix.has_session else ["run"])
     steps.fail(["run"], "the run crashed; see the crash report", retry=False)
     try:
         if session.start_at is not None and session.end_at is None:
             session.end()
-        recorder.finish(
+        cogmatrix.finish(
             session,
             aborted=True,
             recording=_stop_camera(camera, get_mxbiflow()),

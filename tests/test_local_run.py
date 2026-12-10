@@ -135,7 +135,7 @@ class LocalRunTests(TemporaryHome):
             summaries.append(summary)
             show_run_end(summary, steps, work, **{**kwargs, "hold_s": 0.0})
 
-        recorder = Mock()
+        cogmatrix = Mock()
         with (
             patch.object(run, "run_wizard", return_value=True),
             patch.object(run, "show_run_end", show),
@@ -143,11 +143,11 @@ class LocalRunTests(TemporaryHome):
             patch.object(socket.socket, "connect_ex", refuse),
             patch.object(core.context, "_current_mxbiflow", None),
         ):
-            run.run_experiment(manager, argv=[], recorder=recorder)
+            run.run_experiment(manager, argv=[], cogmatrix=cogmatrix)
 
         self.assertEqual(connections, [])
-        recorder.start.assert_not_called()
-        recorder.retry_pending.assert_not_called()
+        cogmatrix.start.assert_not_called()
+        cogmatrix.retry_pending.assert_not_called()
         self.assertEqual(
             [
                 json.loads(line)["trial"]
@@ -166,7 +166,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
         ):
-            run.run_experiment(SceneManager(), argv=[], recorder=Mock())
+            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
 
         send_crash_report.assert_not_called()
 
@@ -176,7 +176,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[], recorder=Mock())
+            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
@@ -188,7 +188,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[], recorder=Mock())
+            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
