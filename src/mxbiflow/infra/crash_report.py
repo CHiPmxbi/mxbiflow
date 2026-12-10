@@ -12,10 +12,9 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import platform, python_version
 
-from loguru import logger
-
 from ..core.path import get_default_log_file_path
 from ..models.session import Session
+from ..utils.logger import logger
 from .notify import MAX_BODY_BYTES, notify
 
 
@@ -132,6 +131,6 @@ def send_crash_report(
         )
         report = build_crash_report(exc, session, resolved_log_file)
         notify(report.title, report.body, severity="critical")
-        logger.info("crash report sent: {}", report.title)
+        logger.info("crash report sent: %s", report.title)
     except Exception:  # noqa: BLE001 - never mask the original exception
         logger.exception("failed to send crash report")

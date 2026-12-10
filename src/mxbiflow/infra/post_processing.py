@@ -2,12 +2,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from loguru import logger
 from pydantic import BaseModel
 from pymotego import Block, Client, Heading, KeyValue, Paragraph, Stats, Table
 
 from ..models.animal import AnimalSessionState
 from ..models.session import Session
+from ..utils.logger import logger
 from .camera_recording import TrialMark
 
 
@@ -216,7 +216,7 @@ def deliver_session_report(report: SessionReport) -> str:
     try:
         with Client() as client:
             receipt = client.report(report.title, report.blocks, summary=report.summary)
-        logger.info("session report sent: {} url={}", report.title, receipt.url)
+        logger.info("session report sent: %s url=%s", report.title, receipt.url)
         return receipt.url
     except Exception:
         logger.exception("failed to send session report")
