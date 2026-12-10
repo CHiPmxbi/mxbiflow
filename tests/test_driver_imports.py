@@ -19,12 +19,10 @@ def main() -> None:
     from mxbiflow.driver.eyetracker import (  # noqa: F401
         EyeSample,
         Eyetracker,
-        EyetrackerEnum,
-        EyetrackerModel,
+        EyetrackerConfig,
+        EyetrackerPlugin,
         MockEyetracker,
         MockEyetrackerModel,
-        MxEyeEyetracker,
-        MxEyeEyetrackerModel,
     )
     from mxbiflow.driver.mxbi import (  # noqa: F401
         MXBI,
