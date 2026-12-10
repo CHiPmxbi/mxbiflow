@@ -5,6 +5,7 @@ from .experiment import (
     ExperimentParameters,
     ExperimentSubject,
     Progress,
+    Recording,
     SubjectSettings,
     experiment_config_schema,
 )
@@ -19,6 +20,7 @@ __all__ = [
     "ExperimentParameters",
     "ExperimentSubject",
     "Progress",
+    "Recording",
     "SubjectSettings",
     "experiment_config_schema",
 ]

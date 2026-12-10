@@ -25,7 +25,19 @@ class DataLogger:
         stage: str,
         filename: str = "result",
         type: DataLoggerType = DataLoggerType.JSONL,
+        upload: bool = False,
     ) -> None:
+        """Write records to the stage's data directory.
+
+        With ``upload`` the file is uploaded with the run's results (#290),
+        which needs the experiment to declare a recording; without it the file
+        stays on the rig.
+        """
+        if upload and session.recording is None:
+            raise RuntimeError(
+                "DataLogger(upload=True) needs the experiment to declare a "
+                "recording (run_experiment(recording=Recording()))"
+            )
         if session.data_root is None:
             raise RuntimeError(
                 "Session data path is not set. Call Session.start() first."
@@ -37,6 +49,7 @@ class DataLogger:
         self._stage = stage
         self._filename = filename
         self._type = type
+        self._upload = upload
 
         self._data_dir = self._ensure_data_dir()
         self._data_path = self._get_path(f".{self._type.value}")
@@ -71,7 +84,8 @@ class DataLogger:
             animal=self._animal,
             stage=self._stage,
         )
-        self._session.add_upload(path or self._data_path)
+        if self._upload:
+            self._session.add_upload(path or self._data_path)
 
     def save(self, data: LogRecord) -> None:
         match self._type:

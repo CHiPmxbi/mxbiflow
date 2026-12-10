@@ -317,7 +317,19 @@ under its name.
 
 ## CogMatrix sessions
 
-Every run is recorded in CogMatrix by the rig itself, with the CogMatrix token
+The experiment declares whether a run from cogmote is recorded in CogMatrix;
+nothing is recorded implicitly:
+
+```python
+run_experiment(scene_manager, recording=Recording(), progress_model=MyProgress)
+```
+
+`recording=None`, the default, creates no session and uploads nothing, as for
+calibration or hardware tests. `Recording` holds only what the experiment
+decides, such as an optional session `title`; the protocol, subjects and
+repository come from the cogmote configuration. Local runs ignore it.
+
+A recorded run is recorded by the rig itself, with the CogMatrix token
 cogmoteGO serves on loopback (`mxbiflow.infra.cogmatrix_sync`). When the game
 loop starts, mxbiflow creates the session with `create_from_device`, using:
 
@@ -326,10 +338,11 @@ loop starts, mxbiflow creates the session with `create_from_device`, using:
   as its implementation;
 - the operator from the config.
 
-When the game loop quits, mxbiflow ends the session and uploads the results to
-the storage repository picked in cogmote: by default each `DataLogger`'s file,
-with whatever name and type it has, and the session snapshot, then any camera
-recordings. To add a file, such as one the experiment writes itself, name it:
+When the game loop quits, mxbiflow ends the session and uploads to the storage
+repository picked in cogmote the files the experiment named and the session
+snapshot (`session.json`, always), then any camera recordings. A `DataLogger`
+file uploads only with `DataLogger(..., upload=True)`, with whatever name and
+type it has. To add a file, such as one the experiment writes itself, name it:
 
 ```python
 flow = get_mxbiflow()
@@ -340,8 +353,13 @@ flow.upload_file(stage_dir / "fit.csv")
 The file has to be under the run's data directory, and uploads under the name
 `<animal>-<stage>-<file>`. Two files with the same name in a run are an error at
 that call, and so is a path outside the data directory. A file named but gone at
-upload time logs a warning and the others still upload. There is no setting to
-turn uploads off and no pattern matching: an experiment names what it wants.
+upload time logs a warning and the others still upload. There is no pattern
+matching: an experiment names what it wants. Naming a file, with `upload_file`
+or `DataLogger(upload=True)`, when the experiment declares `recording=None` is a
+programming error and raises.
+
+A crashed run still uploads the files named so far and the camera recording,
+then ends the session as `aborted`, without progress.
 
 A completed run on a protocol that tracks progress also records each subject's
 progress: an inline data asset with `role` `progress`, one object keyed by
@@ -371,7 +389,10 @@ run's record, so the next start records it once the device exists.
 
 With **Record the camera** on in the device's cogmote configuration
 (`recording.record_camera`), the rig records its own camera during the game
-loop (`mxbiflow.infra.camera_recording`). MediaMTX serves the camera on path
+loop of a recorded run (`mxbiflow.infra.camera_recording`). The run refuses to
+start, with a critical notification and status 1, when the configuration
+records the camera but the experiment declares `recording=None`, and when
+MediaMTX cannot start recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
 loopback API (`PATCH /v3/config/paths/patch/live`). MediaMTX writes fMP4
 segments to `~/recordings/live/` (`cagelab.cogmote`'s `mediamtx` role configures it).

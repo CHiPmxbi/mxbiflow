@@ -151,6 +151,24 @@ class ExperimentParameters(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class Recording(BaseModel):
+    """The experiment's declaration that a run from cogmote is recorded in CogMatrix (#290).
+
+    Pass it to ``run_experiment(recording=...)``. It holds only what the
+    experiment decides; the protocol, subjects and repository come from the
+    cogmote configuration, and whether the camera is recorded from its
+    ``recording.record_camera``.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Session title; by default the device name and session number",
+    )
+
+
 class RecordingConfig(BaseModel):
     model_config = ConfigDict(frozen=True, title="Recording")
 

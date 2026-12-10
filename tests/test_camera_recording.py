@@ -10,6 +10,7 @@ import httpx
 
 from mxbiflow.infra.camera_recording import (
     CameraRecording,
+    CameraStartError,
     ExportError,
     RecordedCamera,
     TrialMark,
@@ -87,14 +88,13 @@ class CameraRecordingTests(unittest.TestCase):
         self.assertEqual(recorded.capture_latency, timedelta(milliseconds=40))
         self.assertTrue(old.is_file())
 
-    def test_an_unreachable_api_leaves_the_session_unrecorded(self) -> None:
+    def test_a_refused_start_raises(self) -> None:
         mediamtx = MediaMTX(status=500)
         recording = self.recording(mediamtx)
 
-        recording.start()
-        self.segment(datetime.now().astimezone())
+        with self.assertRaisesRegex(CameraStartError, "MediaMTX cannot record"):
+            recording.start()
 
-        self.assertIsNone(recording.stop([], capture_latency=timedelta()))
         self.assertEqual(len(mediamtx.requests), 1)
 
 

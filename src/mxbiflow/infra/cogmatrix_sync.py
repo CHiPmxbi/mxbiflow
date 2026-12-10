@@ -1,5 +1,10 @@
 """Record each run in CogMatrix: a session at start, its data assets at the end (#172).
 
+Only an experiment that declares a recording (``run_experiment(recording=Recording())``,
+#290) is recorded, and only the files it names upload: a ``DataLogger(upload=True)``
+file, ``MXBIFlow.upload_file``, and the session snapshot, which every recorded
+run uploads.
+
 The node writes as itself with the CogMatrix token cogmoteGO serves on loopback
 (``cogmatrix.auth.CogmoteTokenAuth``). The cogmote ``mxbi`` config names the
 endpoint, the protocol, the storage repository and the operator; all its
@@ -10,7 +15,7 @@ fails with ``UnregisteredDeviceError`` and the record waits for the next start. 
 offline or whose uploads failed is completed at the next start.
 
 The node registers as an uploader of the session when it creates it and
-uploads with ``sessions.upload_data`` (#216): the results and the files the
+uploads with ``sessions.upload_data`` (#216): the snapshot and the files the
 experiment named (``MXBIFlow.upload_file``, kept in the record as soon as they
 are named) with the list kept open, then the camera recordings (#195), closing it. CogMatrix skips what it
 already has, so a retry uploads only the rest, and marks the session's data
@@ -24,7 +29,7 @@ exports; one that MediaMTX's retention already removed is skipped.
 
 A run that never ended, because the rig lost power or the process died (#193),
 is ended as ``aborted`` at the next start, at its last result write, with the
-results it has.
+files it named.
 
 A completed run on a protocol that tracks progress records its subjects'
 progress (#285): the ``progress`` data asset, keyed by subject ID, and the
@@ -222,7 +227,11 @@ class CogMatrixRecorder:
             config=config,
             code=code,
             started_at=_milliseconds(session.start_at),
-            title=f"{session.device_name} session {session.session_id}",
+            title=(
+                session.recording.title
+                if session.recording is not None and session.recording.title
+                else f"{session.device_name} session {session.session_id}"
+            ),
             notes=session.note or None,
             data_root=str(session.data_root) if session.data_root else None,
             data_path=str(session.data_path) if session.data_path else None,
@@ -268,20 +277,13 @@ class CogMatrixRecorder:
             json.dumps(session.snapshot(), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        results = [
-            root / path / "result.jsonl"
-            for root in [session.data_root]
-            if root is not None
-            for paths in session.stage_data_paths.values()
-            for path in paths.values()
-        ]
         run.ended_at = _milliseconds(session.end_at or datetime.now(UTC))
         run.status = (
             ExperimentSessionStatus.aborted
             if aborted
             else ExperimentSessionStatus.completed
         )
-        run.files = [str(p) for p in results if p.is_file()] + [str(snapshot)]
+        run.files = [str(snapshot)]
         if not aborted and session.config.tracks_progress:
             run.progress = dict(session.subjects_progress())
         run.recording = recording
@@ -362,7 +364,7 @@ class CogMatrixRecorder:
                     steps.done(
                         END_SESSION, url=session_url(run.endpoint, run.session_id)
                     )
-                files = _result_files(run, run_dir)
+                files = _result_files(run)
                 if steps is not None:
                     steps.start(UPLOAD_RESULTS, done=0, total=len(files))
                 repository_id = _repository_id(run.config)
@@ -462,7 +464,7 @@ def _export(recording: RecordedCamera, exports: Path, steps: RunEnd | None) -> N
 
 
 def _end_abandoned(run_dir: Path) -> None:
-    """End a run that no process ended as aborted, with the results it wrote."""
+    """End a run that no process ended as aborted, with the files it named."""
     try:
         run = _load(run_dir)
     except OSError, ValueError:
@@ -478,15 +480,15 @@ def _end_abandoned(run_dir: Path) -> None:
     ended = datetime.fromtimestamp(last, UTC) if last else run.started_at
     run.ended_at = _milliseconds(max(ended, run.started_at))
     run.status = ExperimentSessionStatus.aborted
-    run.files = [str(p) for p in results]
     _save(run_dir, run)
     logger.info("run %s never ended; ending it as aborted", run_dir.name)
 
 
-def _result_files(run: PendingRun, run_dir: Path) -> dict[str, Path]:
+def _result_files(run: PendingRun) -> dict[str, Path]:
     """The files that upload with the results, by asset name; gone ones are skipped."""
-    files = {_asset_name(file, run_dir): Path(file) for file in run.files}
-    files |= {name: Path(file) for name, file in run.named_files.items()}
+    files = {name: Path(file) for name, file in run.named_files.items()}
+    for snapshot in run.files:
+        files[SNAPSHOT_ASSET] = Path(snapshot)
     for name, path in list(files.items()):
         if not path.is_file():
             logger.warning("%s named for upload is gone: %s", name, path)
@@ -515,16 +517,6 @@ def _protocol_id(config: dict[str, JsonValue]) -> UUID:
 
 def _repository_id(config: dict[str, JsonValue]) -> UUID:
     return UUID(str(_experiment(config)["repository"]["id"]))
-
-
-def _asset_name(file: str, run_dir: Path) -> str:
-    path = Path(file)
-    if path.parent == run_dir:
-        return SNAPSHOT_ASSET
-    # <data root>/<animal>/<date>/<session>/<stage>/result.jsonl; CogMatrix names are
-    # file names without slashes, and the session already fixes date and session.
-    animal, _date, _session, stage, name = path.parts[-5:]
-    return f"{animal}-{stage}-{name}"
 
 
 def _save(run_dir: Path, run: PendingRun) -> None:
