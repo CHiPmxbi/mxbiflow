@@ -3,7 +3,6 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
 from io import StringIO
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mxbiflow import __main__ as cli

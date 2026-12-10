@@ -4,7 +4,7 @@ import socket
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -93,7 +93,7 @@ class Idle(IDLE):
 class Train(Scene):
     """One trial: writes a record, publishes it and ends the run."""
 
-    level_table = {"default": [0]}
+    level_table: ClassVar[dict[str, list[int]]] = {"default": [0]}
 
     def start(self) -> None:
         self._running = True

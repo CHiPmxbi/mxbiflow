@@ -24,8 +24,8 @@ from .infra.post_processing import build_session_report, deliver_session_report
 from .infra.run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
-    SEND_REPORT,
     EXPORT_RECORDING,
+    SEND_REPORT,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
     RunEnd,
@@ -63,6 +63,10 @@ class RunFlags:
         ]
 
 
+NO_FLAGS = RunFlags()
+"""A run with no flags: the wizard."""
+
+
 def _parse_flags(argv: Sequence[str] | None) -> RunFlags | None:
     """Return the flags in ``argv``, or ``None`` when it only asked for ``--help``."""
     app = App(
@@ -73,7 +77,7 @@ def _parse_flags(argv: Sequence[str] | None) -> RunFlags | None:
     )
 
     @app.default
-    def parse(flags: RunFlags = RunFlags()) -> RunFlags:
+    def parse(flags: RunFlags = NO_FLAGS) -> RunFlags:
         return flags
 
     return app(argv)

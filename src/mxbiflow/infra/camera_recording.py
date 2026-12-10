@@ -294,10 +294,9 @@ def _check_standard_mp4(file: Path) -> None:
 def segment_start(segment: Path) -> datetime | None:
     """Return the start time in a MediaMTX segment name, or ``None``."""
     try:
-        local = datetime.strptime(segment.stem, _SEGMENT_NAME_FORMAT)
+        return datetime.strptime(segment.stem, _SEGMENT_NAME_FORMAT).astimezone()
     except ValueError:
         return None
-    return local.astimezone()
 
 
 def write_subtitles(

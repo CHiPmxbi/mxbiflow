@@ -64,11 +64,11 @@ class CameraRecordingTests(unittest.TestCase):
 
     def test_switches_recording_and_returns_the_session_segments(self) -> None:
         mediamtx = MediaMTX()
-        old = self.segment(datetime.now() - timedelta(hours=2))
+        old = self.segment(datetime.now().astimezone() - timedelta(hours=2))
         recording = self.recording(mediamtx)
 
         recording.start()
-        new = self.segment(datetime.now())
+        new = self.segment(datetime.now().astimezone())
         recorded = recording.stop(
             [mark(datetime.now().astimezone(), 1)],
             capture_latency=timedelta(milliseconds=40),
@@ -92,7 +92,7 @@ class CameraRecordingTests(unittest.TestCase):
         recording = self.recording(mediamtx)
 
         recording.start()
-        self.segment(datetime.now())
+        self.segment(datetime.now().astimezone())
 
         self.assertIsNone(recording.stop([], capture_latency=timedelta()))
         self.assertEqual(len(mediamtx.requests), 1)
@@ -250,9 +250,11 @@ class ExportTests(unittest.TestCase):
         playback = Playback([(self.start, 60.0)])
         usage = shutil.disk_usage(self.segment.parent)._replace(free=99)
 
-        with patch("shutil.disk_usage", return_value=usage):
-            with self.assertRaisesRegex(ExportError, "disk space"):
-                self.export(playback)
+        with (
+            patch("shutil.disk_usage", return_value=usage),
+            self.assertRaisesRegex(ExportError, "disk space"),
+        ):
+            self.export(playback)
 
         self.assertEqual(playback.requests, [])
         self.assertTrue(self.segment.is_file())

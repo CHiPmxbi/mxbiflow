@@ -73,7 +73,9 @@ scene_manager.register([...])
 
 
 @scene_manager.commands.command(
-    "show_hint", title="Show hint", params=HintParams,
+    "show_hint",
+    title="Show hint",
+    params=HintParams,
     description="Flash the correct target once.",
 )
 def show_hint(params: HintParams) -> Reply:

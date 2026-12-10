@@ -6,7 +6,7 @@ from cyclopts import App, Parameter
 
 from . import set_base_path
 from .models.experiment import experiment_config_schema
-from .run import RunFlags, run_experiment
+from .run import NO_FLAGS, RunFlags, run_experiment
 from .scene import SceneManager
 from .scene.idle.idle import IDLE
 from .utils.logger import setup_logging
@@ -28,7 +28,7 @@ def schema() -> None:
 
 @app.default
 @app.command
-def run(flags: RunFlags = RunFlags()) -> None:
+def run(flags: RunFlags = NO_FLAGS) -> None:
     """Run the experiment (the default)."""
     set_base_path(Path.cwd())
     setup_logging()

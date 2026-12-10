@@ -175,7 +175,9 @@ for cogmote's live data table and publishes it to `trials.schema`
 from mxbiflow.models import COLUMN
 
 response_latency_ms: float | None = Field(
-    None, title="Reaction time", json_schema_extra={"unit": "ms", "decimals": 0, **COLUMN}
+    None,
+    title="Reaction time",
+    json_schema_extra={"unit": "ms", "decimals": 0, **COLUMN},
 )
 ```
 
