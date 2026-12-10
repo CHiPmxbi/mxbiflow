@@ -1,13 +1,14 @@
 # Eye Tracking
 
 mxbiflow reads gaze through the `eyetracker` device of the driver layer. The
-configured backend owns a background reader thread; the game loop never blocks
-on the tracker.
+backends come from plugins (below); mxbiflow ships only the mock tracker. A
+real backend owns a background reader thread; the game loop never blocks on
+the tracker.
 
 ## Data flow
 
 ```
-MxEyeEyetracker reader thread              Game.play() frame (60 Hz)
+Backend reader thread (mx-eye plugin)     Game.play() frame (60 Hz)
   MxEye.read(timeout=poll_timeout)   ┌─ pygame events  → scene_manager.handle_event
   → keep the latest fresh sample     ├─ scene_manager.update(dt) → Scene.update(dt_s)
                                      ├─ aplayer.update / scheduler.update
@@ -22,10 +23,43 @@ pulling rather than by posting a pygame event per sample: a 60–100 Hz stream
 turned into events would flood the event queue, while sparse device events
 (see `DetectorBridge`) exist for state transitions.
 
-The SDK subscribes asynchronously, so starting before the tracker publishes is
-not an error: gaze simply stays `None` until samples arrive. It has no
-compatibility layer, so `py-mx-eye` is pinned in `pyproject.toml` to the SDK
-contract this driver consumes.
+The mx-eye SDK subscribes asynchronously, so starting before the tracker
+publishes is not an error: gaze simply stays `None` until samples arrive. The
+SDK has no compatibility layer, so the `mxbiflow-mx-eye` plugin pins
+`py-mx-eye` to the SDK contract its driver consumes.
+
+## Plugins
+
+A plugin package exposes one `EyetrackerPlugin` in the `mxbiflow.eyetrackers`
+entry point group:
+
+```toml
+[project.entry-points."mxbiflow.eyetrackers"]
+mx_eye = "mxbiflow_mx_eye:PLUGIN"
+```
+
+```python
+from typing import Literal
+
+from mxbiflow.driver.eyetracker import EyetrackerConfig, EyetrackerPlugin
+
+
+class MxEyeEyetrackerModel(EyetrackerConfig):
+    type: Literal["mx_eye"] = "mx_eye"
+    host: str = "127.0.0.1"
+
+
+PLUGIN = EyetrackerPlugin(model=MxEyeEyetrackerModel, create=make_mx_eye)
+```
+
+The model subclasses `EyetrackerConfig` (`type`, `id`, `enabled`) and its
+`type` default is the name the hardware configuration uses; `create` builds an
+`Eyetracker` from one configuration. When the hardware model is imported,
+mxbiflow loads every installed plugin and validates the `eyetrackers` list
+against their models. It fails loudly when an entry point is not an
+`EyetrackerPlugin`, when two plugins claim one `type`, and when a configuration
+names a `type` no installed plugin provides. The JSON Schema of the hardware
+configuration therefore lists the trackers of the installed plugins.
 
 ## Consuming gaze per frame
 

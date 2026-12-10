@@ -15,7 +15,6 @@ dependencies = [
     "mss>=10.2.0",
     "numpy>=2.5.2",
     "pillow>=12.3.0",
-    "py-mx-eye",
     "pydantic>=2.13.4",
     "pygame-ce>=2.5.8",
     "pyglet>=2.1.16",
@@ -41,10 +40,6 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
-# Pinned to the mx_eye commit that changed the py-mx-eye SDK contract
-# (PJendritza/mx_eye#29). There is no compatibility layer, so the driver and
-# the tracker have to be updated together.
-py-mx-eye = { git = "https://github.com/PJendritza/mx_eye.git", subdirectory = "packages/py-mx-eye", rev = "44b684b56a413ba776aa8bea511c3864f7e36e0c" }
 pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "bafbbb7e28ea9af407a0557ad0224a5c48e8c7d8" }
 cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "22edf0f6233b2e24a98748569cc3b89eeefdb51c" }
 
