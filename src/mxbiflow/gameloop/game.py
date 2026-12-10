@@ -7,7 +7,6 @@ from mxbiflow.driver import MXBI
 
 from ..commands import CommandRegistry
 from ..core.context import MXBIFlow, set_mxbiflow
-from ..core.offline import is_offline
 from ..core.path import get_data_dir_path
 from ..models.session import Session
 from ..scene import SceneManager
@@ -27,6 +26,8 @@ class Game:
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
         max_fps: int = 60,
+        *,
+        local: bool = False,
     ) -> None:
         if max_fps < 1:
             raise ValueError(f"max_fps must be >= 1, got {max_fps}")
@@ -67,13 +68,13 @@ class Game:
         )
         self._remote_control = (
             None
-            if is_offline()
+            if local
             else RemoteControl(
                 CommandRegistry([*builtins, *scene_manager.commands.commands])
             )
         )
 
-        self._mxbiflow = MXBIFlow(self._session, self._mxbi)
+        self._mxbiflow = MXBIFlow(self._session, self._mxbi, local=local)
 
         set_mxbiflow(self._mxbiflow)
 

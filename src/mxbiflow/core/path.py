@@ -25,12 +25,7 @@ def get_config_dir_path() -> Path:
 
 
 def get_mxbi_config_path() -> Path:
-    """The rig hardware configuration, shared by every experiment on the device."""
-    return Path.home() / ".config" / "mxbi" / MXBI_CONFIG_FILENAME
-
-
-def get_offline_mxbi_config_path() -> Path:
-    """The experiment's own hardware configuration, used in offline mode."""
+    """The experiment's own hardware configuration, used by a local run."""
     return get_config_dir_path() / MXBI_CONFIG_FILENAME
 
 

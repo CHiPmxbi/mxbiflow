@@ -6,8 +6,9 @@ with each animal's CogMatrix name and RFID tags (cagelab/cogmote#344). The rig
 never queries CogMatrix for animals.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
+from pydantic import ValidationError
 from pymotego import Client
 
 from ..core.config_store import ConfigStore
@@ -21,17 +22,36 @@ class CogmoteConfigError(Exception):
     """The cogmote configuration cannot start a run; the message says why."""
 
 
-def read_experiment_config(client: Client | None = None) -> ExperimentConfig | None:
-    """Return the configured experiment, or ``None`` when none is configured.
+def read_cogmote_config(client: Client | None = None) -> Mapping[str, object]:
+    """Return the device configuration that cogmoteGO caches.
 
-    Raises the pymoteGO error when cogmoteGO is unreachable, and
-    ``pydantic.ValidationError`` for a configuration mxbiflow cannot read.
+    Raises :class:`CogmoteConfigError` when cogmoteGO is unreachable.
     """
-    config = (client if client is not None else Client()).get_config()
+    try:
+        return (client if client is not None else Client()).get_config()
+    except Exception as error:
+        raise CogmoteConfigError(
+            f"cannot read the cogmote configuration: {error}"
+        ) from error
+
+
+def experiment_config(config: Mapping[str, object]) -> ExperimentConfig:
+    """Return the experiment of the device configuration.
+
+    Raises :class:`CogmoteConfigError` when none is configured or mxbiflow
+    cannot read it.
+    """
     experiment = config.get("experiment")
     if experiment is None:
-        return None
-    return ExperimentConfig.model_validate(experiment)
+        raise CogmoteConfigError(
+            "no experiment is configured for this device in cogmote"
+        )
+    try:
+        return ExperimentConfig.model_validate(experiment)
+    except ValidationError as error:
+        raise CogmoteConfigError(
+            f"the experiment in cogmote is invalid: {error}"
+        ) from error
 
 
 def session_config_from_experiment(
@@ -108,22 +128,15 @@ def session_config_from_experiment(
     )
 
 
-def apply_cogmote_config(stages: Collection[str], client: Client | None = None) -> None:
-    """Write the session configuration for a run from the cogmote configuration.
+def apply_cogmote_config(
+    experiment: ExperimentConfig, stages: Collection[str]
+) -> ConfigStore[SessionConfig]:
+    """Return the session configuration of a run from cogmote's experiment.
 
-    ``init_gameloop`` then starts the run from it, as after the wizard.
+    The session file keeps each animal's progress between runs, and the
+    applied experiment tells an operator's change in cogmote from it
+    (:func:`session_config_from_experiment`); both are rewritten here.
     """
-    try:
-        experiment = read_experiment_config(client)
-    except Exception as error:
-        raise CogmoteConfigError(
-            f"cannot read the cogmote configuration: {error}"
-        ) from error
-    if experiment is None:
-        raise CogmoteConfigError(
-            "no experiment is configured for this device in cogmote"
-        )
-
     session_store = ConfigStore(get_config_session_path(), SessionConfig)
     applied_path = get_applied_cogmote_config_path()
     try:
@@ -139,3 +152,4 @@ def apply_cogmote_config(stages: Collection[str], client: Client | None = None) 
     )
     applied_path.parent.mkdir(parents=True, exist_ok=True)
     applied_path.write_text(experiment.model_dump_json(indent=2), encoding="utf-8")
+    return session_store

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from pydantic import BaseModel
 from test_session import make_session
@@ -23,12 +23,9 @@ class Plain(BaseModel):
 
 class PublishTrialMarkTests(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = patch("mxbiflow.core.context.is_offline", return_value=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         self.session = make_session()
         self.session.set_current_animal("animal-1")
-        self.flow = MXBIFlow(self.session, Mock())
+        self.flow = MXBIFlow(self.session, Mock(), local=True)
         self.session.add_trial()
 
     def level_up_trial(self) -> None:
@@ -77,7 +74,7 @@ class PublishTrialMarkTests(unittest.TestCase):
     def test_a_record_without_base_info_uses_the_session(self) -> None:
         for record in ({"trial": 1}, Plain(trial=1)):
             with self.subTest(record=type(record).__name__):
-                flow = MXBIFlow(self.session, Mock())
+                flow = MXBIFlow(self.session, Mock(), local=True)
                 level = self.session.level_up()
 
                 flow.publish_trial(record, correct=None)

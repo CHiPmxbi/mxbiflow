@@ -19,7 +19,7 @@ StageLevelTables = dict[str, dict[str, list[int]]]
 
 
 class AnimalOption(NamedTuple):
-    """An animal the wizard offers: from cogmote, or offline from ``db.json``."""
+    """An animal the wizard offers, from ``db.json``."""
 
     id: str
     name: str

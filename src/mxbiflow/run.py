@@ -1,4 +1,4 @@
-"""Run an experiment: through the wizard, or headless from the cogmote configuration."""
+"""Run an experiment: from cogmote, or locally through the wizard."""
 
 import json
 import signal
@@ -9,15 +9,13 @@ from threading import Thread
 
 from cyclopts import App, Parameter
 
-from .bootstrap import init_gameloop
+from .bootstrap import RunConfig, cogmote_run_config, init_gameloop, local_run_config
 from .core.context import MXBIFlow, get_mxbiflow
-from .core.offline import is_offline
 from .core.path import get_base_path
 from .infra.camera_recording import CameraRecording, RecordedCamera
 from .infra.cogmatrix_sync import CogMatrixRecorder
-from .infra.cogmote_config import CogmoteConfigError, apply_cogmote_config
+from .infra.cogmote_config import CogmoteConfigError
 from .infra.crash_report import send_crash_report
-from .infra.hardware_config import sync_hardware_config
 from .infra.manifest import describe, experiment_name
 from .infra.notify import notify
 from .infra.post_processing import build_session_report, deliver_session_report
@@ -47,7 +45,7 @@ class RunFlags:
     """The command-line flags of a run."""
 
     from_cogmote: bool = False
-    """Start from the cogmote configuration without the wizard."""
+    """Run from cogmote: take the whole configuration from cogmoteGO, without the wizard."""
 
     describe: bool = False
     """Print the experiment manifest as JSON and exit, without a run."""
@@ -64,7 +62,7 @@ class RunFlags:
 
 
 NO_FLAGS = RunFlags()
-"""A run with no flags: the wizard."""
+"""A run with no flags: a local run through the wizard."""
 
 
 def _parse_flags(argv: Sequence[str] | None) -> RunFlags | None:
@@ -92,11 +90,22 @@ def run_experiment(
 ) -> None:
     """Configure, play and report one run; one process run is one session.
 
-    With ``--from-cogmote`` (in ``argv``, default ``sys.argv[1:]``) the run
-    starts from the cogmote configuration without the wizard and sends the
-    daily report without a dialog, so it runs as a systemd user service that
-    cogmote starts and stops. A configuration that cannot start, such as an
-    unknown stage, is sent as a critical notification and exits with status 1.
+    A run has one source of configuration, picked here once (#286):
+
+    - With ``--from-cogmote`` (in ``argv``, default ``sys.argv[1:]``) the
+      experiment and the hardware come only from cogmoteGO, without the wizard
+      or a local configuration file, so the run works as a systemd user service
+      that cogmote starts and stops. When cogmoteGO is unreachable, has no
+      experiment or hardware preset, or sends one that cannot start, such as an
+      unknown stage, the run is sent as a critical notification and exits with
+      status 1. Only each animal's progress is kept in the local session file.
+    - Without it the run is local: the wizard and the experiment's own files
+      (``db.json``, ``config/mxbi.json``) only. It makes no request to
+      cogmoteGO: no status, trials, summary, command proxy, CogMatrix, camera,
+      report or notification. Trial data goes to the data directory as usual,
+      the rig screen shows the summary, and a crash is logged and raised.
+
+    The rest describes a run from cogmote.
 
     Each run is recorded in CogMatrix (:class:`CogMatrixRecorder`): the session
     is created once the game loop is set up, ended and given its results when
@@ -111,15 +120,6 @@ def run_experiment(
     confirm step (:mod:`mxbiflow.infra.run_end`). The report is sent when the
     session config's ``send_email`` asks for it, however the run ended.
 
-    The hardware configuration is cogmote's current preset, else the
-    device-global copy of the last one (:mod:`mxbiflow.infra.hardware_config`);
-    without either the run does not start.
-
-    With the wizard's Offline checkbox on, the run makes no request to
-    cogmoteGO: no status, trials, summary, command proxy, CogMatrix, report or
-    notification. Trial data goes to the data directory as usual, the rig screen
-    shows the summary, and a crash is logged and raised.
-
     ``--describe`` prints the experiment manifest (:mod:`mxbiflow.infra.manifest`)
     and returns without a window, hardware or run.
     """
@@ -130,20 +130,23 @@ def run_experiment(
         print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
         return
 
+    local = not flags.from_cogmote
     session: Session | None = None
     camera: CameraRecording | None = None
     recorder = recorder or CogMatrixRecorder()
     try:
-        if flags.from_cogmote:
-            apply_cogmote_config(scene_manager.scenes.keys())
-            sync_hardware_config()
-        elif not run_wizard(scene_manager):
-            return
-        game = init_gameloop(scene_manager, max_fps)
+        config: RunConfig
+        if local:
+            if not run_wizard(scene_manager):
+                return
+            config = local_run_config()
+        else:
+            config = cogmote_run_config(scene_manager.scenes.keys())
+        game = init_gameloop(scene_manager, config, max_fps)
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()
         session = mxbiflow.session
-        if not is_offline():
+        if not local:
             clear_trials()
             begin_run(session)
             recorder.start(session)
@@ -157,18 +160,14 @@ def run_experiment(
         game.play()
         recording = _stop_camera(camera, mxbiflow)
         camera = None
-        _finish(
-            mxbiflow,
-            recorder,
-            recording,
-            session.send_email and not is_offline(),
-        )
+        _finish(mxbiflow, recorder, recording, local=local)
     except CogmoteConfigError as error:
         logger.error("run not started: %s", error)
-        _report_not_started(str(error))
+        if not local:
+            _report_not_started(str(error))
         raise SystemExit(1) from error
     except Exception as exc:
-        if is_offline():
+        if local:
             logger.exception("the run crashed")
             raise
         send_crash_report(exc, session)
@@ -181,11 +180,13 @@ def _finish(
     mxbiflow: MXBIFlow,
     recorder: CogMatrixRecorder,
     recording: RecordedCamera | None,
-    send_report: bool,
+    *,
+    local: bool,
 ) -> None:
     session = mxbiflow.session
+    send_report = session.send_email and not local
     summary = run_summary(session, mxbiflow.trials)
-    if not is_offline():
+    if not local:
         publish_summary(summary)
     names: list[str] = []
     if recorder.recording:
@@ -194,7 +195,7 @@ def _finish(
         )
     if send_report:
         names.append(SEND_REPORT)
-    steps = RunEnd(names)
+    steps = RunEnd(names, local=local)
 
     def work() -> None:
         try:
@@ -229,8 +230,6 @@ def _finish(
 
 
 def _report_not_started(reason: str) -> None:
-    if is_offline():
-        return
     try:
         notify("mxbiflow run not started", reason, severity="critical")
     except Exception:  # noqa: BLE001 - the log keeps the reason when cogmoteGO is absent

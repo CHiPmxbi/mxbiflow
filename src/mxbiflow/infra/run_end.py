@@ -18,7 +18,6 @@ from pydantic import BaseModel
 from pymotego import Broadcast, Client, State, Step
 from pymotego.errors import ProblemError
 
-from ..core.offline import is_offline
 from ..models.session import Session
 from ..utils.logger import logger
 from .camera_recording import TrialMark
@@ -116,7 +115,8 @@ class RunEnd:
 
     Steps are updated from the thread that runs them; :attr:`steps` may be
     read from any thread. Byte progress is sent at most every
-    ``interval_s``; every other change is sent at once.
+    ``interval_s``; every other change is sent at once. A ``local`` run's
+    steps are only shown on the rig screen.
     """
 
     def __init__(
@@ -124,12 +124,14 @@ class RunEnd:
         names: Iterable[str],
         *,
         client: Client | None = None,
+        local: bool = False,
         interval_s: float = 1.0,
     ) -> None:
         self._lock = Lock()
         self._steps = [
             Step(name=n, label=LABELS.get(n), state="waiting") for n in names
         ]
+        self._local = local
         self._client = client if client is not None else Client()
         self._interval_s = interval_s
         self._sent_at = 0.0
@@ -211,7 +213,7 @@ class RunEnd:
         return True
 
     def _send(self, state: State) -> None:
-        if is_offline():
+        if self._local:
             return
         self._sent_at = time.monotonic()
         try:

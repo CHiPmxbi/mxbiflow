@@ -6,10 +6,7 @@ from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from pydantic import ValidationError
-from PySide6.QtWidgets import QApplication
 
-from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.core.path import (
     get_applied_cogmote_config_path,
     get_config_session_path,
@@ -19,14 +16,13 @@ from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.infra.cogmote_config import (
     CogmoteConfigError,
     apply_cogmote_config,
-    read_experiment_config,
+    experiment_config,
+    read_cogmote_config,
     session_config_from_experiment,
 )
 from mxbiflow.models.animal import AnimalConfig
 from mxbiflow.models.experiment import ExperimentConfig, RecordingConfig
 from mxbiflow.models.session import SessionConfig
-from mxbiflow.scene import SceneManager
-from mxbiflow.ui.experiment_panel import ExperimentPanel
 
 EXPERIMENT = {
     "protocol": {"id": "p1"},
@@ -47,24 +43,33 @@ def client(config: dict[str, object]) -> Mock:
 
 class ReadExperimentConfigTests(unittest.TestCase):
     def test_reads_the_experiment_from_the_device_config(self) -> None:
-        experiment = read_experiment_config(
-            client(
-                {"device": {"code": "mxbi3", "name": "mxbi3"}, "experiment": EXPERIMENT}
+        experiment = experiment_config(
+            read_cogmote_config(
+                client(
+                    {
+                        "device": {"code": "mxbi3", "name": "mxbi3"},
+                        "experiment": EXPERIMENT,
+                    }
+                )
             )
         )
 
-        assert experiment is not None
         self.assertEqual(experiment.subjects[0].rfid_tags, ("t1", "t2"))
 
-    def test_none_without_an_experiment(self) -> None:
-        self.assertIsNone(read_experiment_config(client({})))
-        self.assertIsNone(read_experiment_config(client({"experiment": None})))
+    def test_no_experiment_is_an_error(self) -> None:
+        for config in ({}, {"experiment": None}):
+            with self.assertRaisesRegex(CogmoteConfigError, "no experiment"):
+                experiment_config(config)
 
-    def test_rejects_an_unreadable_experiment(self) -> None:
-        with self.assertRaises(ValidationError):
-            read_experiment_config(
-                client({"experiment": {**EXPERIMENT, "subjects": []}})
-            )
+    def test_an_unreadable_experiment_is_an_error(self) -> None:
+        with self.assertRaisesRegex(CogmoteConfigError, "invalid"):
+            experiment_config({"experiment": {**EXPERIMENT, "subjects": []}})
+
+    def test_unreachable_cogmote_is_an_error(self) -> None:
+        broken = Mock()
+        broken.get_config.side_effect = ConnectionError("refused")
+        with self.assertRaisesRegex(CogmoteConfigError, "refused"):
+            read_cogmote_config(broken)
 
 
 def experiment(stage: str = "detect", level: int = 1) -> ExperimentConfig:
@@ -216,26 +221,17 @@ class ApplyCogmoteConfigTests(unittest.TestCase):
     def test_a_configuration_without_the_fallback_animal_refuses_to_start(self) -> None:
         without = {**EXPERIMENT, "parameters": {}}
         with self.assertRaisesRegex(CogmoteConfigError, "unknown_animal_as"):
-            apply_cogmote_config(("idle",), client({"experiment": without}))
+            experiment_config({"experiment": without})
 
     def test_writes_the_session_config_and_remembers_the_applied_one(self) -> None:
-        fake = client({"experiment": experiment().model_dump(mode="json")})
-
-        apply_cogmote_config(("idle", "detect"), fake)
+        store = apply_cogmote_config(experiment(), ("idle", "detect"))
 
         saved = SessionConfig.model_validate_json(
             get_config_session_path().read_text(encoding="utf-8")
         )
         self.assertEqual(saved.animals[0].rfid_tags, ("t1",))
+        self.assertEqual(store.value, saved)
         self.assertTrue(get_applied_cogmote_config_path().is_file())
-
-    def test_missing_or_unreachable_config_is_an_error(self) -> None:
-        with self.assertRaisesRegex(CogmoteConfigError, "no experiment"):
-            apply_cogmote_config(("idle",), client({}))
-        broken = Mock()
-        broken.get_config.side_effect = ConnectionError("refused")
-        with self.assertRaisesRegex(CogmoteConfigError, "refused"):
-            apply_cogmote_config(("idle",), broken)
 
 
 class DetectorBridgeTagTests(unittest.TestCase):
@@ -248,100 +244,6 @@ class DetectorBridgeTagTests(unittest.TestCase):
             bridge.manual_emit_by_index(2)
 
         manual_emit.assert_called_once_with("t3")
-
-
-class WizardAnimalsTests(unittest.TestCase):
-    application: QApplication
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        application = QApplication.instance()
-        cls.application = (
-            application if isinstance(application, QApplication) else QApplication([])
-        )
-
-    def setUp(self) -> None:
-        self._temporary_directory = tempfile.TemporaryDirectory()
-        self._home_patch = patch.dict(
-            os.environ, {"HOME": self._temporary_directory.name}
-        )
-        self._home_patch.start()
-        set_base_path(Path(self._temporary_directory.name))
-
-    def tearDown(self) -> None:
-        self._home_patch.stop()
-        self._temporary_directory.cleanup()
-
-    def test_animals_and_tags_come_from_the_cogmote_config(self) -> None:
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            return_value=ExperimentConfig.model_validate(EXPERIMENT),
-        ):
-            panel = ExperimentPanel(SceneManager())
-        stale = AnimalConfig(name="Mira", rfid_tags=("old",))
-        panel.group_animals.load_config(
-            SessionConfig(unknown_animal_as=stale.name, animals=(stale,))
-        )
-
-        animal = panel.group_animals.result()[-1]
-        self.assertEqual(animal.name, "Mira")
-        self.assertEqual(animal.rfid_tags, ("t1", "t2"))
-        panel.close()
-
-    def test_the_fallback_animal_is_offered_and_saved(self) -> None:
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            return_value=ExperimentConfig.model_validate(EXPERIMENT),
-        ):
-            panel = ExperimentPanel(SceneManager())
-        combo = panel.group_scene.combo_unknown_animal_as
-
-        self.assertEqual(
-            [combo.itemText(i) for i in range(combo.count())], ["Mira", "Kiwi"]
-        )
-        kiwi = AnimalConfig(name="Kiwi")
-        config = SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
-        panel.group_scene.load_config(config)
-        panel.group_animals.load_config(config)
-        panel.button_continue.click()
-        saved = ConfigStore(get_config_session_path(), SessionConfig).value
-        self.assertEqual(saved.unknown_animal_as, "Kiwi")
-        panel.close()
-
-    def test_a_fallback_animal_without_a_card_is_refused_with_the_reason(self) -> None:
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            return_value=ExperimentConfig.model_validate(EXPERIMENT),
-        ):
-            panel = ExperimentPanel(SceneManager())
-        kiwi = AnimalConfig(name="Kiwi")
-        panel.group_animals.load_config(
-            SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
-        )
-        panel.group_scene.combo_unknown_animal_as.setCurrentText("Mira")
-
-        panel.button_continue.click()
-
-        self.assertIn("unknown_animal_as", panel.label_error.text())
-        self.assertEqual(panel.result(), 0)
-        saved = ConfigStore(get_config_session_path(), SessionConfig).value
-        self.assertEqual(saved.animals, ())
-        panel.close()
-
-    def test_wizard_opens_without_cogmote(self) -> None:
-        with patch(
-            "mxbiflow.ui.experiment_panel.read_experiment_config",
-            side_effect=ConnectionError("cogmoteGO is not running"),
-        ):
-            panel = ExperimentPanel(SceneManager())
-        saved = AnimalConfig(name="Mira", rfid_tags=("old",))
-        panel.group_animals.load_config(
-            SessionConfig(unknown_animal_as="Mira", animals=(saved,))
-        )
-
-        self.assertEqual(panel.group_animals.result()[-1].name, "Mira")
-        self.assertEqual(panel.group_animals.result()[-1].rfid_tags, ("old",))
-        panel.close()
 
 
 if __name__ == "__main__":
