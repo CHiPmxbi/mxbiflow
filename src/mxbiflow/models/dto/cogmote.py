@@ -6,29 +6,26 @@ result to the rig in the device configuration, where mxbiflow reads it with
 save: cogmote adds those enrolled on the device in CogMatrix, each with its
 settings and current progress (CHiPmxbi/mxbiflow#285, cagelab/cogmote#611).
 The schema declares them as ``subjects[].settings`` (:class:`SubjectSettings`)
-and ``subjects[].progress`` (:class:`Progress`, marked ``x-cogmote-maintained``),
-so cogmote can edit both and knows the experiment records progress.
-Fields marked ``readOnly`` are filled by cogmote, not by the operator,
-``x-cogmatrix`` marks CogMatrix IDs that cogmote offers pickers for and checks,
-``x-mxbi-stages`` marks the stage configurations that cogmote's stage editor
-writes (:mod:`mxbiflow.models.stage_config`), ``x-mxbi-stage`` marks fields
-that name one of the experiment's registered stages, and ``x-mxbi-subject`` marks
-fields that name one of the configuration's subjects.
-Every object lists its properties in declaration order in ``x-mxbi-order``, since
-stores such as PostgreSQL ``jsonb`` do not keep key order.
+and ``subjects[].progress`` (:class:`~mxbiflow.models.dto.cogmatrix.Progress`,
+marked ``x-cogmote-maintained``), so cogmote can edit both and knows the
+experiment records progress. :mod:`mxbiflow.models.dto.schema` describes the
+``x-`` keywords.
 """
 
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .reward import RewardEnum
-
-_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
-STAGE_MARKER = "x-mxbi-stage"
-SUBJECT_MARKER = "x-mxbi-subject"
-ORDER_MARKER = "x-mxbi-order"
-MAINTAINED_MARKER = "x-cogmote-maintained"
+from ..reward import RewardEnum
+from .cogmatrix import Progress
+from .schema import (
+    COGMATRIX_MARKER,
+    MAINTAINED_MARKER,
+    STAGE_MARKER,
+    STAGES_MARKER,
+    SUBJECT_MARKER,
+    inlined_json_schema,
+)
 
 
 class CogMatrixRef(BaseModel):
@@ -42,28 +39,6 @@ class CogMatrixRef(BaseModel):
         description="CogMatrix name; set by cogmote",
         json_schema_extra={"readOnly": True},
     )
-
-
-class Progress(BaseModel):
-    """How far a subject has got: what the scheduler needs to start it.
-
-    An experiment may subclass it to add its own fields, such as stimulus
-    parameters an optimizer tunes, and pass the subclass to ``run_experiment``.
-    mxbiflow keeps the stage and level; the experiment sets its own fields with
-    :meth:`~mxbiflow.models.session.Session.set_progress`. A run from cogmote
-    starts from the progress in CogMatrix and records the new one once it
-    completes.
-    """
-
-    model_config = ConfigDict(frozen=True, title="Progress")
-
-    stage: str = Field(
-        min_length=1,
-        max_length=200,
-        description="Stage the subject trains in; must be registered by the experiment",
-        json_schema_extra={STAGE_MARKER: True},
-    )
-    level: int = Field(default=0, ge=0, description="Level within the stage")
 
 
 class SubjectSettings(BaseModel):
@@ -90,7 +65,7 @@ class ExperimentSubject(BaseModel):
         min_length=1,
         title="Subject",
         description="CogMatrix subject ID",
-        json_schema_extra={"x-cogmatrix": "subject"},
+        json_schema_extra={COGMATRIX_MARKER: "subject"},
     )
     name: str = Field(
         default="",
@@ -151,24 +126,6 @@ class ExperimentParameters(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
-class CogMatrixSession(BaseModel):
-    """The experiment's declaration that a run from cogmote is recorded in CogMatrix (#290).
-
-    Pass it to ``run_experiment(cogmatrix_session=...)``. It holds only what the
-    experiment decides; the protocol, subjects and repository come from the
-    cogmote configuration, and whether the camera is recorded from its
-    ``recording.record_camera``.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    title: str | None = Field(
-        default=None,
-        min_length=1,
-        description="Session title; by default the device name and session number",
-    )
-
-
 class RecordingConfig(BaseModel):
     model_config = ConfigDict(frozen=True, title="Recording")
 
@@ -197,12 +154,12 @@ class ExperimentConfig(BaseModel):
     protocol: CogMatrixRef = Field(
         title="Protocol",
         description="CogMatrix protocol of the sessions",
-        json_schema_extra={"x-cogmatrix": "protocol"},
+        json_schema_extra={COGMATRIX_MARKER: "protocol"},
     )
     repository: CogMatrixRef = Field(
         title="Data repository",
         description="CogMatrix storage repository for the results",
-        json_schema_extra={"x-cogmatrix": "repository"},
+        json_schema_extra={COGMATRIX_MARKER: "repository"},
     )
     subjects: tuple[ExperimentSubject, ...] = Field(
         min_length=1,
@@ -221,7 +178,7 @@ class ExperimentConfig(BaseModel):
             "Stage name to its config.json document, of which a run from cogmote "
             "uses the default; a stage without one uses its template"
         ),
-        json_schema_extra={"x-mxbi-stages": True},
+        json_schema_extra={STAGES_MARKER: True},
     )
 
     @model_validator(mode="after")
@@ -244,36 +201,3 @@ def experiment_config_schema(progress: type[Progress] = Progress) -> dict[str, A
     del progress_schema["$schema"]
     subject["progress"] = {**progress_schema, MAINTAINED_MARKER: True}
     return schema
-
-
-def inlined_json_schema(model: type[BaseModel]) -> dict[str, Any]:
-    """Return the JSON Schema (2020-12) of ``model``.
-
-    References are inlined, so form generators need no ``$ref`` resolution, and
-    every object carries its property order in ``x-mxbi-order``.
-    """
-    schema = model.model_json_schema()
-    defs: dict[str, Any] = schema.pop("$defs", {})
-    return {"$schema": _SCHEMA_DIALECT, **_inline_refs(schema, defs)}
-
-
-def _inline_refs(node: Any, defs: dict[str, Any]) -> Any:
-    if isinstance(node, list):
-        return [_inline_refs(item, defs) for item in node]
-    if not isinstance(node, dict):
-        return node
-    inlined = {key: _inline_refs(value, defs) for key, value in node.items()}
-    properties = inlined.get("properties")
-    if isinstance(properties, dict) and inlined.get("type") == "object":
-        inlined[ORDER_MARKER] = list(properties)
-    discriminator = inlined.get("discriminator")
-    if isinstance(discriminator, dict) and "mapping" in discriminator:
-        # The mapping points into the removed $defs; the oneOf options remain.
-        inlined["discriminator"] = {
-            k: v for k, v in discriminator.items() if k != "mapping"
-        }
-    ref = inlined.pop("$ref", None)
-    if ref is None:
-        return inlined
-    target = _inline_refs(defs[ref.removeprefix("#/$defs/")], defs)
-    return {**target, **inlined}

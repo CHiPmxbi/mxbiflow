@@ -5,7 +5,7 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from . import set_base_path
-from .models.experiment import experiment_config_schema
+from .models.dto import experiment_config_schema
 from .run import NO_FLAGS, RunFlags, run_experiment
 from .scene import SceneManager
 from .scene.idle.idle import IDLE
