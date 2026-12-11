@@ -125,9 +125,8 @@ def init_gameloop(
     session.set_progress_model(config.progress_model)
 
     animals_map = {
-        tag: animal.config.name
+        animal.config.rfid_tag: animal.config.name
         for animal in session.animals.values()
-        for tag in animal.config.rfid_tags
     }
     detector_bridge = DetectorBridge(mxbi.detector, animals_map)
 

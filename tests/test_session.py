@@ -61,7 +61,7 @@ def make_session(
     animal_config = AnimalConfig(
         cogmatrix_id="a1" if tracks_progress else "",
         progress=progress or {},
-        rfid_tags=("rfid-1",),
+        rfid_tag="rfid-1",
         name="animal-1",
         stage="vocalization_discriminate",
         level=2,
@@ -230,15 +230,13 @@ class RuntimeStateStoreTests(unittest.TestCase):
 
 
 class SessionModelTests(unittest.TestCase):
-    def test_animal_config_migrates_a_single_rfid_id(self) -> None:
-        legacy = AnimalConfig.model_validate({"rfid_id": "rfid-1", "name": "a"})
-        empty = AnimalConfig.model_validate({"rfid_id": "", "name": "a"})
-
-        self.assertEqual(legacy.rfid_tags, ("rfid-1",))
-        self.assertEqual(empty.rfid_tags, ())
+    def test_animal_config_requires_one_rfid_tag(self) -> None:
+        for data in ({"name": "a"}, {"name": "a", "rfid_tag": ""}):
+            with self.assertRaisesRegex(ValidationError, "rfid_tag"):
+                AnimalConfig.model_validate(data)
 
     def test_session_config_requires_a_configured_fallback_animal(self) -> None:
-        animal = AnimalConfig(name="animal-1")
+        animal = AnimalConfig(rfid_tag="animal-1-tag", name="animal-1")
 
         self.assertEqual(SessionConfig().unknown_animal_as, "")
         for name, message in [
@@ -249,7 +247,7 @@ class SessionModelTests(unittest.TestCase):
                 SessionConfig(unknown_animal_as=name, animals=(animal,))
 
     def test_session_config_with_animals_returns_validated_copy(self) -> None:
-        animal = AnimalConfig(name="animal-1")
+        animal = AnimalConfig(rfid_tag="animal-1-tag", name="animal-1")
         replacement = animal.with_progress(stage="stage_b", level=3)
         config = SessionConfig(
             experimenter="tester",
@@ -278,6 +276,7 @@ class SessionModelTests(unittest.TestCase):
 
     def test_animal_config_stage_order_roundtrip(self) -> None:
         config = AnimalConfig(
+            rfid_tag="tag",
             name="animal-1",
             stage="stage_a",
             stage_order=("stage_a", "stage_b"),
@@ -286,11 +285,11 @@ class SessionModelTests(unittest.TestCase):
         parsed = AnimalConfig.model_validate_json(config.model_dump_json())
 
         self.assertEqual(parsed.stage_order, ("stage_a", "stage_b"))
-        self.assertEqual(AnimalConfig().stage_order, ())
+        self.assertEqual(AnimalConfig(rfid_tag="tag").stage_order, ())
 
     def test_animal_config_with_progress_returns_validated_copy(self) -> None:
         config = AnimalConfig(
-            rfid_tags=("rfid-1",),
+            rfid_tag="rfid-1",
             name="animal-1",
             stage="stage_a",
             level=2,
@@ -301,7 +300,7 @@ class SessionModelTests(unittest.TestCase):
 
         self.assertEqual(updated.stage, "stage_b")
         self.assertEqual(updated.level, 3)
-        self.assertEqual(updated.rfid_tags, config.rfid_tags)
+        self.assertEqual(updated.rfid_tag, config.rfid_tag)
         self.assertEqual(updated.name, config.name)
         self.assertEqual(updated.stage_order, config.stage_order)
         self.assertEqual(config.stage, "stage_a")
@@ -312,7 +311,7 @@ class SessionModelTests(unittest.TestCase):
 
     def test_bootstrap_reuses_animal_config(self) -> None:
         animal_config = AnimalConfig(
-            rfid_tags=("rfid-1",),
+            rfid_tag="rfid-1",
             name="animal-1",
             stage="vocalization_discriminate",
             level=2,
@@ -334,7 +333,7 @@ class SessionModelTests(unittest.TestCase):
 
         self.assertIs(animal.config, session.config.animals[0])
         self.assertIs(session.mxbi_config, mxbi_config)
-        self.assertEqual(animal.rfid_tags, ("rfid-1",))
+        self.assertEqual(animal.rfid_tag, "rfid-1")
         self.assertEqual(animal.name, "animal-1")
 
     def test_only_session_exposes_state_mutation_methods(self) -> None:
@@ -374,15 +373,15 @@ class SessionModelTests(unittest.TestCase):
 
         session.set_current_animal("animal-1")
         self.assertIs(session.require_current_animal(), animal)
-        self.assertEqual(animal.rfid_tags, animal.config.rfid_tags)
+        self.assertEqual(animal.rfid_tag, animal.config.rfid_tag)
         self.assertEqual(animal.name, animal.config.name)
-        self.assertNotIn("rfid_tags", Animal.model_fields)
+        self.assertNotIn("rfid_tag", Animal.model_fields)
         self.assertNotIn("name", Animal.model_fields)
 
         with self.assertRaises(ValidationError):
             session.config.experimenter = "changed"  # type: ignore[misc]
         with self.assertRaises(ValidationError):
-            animal.config = AnimalConfig()  # type: ignore[misc]
+            animal.config = AnimalConfig(rfid_tag="tag")  # type: ignore[misc]
         with self.assertRaises(ValidationError):
             animal.config.name = "changed"  # type: ignore[misc]
 
@@ -405,7 +404,7 @@ class SessionModelTests(unittest.TestCase):
             config["animals"][0],
             {
                 "cogmatrix_id": "",
-                "rfid_tags": ["rfid-1"],
+                "rfid_tag": "rfid-1",
                 "name": "animal-1",
                 "stage": "vocalization_discriminate",
                 "level": 2,
@@ -414,7 +413,7 @@ class SessionModelTests(unittest.TestCase):
                 "progress": {},
             },
         )
-        self.assertEqual(animal["rfid_tags"], ["rfid-1"])
+        self.assertEqual(animal["rfid_tag"], "rfid-1")
         self.assertEqual(animal["name"], "animal-1")
         self.assertNotIn("config", animal)
         self.assertIn("stages", animal)
@@ -573,7 +572,7 @@ class SessionModelTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             session = make_session()
             second_config = AnimalConfig(
-                rfid_tags=("rfid-2",),
+                rfid_tag="rfid-2",
                 name="animal-2",
                 stage="vocalization_discriminate",
             )
@@ -685,13 +684,15 @@ class SessionModelTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             config_path = Path(directory) / "config" / "session.json"
             animal_config = AnimalConfig(
-                rfid_tags=("rfid-1",),
+                rfid_tag="rfid-1",
                 name="animal-1",
                 stage="stage_a",
                 level=2,
                 stage_order=("stage_a", "stage_b"),
             )
-            other_config = AnimalConfig(name="animal-2", stage="other", level=4)
+            other_config = AnimalConfig(
+                rfid_tag="animal-2-tag", name="animal-2", stage="other", level=4
+            )
             config = SessionConfig(
                 unknown_animal_as=animal_config.name,
                 animals=(animal_config, other_config),
@@ -715,7 +716,7 @@ class SessionModelTests(unittest.TestCase):
                 persisted = ConfigStore(config_path, SessionConfig).value
                 self.assertEqual(persisted.animals[0].stage, "stage_a")
                 self.assertEqual(persisted.animals[0].level, 3)
-                self.assertEqual(persisted.animals[0].rfid_tags, ("rfid-1",))
+                self.assertEqual(persisted.animals[0].rfid_tag, "rfid-1")
                 self.assertEqual(
                     persisted.animals[0].stage_order, ("stage_a", "stage_b")
                 )
@@ -820,6 +821,7 @@ class StageNavigationTests(unittest.TestCase):
         stage_order: tuple[str, ...] = (),
     ) -> tuple[Session, Animal]:
         animal_config = AnimalConfig(
+            rfid_tag="tag",
             name="animal-1",
             stage=stage,
             stage_order=stage_order,

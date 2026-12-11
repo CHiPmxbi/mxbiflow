@@ -23,8 +23,8 @@ EXPERIMENT = {
     "protocol": {"id": "p1"},
     "repository": {"id": "r1"},
     "subjects": [
-        {"id": "a1", "name": "Mira", "rfid_tags": ["t1", "t2"]},
-        {"id": "b2", "name": "Kiwi", "rfid_tags": []},
+        {"id": "a1", "name": "Mira", "rfid_tags": ["t1"]},
+        {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"]},
     ],
     "parameters": {"unknown_animal_as": "Mira"},
 }
@@ -49,7 +49,7 @@ class ReadExperimentConfigTests(unittest.TestCase):
             )
         )
 
-        self.assertEqual(experiment.subjects[0].rfid_tags, ("t1", "t2"))
+        self.assertEqual(experiment.subjects[0].rfid_tags, ("t1",))
 
     def test_no_experiment_is_an_error(self) -> None:
         for config in ({}, {"experiment": None}):
@@ -107,11 +107,11 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             (
                 animal.cogmatrix_id,
                 animal.name,
-                animal.rfid_tags,
+                animal.rfid_tag,
                 animal.stage,
                 animal.level,
             ),
-            ("a1", "Mira", ("t1",), "detect", 1),
+            ("a1", "Mira", "t1", "detect", 1),
         )
         self.assertEqual(config.reward_type, "m_juice")
         self.assertFalse(config.fullscreen)
@@ -228,7 +228,10 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
 
     def test_without_progress_the_only_stage_starts_at_level_0(self) -> None:
         untracked = ExperimentConfig.model_validate(
-            {**EXPERIMENT, "subjects": [{"id": "a1", "name": "Mira"}]}
+            {
+                **EXPERIMENT,
+                "subjects": [{"id": "a1", "name": "Mira", "rfid_tags": ["t1"]}],
+            }
         )
 
         config = session_config_from_experiment(untracked, stages=("idle", "detect"))
@@ -245,14 +248,37 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             {
                 **EXPERIMENT,
                 "subjects": [
-                    {"id": "a1", "name": "Mira", "progress": {"stage": "detect"}},
-                    {"id": "b2", "name": "Kiwi"},
+                    {
+                        "id": "a1",
+                        "name": "Mira",
+                        "rfid_tags": ["t1"],
+                        "progress": {"stage": "detect"},
+                    },
+                    {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"]},
                 ],
             }
         )
 
         with self.assertRaisesRegex(CogmoteConfigError, "only some subjects"):
             session_config_from_experiment(mixed, stages=self.stages)
+
+    def test_a_subject_without_exactly_one_rfid_tag_is_rejected(self) -> None:
+        for tags, message in (
+            ([], "Kiwi .* has 0: $"),
+            (["t2", "t3"], "Kiwi .* has 2: t2, t3"),
+        ):
+            subjects = [
+                EXPERIMENT["subjects"][0],
+                {"id": "b2", "name": "Kiwi", "rfid_tags": tags},
+            ]
+            config = ExperimentConfig.model_validate(
+                {**EXPERIMENT, "subjects": subjects}
+            )
+            with (
+                self.subTest(tags=tags),
+                self.assertRaisesRegex(CogmoteConfigError, message),
+            ):
+                session_config_from_experiment(config, stages=self.stages)
 
 
 class CogmoteRunConfigTests(unittest.TestCase):
@@ -276,7 +302,7 @@ class CogmoteRunConfigTests(unittest.TestCase):
             "device": {"code": "mxbi3", "name": "mxbi3"},
             "experiment": {
                 **EXPERIMENT,
-                "subjects": [{"id": "a1", "name": "Mira"}],
+                "subjects": [{"id": "a1", "name": "Mira", "rfid_tags": ["t1"]}],
             },
         }
 
@@ -289,9 +315,9 @@ class CogmoteRunConfigTests(unittest.TestCase):
 
 
 class DetectorBridgeTagTests(unittest.TestCase):
-    def test_manual_index_counts_animals_not_tags(self) -> None:
+    def test_manual_index_emits_the_tag_of_the_animal_at_it(self) -> None:
         detector = Mock()
-        bridge = DetectorBridge(detector, {"t1": "Mira", "t2": "Mira", "t3": "Kiwi"})
+        bridge = DetectorBridge(detector, {"t1": "Mira", "t3": "Kiwi"})
 
         with patch.object(bridge, "manual_emit") as manual_emit:
             bridge.manual_emit_by_index(1)

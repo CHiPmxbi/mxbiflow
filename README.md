@@ -82,7 +82,8 @@ developing and testing an experiment on your own machine:
 | Frequency response table | `~/.config/mxbi/frequency_response_table.json` |
 
 `db.json` lists the experimenters and maps each RFID tag to an animal's name;
-the experiment panel saves only animals listed there:
+the experiment panel saves only animals listed there. An animal has exactly one
+RFID tag: a name under more than one tag refuses the run.
 
 ```json
 { "experimenter": ["me"], "animals": { "0001": "Mira", "0002": "Kiwi" } }
@@ -215,7 +216,9 @@ before; the experiment reads `session.progress()` and keeps its own fields with
 
 The rig never queries CogMatrix for animals: a run from cogmote takes the
 animals of this configuration, read from cogmoteGO with `get_config()`, with
-their RFID tags (`mxbiflow.infra.cogmote_config`).
+their RFID tag (`mxbiflow.infra.cogmote_config`). CogMatrix allows a subject
+several `rfid` identifiers, but an MXBI animal carries exactly one: a subject
+with none or more than one refuses the run, naming the subject and its tags.
 
 RFID isn't reliable, and every animal at the device gets a task: a failed read
 and a tag of no configured animal both run as `unknown_animal_as`, a required

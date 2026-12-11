@@ -157,8 +157,5 @@ class ExperimentPanel(QDialog):
 
 
 def _database_animals(database: MXBIDatabase) -> tuple[AnimalOption, ...]:
-    """The animals of ``db.json``, each with its RFID tags."""
-    tags: dict[str, list[str]] = {}
-    for tag, name in database.animals.items():
-        tags.setdefault(name, []).append(tag)
-    return tuple(AnimalOption("", name, tuple(t)) for name, t in tags.items())
+    """The animals of ``db.json``, each with its RFID tag."""
+    return tuple(AnimalOption("", name, tag) for tag, name in database.animals.items())

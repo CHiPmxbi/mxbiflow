@@ -105,11 +105,14 @@ class StageConfigTests(unittest.TestCase):
             Touch.config_template = Path(tmp) / "config.json"
             Touch.config_template.write_text(json.dumps(TEMPLATE))
             alice = AnimalConfig(
-                name="alice", stage_overrides={"touch": {"reward_ms": 9}}
+                rfid_tag="tag",
+                name="alice",
+                stage_overrides={"touch": {"reward_ms": 9}},
             )
             context = Mock()
             context.session.config = SessionConfig(
-                animals=(alice, AnimalConfig(name="bob")), unknown_animal_as="alice"
+                animals=(alice, AnimalConfig(rfid_tag="bob-tag", name="bob")),
+                unknown_animal_as="alice",
             )
             with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
                 document = Touch.config_document()

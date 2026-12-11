@@ -33,7 +33,7 @@ from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 
-MIRA = AnimalConfig(cogmatrix_id="a1", name="Mira", rfid_tags=("t1",), stage="train")
+MIRA = AnimalConfig(cogmatrix_id="a1", name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
 HARDWARE: dict[str, Any] = {
     "screen_size": [320, 240],
@@ -220,17 +220,14 @@ class SessionLoadingTests(Panels):
         panel.button_continue.click()
         [animal] = self.saved().animals
         self.assertEqual(animal.name, "Mira")
-        self.assertEqual(animal.rfid_tags, ("t1",))
+        self.assertEqual(animal.rfid_tag, "t1")
         self.assertEqual(self.saved().unknown_animal_as, "Mira")
         panel.close()
 
-    def test_animals_come_from_the_database_with_every_tag(self) -> None:
+    def test_animals_come_from_the_database_with_their_tag(self) -> None:
         self.write(
             get_database_path(),
-            {
-                "experimenter": ["me"],
-                "animals": {"t1": "Mira", "t2": "Kiwi", "t3": "Kiwi"},
-            },
+            {"experimenter": ["me"], "animals": {"t1": "Mira", "t2": "Kiwi"}},
         )
         panel = ExperimentPanel(SceneManager())
 
@@ -250,6 +247,17 @@ class SessionLoadingTests(Panels):
         self.assertIn("Mira not in", panel.label_error.text())
         self.assertEqual(get_config_session_path().read_text(encoding="utf-8"), before)
         panel.close()
+
+    def test_an_animal_under_several_tags_refuses_the_panel(self) -> None:
+        self.write(
+            get_database_path(),
+            {"animals": {"t1": "Mira", "t2": "Kiwi", "t3": "Kiwi"}},
+        )
+
+        with self.assertRaisesRegex(
+            InvalidConfigError, r"(?s)db.json is invalid.*Kiwi \(t2, t3\)"
+        ):
+            ExperimentPanel(SceneManager())
 
     def test_an_invalid_session_file_refuses_the_panel(self) -> None:
         get_config_session_path().write_text("{", encoding="utf-8")
@@ -275,19 +283,19 @@ class WizardAnimalsTests(Panels):
         super().setUp()
         self.write(
             get_database_path(),
-            {"animals": {"t1": "Mira", "t2": "Mira", "k1": "Kiwi"}},
+            {"animals": {"t1": "Mira", "k1": "Kiwi"}},
         )
 
-    def test_tags_come_from_the_database(self) -> None:
+    def test_the_tag_comes_from_the_database(self) -> None:
         panel = ExperimentPanel(SceneManager())
-        stale = AnimalConfig(name="Mira", rfid_tags=("old",))
+        stale = AnimalConfig(name="Mira", rfid_tag="old")
         panel.group_animals.load_config(
             SessionConfig(unknown_animal_as=stale.name, animals=(stale,))
         )
 
         animal = panel.group_animals.result()[-1]
         self.assertEqual(animal.name, "Mira")
-        self.assertEqual(animal.rfid_tags, ("t1", "t2"))
+        self.assertEqual(animal.rfid_tag, "t1")
         panel.close()
 
     def test_the_fallback_animal_is_offered_and_saved(self) -> None:
@@ -297,7 +305,7 @@ class WizardAnimalsTests(Panels):
         self.assertEqual(
             [combo.itemText(i) for i in range(combo.count())], ["Mira", "Kiwi"]
         )
-        kiwi = AnimalConfig(name="Kiwi")
+        kiwi = AnimalConfig(rfid_tag="Kiwi-tag", name="Kiwi")
         config = SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
         panel.group_scene.load_config(config)
         panel.group_animals.load_config(config)
@@ -308,7 +316,7 @@ class WizardAnimalsTests(Panels):
 
     def test_a_fallback_animal_without_a_card_is_refused_with_the_reason(self) -> None:
         panel = ExperimentPanel(SceneManager())
-        kiwi = AnimalConfig(name="Kiwi")
+        kiwi = AnimalConfig(rfid_tag="Kiwi-tag", name="Kiwi")
         panel.group_animals.load_config(
             SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
         )
