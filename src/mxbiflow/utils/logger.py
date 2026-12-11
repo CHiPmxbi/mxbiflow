@@ -22,8 +22,6 @@ import logging
 import sys
 from pathlib import Path
 
-from ..core.path import get_default_log_file_path
-
 #: The logger used across mxbiflow. A :class:`logging.NullHandler` is
 #: attached so importing the library never emits "no handler" warnings;
 #: the host application remains free to add its own handlers.
@@ -133,6 +131,9 @@ def setup_logging(
 
     loguru_logger.remove()
     loguru_logger.add(sys.stderr, level=level)
+
+    # Imported here: mxbiflow.core imports the drivers, which log through this module.
+    from ..core.path import get_default_log_file_path
 
     resolved_log_file = (
         get_default_log_file_path()

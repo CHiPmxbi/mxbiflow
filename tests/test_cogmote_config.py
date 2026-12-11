@@ -9,15 +9,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 from mxbiflow.bootstrap import cogmote_run_config
-from mxbiflow.core.path import get_config_session_path, set_base_path
-from mxbiflow.gameloop.detector_bridge import DetectorBridge
-from mxbiflow.infra.cogmote_config import (
+from mxbiflow.cogsoma.cogmote_config import (
     CogmoteConfigError,
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
 )
-from mxbiflow.models.dto import ExperimentConfig, Progress, RecordingConfig
+from mxbiflow.cogsoma.dto import ExperimentConfig, Progress, RecordingConfig
+from mxbiflow.core.path import get_config_session_path, set_base_path
+from mxbiflow.gameloop.detector_bridge import DetectorBridge
 
 EXPERIMENT = {
     "protocol": {"id": "p1"},

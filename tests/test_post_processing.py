@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from pymotego import Heading, KeyValue, Paragraph, Stats, Table
 
-from mxbiflow.infra.camera_recording import TrialMark
+from mxbiflow.cogsoma.camera_recording import TrialMark
 from mxbiflow.infra.post_processing import (
     AnimalSummary,
     SessionReport,

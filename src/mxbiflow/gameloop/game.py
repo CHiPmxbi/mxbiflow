@@ -5,6 +5,7 @@ from pygame import Event
 
 from mxbiflow.driver import MXBI
 
+from ..cogsoma.remote_control import RemoteControl, builtin_commands
 from ..commands import CommandRegistry
 from ..core.context import MXBIFlow, set_mxbiflow
 from ..core.path import get_data_dir_path
@@ -13,7 +14,6 @@ from ..scene import SceneManager
 from ..scene.idle.idle import IDLE
 from ..utils.logger import logger
 from .detector_bridge import DetectorBridge
-from .remote_control import RemoteControl, builtin_commands
 from .scheduler import Scheduler
 from .shortcuts import ShortcutRegistry, register_default_shortcuts
 

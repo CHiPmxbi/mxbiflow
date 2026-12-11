@@ -6,8 +6,8 @@ from unittest.mock import Mock, patch
 import pygame
 from test_session import make_session
 
-from mxbiflow.infra.camera_recording import TrialMark
-from mxbiflow.infra.run_end import (
+from mxbiflow.cogsoma.camera_recording import TrialMark
+from mxbiflow.cogsoma.run_end import (
     SEND_REPORT,
     SUMMARY_BROADCAST,
     UPLOAD_RECORDING,
@@ -80,8 +80,8 @@ class RunEndTests(unittest.TestCase):
 
         self.assertEqual(steps.steps[0].state, "done")
 
-    @patch("mxbiflow.infra.run_end.Broadcast")
-    @patch("mxbiflow.infra.run_end.Client")
+    @patch("mxbiflow.cogsoma.run_end.Broadcast")
+    @patch("mxbiflow.cogsoma.run_end.Client")
     def test_run_started_drops_the_last_steps_and_summary(
         self, client: Mock, broadcast: Mock
     ) -> None:

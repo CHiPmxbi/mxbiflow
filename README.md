@@ -216,7 +216,7 @@ before; the experiment reads `session.progress()` and keeps its own fields with
 
 The rig never queries CogMatrix for animals: a run from cogmote takes the
 animals of this configuration, read from cogmoteGO with `get_config()`, with
-their RFID tag (`mxbiflow.infra.cogmote_config`). CogMatrix allows a subject
+their RFID tag (`mxbiflow.cogsoma.cogmote_config`). CogMatrix allows a subject
 several `rfid` identifiers, but an MXBI animal carries exactly one: a subject
 with none or more than one refuses the run, naming the subject and its tags.
 
@@ -248,7 +248,7 @@ The rig hardware (screen size, rewarders, detectors, eye trackers; the
 `MXBIModel` in `mxbiflow.driver`) belongs to the device, not to an experiment.
 cogmote keeps named hardware presets per device and sends the current one
 under `hardware` in the device config. A run from cogmote uses that preset as
-it is and writes no copy (`mxbiflow.infra.hardware_config`); without a preset
+it is and writes no copy (`mxbiflow.cogsoma.hardware_config`); without a preset
 the run does not start. A local run reads the experiment's own
 `config/mxbi.json`, which the wizard's MXBI panel edits. The device name in
 cogmote names the rig in report and CogMatrix session titles.
@@ -335,7 +335,7 @@ decides, such as an optional session `title`; the protocol, subjects and
 repository come from the cogmote configuration. Local runs ignore it.
 
 A recorded run is recorded by the rig itself, with the CogMatrix token
-cogmoteGO serves on loopback (`mxbiflow.infra.cogmatrix_sync`). When the game
+cogmoteGO serves on loopback (`mxbiflow.cogsoma.cogmatrix_sync`). When the game
 loop starts, mxbiflow creates the session with `create_from_device`, using:
 
 - every subject of the cogmote experiment config;
@@ -394,7 +394,7 @@ run's record, so the next start records it once the device exists.
 
 With **Record the camera** on in the device's cogmote configuration
 (`recording.record_camera`), the rig records its own camera during the game
-loop of a run from cogmote (`mxbiflow.infra.camera_recording`). The run refuses to
+loop of a run from cogmote (`mxbiflow.cogsoma.camera_recording`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
 recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
@@ -441,7 +441,7 @@ with a failed `run` step.
 
 ## Reports
 
-Crash reports (`mxbiflow.infra.send_crash_report`) and "run not started"
+Crash reports (`mxbiflow.cogsoma.crash_report`) and "run not started"
 notices are plain-text notifications sent through cogmoteGO's
 `POST /notifications`, cut to the 10 KB limit.
 

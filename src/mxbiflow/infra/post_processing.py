@@ -5,10 +5,10 @@ from datetime import datetime
 from pydantic import BaseModel
 from pymotego import Block, Client, Heading, KeyValue, Paragraph, Stats, Table
 
+from ..cogsoma.camera_recording import TrialMark
 from ..models.animal import AnimalSessionState
 from ..models.session import Session
 from ..utils.logger import logger
-from .camera_recording import TrialMark
 
 
 class StageSummary(BaseModel):

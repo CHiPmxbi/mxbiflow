@@ -4,24 +4,21 @@ from dataclasses import dataclass
 
 from pymotego import Client
 
+from .cogsoma.cogmote_config import (
+    experiment_config,
+    read_cogmote_config,
+    session_config_from_experiment,
+)
+from .cogsoma.dto import Progress
+from .cogsoma.hardware_config import cogmote_device_name, cogmote_hardware_config
 from .core.config_store import ConfigStore
 from .core.path import get_config_session_path, get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game
-from .infra.cogmote_config import (
-    experiment_config,
-    read_cogmote_config,
-    session_config_from_experiment,
-)
-from .infra.hardware_config import (
-    cogmote_device_name,
-    cogmote_hardware_config,
-    local_hardware_config,
-)
+from .infra.hardware_config import local_hardware_config
 from .models.animal import Animal, StageState
-from .models.dto import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
 from .scene import SceneManager
 from .utils.logger import logger
@@ -52,7 +49,7 @@ def cogmote_run_config(
 ) -> RunConfig:
     """Return the configuration of a run from cogmote, read from cogmoteGO.
 
-    Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError` (or its
+    Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` (or its
     :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`) when cogmoteGO
     is unreachable, has no experiment, hardware preset or device name, or sends
     one that cannot start a run.

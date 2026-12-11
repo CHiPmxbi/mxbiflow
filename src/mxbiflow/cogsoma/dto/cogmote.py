@@ -6,9 +6,9 @@ result to the rig in the device configuration, where mxbiflow reads it with
 save: cogmote adds those enrolled on the device in CogMatrix, each with its
 settings and current progress (CHiPmxbi/mxbiflow#285, cagelab/cogmote#611).
 The schema declares them as ``subjects[].settings`` (:class:`SubjectSettings`)
-and ``subjects[].progress`` (:class:`~mxbiflow.models.dto.cogmatrix.Progress`,
+and ``subjects[].progress`` (:class:`~mxbiflow.cogsoma.dto.cogmatrix.Progress`,
 marked ``x-cogmote-maintained``), so cogmote can edit both and knows the
-experiment records progress. :mod:`mxbiflow.models.dto.schema` describes the
+experiment records progress. :mod:`mxbiflow.cogsoma.dto.schema` describes the
 ``x-`` keywords.
 """
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..reward import RewardEnum
+from ...models.reward import RewardEnum
 from .cogmatrix import Progress
 from .schema import (
     COGMATRIX_MARKER,

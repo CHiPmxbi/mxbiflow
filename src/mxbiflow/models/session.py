@@ -19,6 +19,7 @@ from pydantic import (
 
 from mxbiflow.driver import MXBIModel
 
+from ..cogsoma.dto import CogMatrixSession, Progress
 from .animal import (
     Animal,
     AnimalConfig,
@@ -28,7 +29,6 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .dto import CogMatrixSession, Progress
 from .reward import RewardEnum
 
 

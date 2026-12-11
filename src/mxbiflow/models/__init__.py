@@ -1,5 +1,4 @@
-from .animal import Animal, AnimalBaseInfo
-from .dto import (
+from ..cogsoma.dto import (
     CogMatrixRef,
     CogMatrixSession,
     ExperimentConfig,
@@ -9,6 +8,7 @@ from .dto import (
     SubjectSettings,
     experiment_config_schema,
 )
+from .animal import Animal, AnimalBaseInfo
 from .trial import COLUMN
 
 __all__ = [

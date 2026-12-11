@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 from pydantic import BaseModel, Field, ValidationError
 
 from mxbiflow import run
+from mxbiflow.cogsoma.dto import inlined_json_schema
 from mxbiflow.core.path import set_base_path
 from mxbiflow.models.animal import AnimalConfig
-from mxbiflow.models.dto import inlined_json_schema
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, for_animal, merge_overrides
 from mxbiflow.scene import Scene, SceneManager

@@ -5,14 +5,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mxbiflow.core.path import get_mxbi_config_path, set_base_path
-from mxbiflow.infra.cogmote_config import CogmoteConfigError
-from mxbiflow.infra.hardware_config import (
-    HardwareConfigError,
+from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.hardware_config import (
     cogmote_device_name,
     cogmote_hardware_config,
-    local_hardware_config,
 )
+from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.infra.hardware_config import HardwareConfigError, local_hardware_config
 
 PRESET = {
     "screen_size": [1280, 800],
