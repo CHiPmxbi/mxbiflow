@@ -26,7 +26,7 @@ loop like the quit command.
 
 After the game loop, the run summary and the steps after it (CogMatrix, the
 report) are reported to cogmote and shown on the rig screen without a confirm
-step (:mod:`mxbiflow.cogsoma.run_end`). The report is sent when the session
+step (:mod:`mxbiflow.cogsoma.report.run_end`). The report is sent when the session
 config's ``send_email`` asks for it, however the run ended.
 """
 
@@ -47,26 +47,27 @@ from ..models.session import Session
 from ..scene import SceneManager
 from ..ui.run_end_screen import show_run_end
 from ..utils.logger import logger
-from .camera_recording import (
+from .archive.camera_recording import (
     CameraRecording,
     CameraStartError,
     CameraVideo,
     export_recording,
 )
-from .cogmatrix_sync import CogMatrixSync
-from .cogmote_config import (
+from .archive.cogmatrix_sync import CogMatrixSync
+from .config.cogmote_config import (
     CogmoteConfigError,
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
 )
-from .crash_report import send_crash_report
+from .config.hardware_config import cogmote_device_name, cogmote_hardware_config
+from .config.manifest import experiment_name
 from .dto.cogmatrix import CogMatrixSession
-from .hardware_config import cogmote_device_name, cogmote_hardware_config
-from .manifest import experiment_name
-from .notify import notify
-from .remote_control import RemoteControl
-from .run_end import (
+from .live.remote_control import RemoteControl
+from .live.trial_status import TrialPublisher, clear_trials
+from .report.crash_report import send_crash_report
+from .report.notify import notify
+from .report.run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
     EXPORT_RECORDING,
@@ -76,8 +77,7 @@ from .run_end import (
     CogmoteStatus,
     RunEnd,
 )
-from .session_report import build_session_report, deliver_session_report
-from .trial_status import TrialPublisher, clear_trials
+from .report.session_report import build_session_report, deliver_session_report
 
 
 def cogmote_run_config(
@@ -90,7 +90,7 @@ def cogmote_run_config(
     """Return the configuration of a run from cogmote, read from cogmoteGO.
 
     The run publishes its trials and takes remote commands through cogmoteGO.
-    Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` or
+    Raises :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` or
     :class:`~mxbiflow.infra.hardware_config.HardwareConfigError` when cogmoteGO
     is unreachable, has no experiment, hardware preset or device name, or sends
     one that cannot start a run.

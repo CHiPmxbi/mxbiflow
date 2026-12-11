@@ -8,7 +8,7 @@ index, so a browser walks every fragment to open it. After the session
 :func:`export_recording` asks MediaMTX's playback server for standard MP4,
 without re-encoding, one file per recorded timespan with its WebVTT subtitles
 (#245). The exports are uploaded as session data and the segments deleted
-(:class:`~mxbiflow.cogsoma.cogmatrix_sync.CogMatrixSync`).
+(:class:`~mxbiflow.cogsoma.archive.cogmatrix_sync.CogMatrixSync`).
 
 Segment names carry the segment start (``recordPath`` ends in
 ``%Y-%m-%d_%H-%M-%S-%f``, local time) and trials are stamped when they are
@@ -33,8 +33,8 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from ..models.trial import TrialMark
-from ..utils.logger import logger
+from ...models.trial import TrialMark
+from ...utils.logger import logger
 
 #: MediaMTX's API, enabled on loopback only by ``cagelab.cogmote``.
 MEDIAMTX_API = "http://127.0.0.1:9997"

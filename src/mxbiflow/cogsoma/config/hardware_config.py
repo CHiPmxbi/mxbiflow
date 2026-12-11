@@ -11,8 +11,8 @@ from collections.abc import Mapping
 
 from pydantic import ValidationError
 
-from ..driver import MXBIModel
-from ..infra.hardware_config import HardwareConfigError
+from ...driver import MXBIModel
+from ...infra.hardware_config import HardwareConfigError
 from .cogmote_config import CogmoteConfigError
 
 
@@ -38,7 +38,7 @@ def cogmote_hardware_config(config: Mapping[str, object]) -> MXBIModel:
 def cogmote_device_name(config: Mapping[str, object]) -> str:
     """Return the device name in cogmote.
 
-    Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` without one.
+    Raises :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` without one.
     """
     device = config.get("device")
     name = device.get("name") if isinstance(device, dict) else None

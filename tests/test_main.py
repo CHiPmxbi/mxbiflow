@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 from mxbiflow import __main__ as cli
 from mxbiflow import local_run, run
 from mxbiflow.cogsoma import run as cogsoma_run
-from mxbiflow.cogsoma.camera_recording import CameraStartError
-from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
+from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager

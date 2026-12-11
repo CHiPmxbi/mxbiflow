@@ -6,10 +6,10 @@ from datetime import datetime
 
 from pymotego import Block, Client, Heading, KeyValue, Paragraph, Stats, Table
 
-from ..infra.post_processing import SessionSummary, StageSummary, accuracy, summarize
-from ..models.session import Session
-from ..models.trial import TrialMark
-from ..utils.logger import logger
+from ...infra.post_processing import SessionSummary, StageSummary, accuracy, summarize
+from ...models.session import Session
+from ...models.trial import TrialMark
+from ...utils.logger import logger
 
 
 def _format_timestamp(dt: datetime | None) -> str:

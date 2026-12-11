@@ -16,9 +16,9 @@ from pydantic import BaseModel
 from pymotego import Broadcast, Client, StatusPatch
 from pymotego.errors import ProblemError
 
-from ..models.session import Session
-from ..models.trial import TrialEvent, schema_hint, split_record
-from ..utils.logger import logger
+from ...models.session import Session
+from ...models.trial import TrialEvent, schema_hint, split_record
+from ...utils.logger import logger
 
 #: Broadcast that receives one event per finished trial.
 BROADCAST_NAME = "trials"

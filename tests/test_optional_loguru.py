@@ -11,7 +11,7 @@ sys.modules["loguru"] = None  # any `import loguru` now raises ImportError
 
 import mxbiflow
 import mxbiflow.bootstrap
-import mxbiflow.cogsoma.crash_report
+import mxbiflow.cogsoma.report.crash_report
 import mxbiflow.infra.post_processing
 """
 

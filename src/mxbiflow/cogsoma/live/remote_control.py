@@ -12,8 +12,8 @@ from collections.abc import Callable, Sequence
 
 from pymotego import CommandDescription, CommandProxy, HandshakeError
 
-from ..commands import CommandRegistry
-from ..utils.logger import logger
+from ...commands import CommandRegistry
+from ...utils.logger import logger
 
 #: Proxy name the game loop registers with cogmoteGO.
 PROXY_NAME = "mxbiflow"

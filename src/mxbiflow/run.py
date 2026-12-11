@@ -12,9 +12,9 @@ from dataclasses import dataclass
 
 from cyclopts import App, Parameter
 
-from .cogsoma.cogmatrix_sync import CogMatrixSync
+from .cogsoma.archive.cogmatrix_sync import CogMatrixSync
+from .cogsoma.config.manifest import describe
 from .cogsoma.dto.cogmatrix import CogMatrixSession
-from .cogsoma.manifest import describe
 from .cogsoma.run import run_from_cogmote
 from .core.path import get_base_path
 from .local_run import run_locally
@@ -95,7 +95,7 @@ def run_experiment(
     Without it, the default, naming a file to upload raises, in either run.
     ``cogmatrix`` replaces the run's :class:`CogMatrixSync`, for tests.
 
-    ``--describe`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.manifest`)
+    ``--describe`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.config.manifest`)
     and returns without a window, hardware or run.
     """
     flags = _parse_flags(argv)

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from mxbiflow.cogsoma.notify import MAX_BODY_BYTES, fit_body, notify
+from mxbiflow.cogsoma.report.notify import MAX_BODY_BYTES, fit_body, notify
 
 
 class FitBodyTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class FitBodyTests(unittest.TestCase):
 
 
 class NotifyTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.notify.Client")
+    @patch("mxbiflow.cogsoma.report.notify.Client")
     def test_sends_fitted_body_with_severity(self, client_cls: Mock) -> None:
         client = client_cls.return_value.__enter__.return_value
 

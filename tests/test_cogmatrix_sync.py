@@ -20,11 +20,11 @@ from cogmatrix import (
 from pydantic import JsonValue
 from test_session import make_session
 
-from mxbiflow.cogsoma.camera_recording import CameraVideo, ExportError
-from mxbiflow.cogsoma.cogmatrix_sync import CogMatrixSync, PendingRun
-from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.archive.camera_recording import CameraVideo, ExportError
+from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, PendingRun
+from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
-from mxbiflow.cogsoma.run_end import (
+from mxbiflow.cogsoma.report.run_end import (
     END_SESSION,
     EXPORT_RECORDING,
     UPLOAD_RECORDING,
@@ -161,13 +161,16 @@ class CogMatrixSyncTests(unittest.TestCase):
         set_base_path(self.root)
         self.state = self.root / "state"
         self.fake = FakeCogMatrix()
-        code = patch("mxbiflow.cogsoma.cogmatrix_sync.code_version", return_value=CODE)
+        code = patch(
+            "mxbiflow.cogsoma.archive.cogmatrix_sync.code_version", return_value=CODE
+        )
         code.start()
         self.addCleanup(code.stop)
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.cogsoma.cogmatrix_sync.export_recording", side_effect=self.export
+            "mxbiflow.cogsoma.archive.cogmatrix_sync.export_recording",
+            side_effect=self.export,
         )
         export.start()
         self.addCleanup(export.stop)
