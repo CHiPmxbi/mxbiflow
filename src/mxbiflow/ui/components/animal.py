@@ -23,7 +23,7 @@ class AnimalOption(NamedTuple):
 
     id: str
     name: str
-    rfid_tags: tuple[str, ...]
+    rfid_tag: str
 
 
 class AnimalCard(CardFrame):
@@ -43,7 +43,7 @@ class AnimalCard(CardFrame):
         self._stage_order: tuple[str, ...] = ()
 
         self._animal_ids = [animal.id for animal in animals]
-        self._animal_tags = [animal.rfid_tags for animal in animals]
+        self._animal_tags = [animal.rfid_tag for animal in animals]
         self._animal_names = [animal.name for animal in animals]
 
         layout = QFormLayout(self)
@@ -55,7 +55,7 @@ class AnimalCard(CardFrame):
         self.combo_animal_name.currentIndexChanged.connect(self._on_animal_changed)
         layout.addRow(label_animal_name, self.combo_animal_name)
 
-        lable_animal_id = QLabel("rfid", self)
+        lable_animal_id = QLabel("RFID tag", self)
         self.line_animal_id = QLineEdit(self)
         self.line_animal_id.setReadOnly(True)
         self.line_animal_id.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -98,7 +98,7 @@ class AnimalCard(CardFrame):
             self.combo_level.setEnabled(False)
 
     def _sync_animal_id(self) -> None:
-        self.line_animal_id.setText(", ".join(self.rfid_tags()))
+        self.line_animal_id.setText(self.rfid_tag())
 
     def cogmatrix_id(self) -> str:
         index = self.combo_animal_name.currentIndex()
@@ -106,10 +106,10 @@ class AnimalCard(CardFrame):
             return ""
         return self._animal_ids[index]
 
-    def rfid_tags(self) -> tuple[str, ...]:
+    def rfid_tag(self) -> str:
         index = self.combo_animal_name.currentIndex()
         if index < 0 or index >= len(self._animal_tags):
-            return ()
+            return ""
         return self._animal_tags[index]
 
     def animal_name(self) -> str:
@@ -126,7 +126,7 @@ class AnimalCard(CardFrame):
         # A saved animal no longer offered stays visible, so saving can refuse it.
         if config.name and self.combo_animal_name.findText(config.name) < 0:
             self._animal_ids.append(config.cogmatrix_id)
-            self._animal_tags.append(config.rfid_tags)
+            self._animal_tags.append(config.rfid_tag)
             self.combo_animal_name.addItem(config.name)
         self.combo_animal_name.setCurrentText(config.name)
         self.combo_stage.setCurrentText(config.stage)
@@ -136,7 +136,7 @@ class AnimalCard(CardFrame):
     def result(self) -> AnimalConfig:
         return AnimalConfig(
             cogmatrix_id=self.cogmatrix_id(),
-            rfid_tags=self.rfid_tags(),
+            rfid_tag=self.rfid_tag(),
             name=self.animal_name(),
             stage=self.combo_stage.currentText(),
             level=int(self.combo_level.currentText())

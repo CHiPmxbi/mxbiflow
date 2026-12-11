@@ -80,8 +80,8 @@ class StageC(StageA):
 class UnknownAnimalTests(unittest.TestCase):
     def setUp(self) -> None:
         configs = (
-            AnimalConfig(name="fallback", stage="stage_a"),
-            AnimalConfig(name="identified", stage="stage_b"),
+            AnimalConfig(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
+            AnimalConfig(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
         animals = {
             config.name: Animal(
@@ -167,6 +167,7 @@ class ManualControlTests(unittest.TestCase):
         stage_order: tuple[str, ...] = (),
     ) -> tuple[Session, Animal]:
         animal_config = AnimalConfig(
+            rfid_tag="tag",
             name="animal-a",
             stage=stage,
             level=level,
@@ -299,8 +300,8 @@ class ManualControlTests(unittest.TestCase):
 class IdentityUpdateTests(unittest.TestCase):
     def setUp(self) -> None:
         configs = (
-            AnimalConfig(name="fallback", stage="stage_a"),
-            AnimalConfig(name="identified", stage="stage_b"),
+            AnimalConfig(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
+            AnimalConfig(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
         animals = {
             config.name: Animal(

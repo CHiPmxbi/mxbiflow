@@ -9,7 +9,6 @@ from pydantic import (
     SerializeAsAny,
     computed_field,
     field_serializer,
-    model_validator,
 )
 
 type ContextMap = dict[str, SerializeAsAny[BaseModel]]
@@ -38,9 +37,10 @@ class ContextState(BaseModel):
 class AnimalConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # The CogMatrix animal ID and current RFID tags from cogmote (#173).
+    # The CogMatrix animal ID from cogmote (#173).
     cogmatrix_id: str = ""
-    rfid_tags: tuple[str, ...] = ()
+    # An MXBI animal carries exactly one RFID tag (#300).
+    rfid_tag: str = Field(min_length=1)
     name: str = "mock"
     stage: str = "idle"
     level: int = Field(default=0, ge=0)
@@ -51,17 +51,6 @@ class AnimalConfig(BaseModel):
     # fields besides stage and level (#285).
     stage_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
     progress: dict[str, Any] = Field(default_factory=dict)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_rfid_id(cls, data: Any) -> Any:
-        # Session configs saved before #173 hold a single `rfid_id`.
-        if isinstance(data, dict) and "rfid_id" in data:
-            data = dict(data)
-            rfid_id = data.pop("rfid_id")
-            if rfid_id and "rfid_tags" not in data:
-                data["rfid_tags"] = (rfid_id,)
-        return data
 
     def with_progress(self, *, stage: str, level: int) -> AnimalConfig:
         return self.model_validate(
@@ -136,8 +125,8 @@ class Animal(ContextState):
 
     @computed_field
     @property
-    def rfid_tags(self) -> tuple[str, ...]:
-        return self.config.rfid_tags
+    def rfid_tag(self) -> str:
+        return self.config.rfid_tag
 
     @computed_field
     @property

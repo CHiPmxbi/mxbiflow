@@ -2,7 +2,7 @@
 
 cogmoteGO caches the device configuration from its heartbeat; the
 ``experiment`` key holds :class:`~mxbiflow.models.dto.ExperimentConfig`
-with the subjects enrolled on the device in CogMatrix, each with its RFID tags,
+with the subjects enrolled on the device in CogMatrix, each with its RFID tag,
 settings and current progress (cagelab/cogmote#344, #611). The rig never
 queries CogMatrix for them.
 """
@@ -69,9 +69,16 @@ def session_config_from_experiment(
     that does not track it, starts at level 0 of the experiment's only stage.
     Raises :class:`CogmoteConfigError` for stages the experiment does not
     register, progress ``progress_model`` rejects, progress on some subjects
-    only, per-subject entries in a stage configuration, and a fallback animal
-    the configuration does not have.
+    only, per-subject entries in a stage configuration, a fallback animal
+    the configuration does not have, and a subject without exactly one RFID
+    tag: an MXBI animal carries one (#300), though CogMatrix allows several.
     """
+    for subject in experiment.subjects:
+        if len(subject.rfid_tags) != 1:
+            raise CogmoteConfigError(
+                f"{subject.name or subject.id} must have exactly one RFID tag, "
+                f"has {len(subject.rfid_tags)}: {', '.join(subject.rfid_tags)}"
+            )
     names = [animal.name for animal in experiment.subjects]
     if len(set(names)) != len(names):
         raise CogmoteConfigError(f"animal names must be unique: {', '.join(names)}")
@@ -132,7 +139,7 @@ def session_config_from_experiment(
         start = starts[subject.id]
         return AnimalConfig(
             cogmatrix_id=subject.id,
-            rfid_tags=subject.rfid_tags,
+            rfid_tag=subject.rfid_tags[0],
             name=subject.name,
             stage=start.stage,
             level=start.level,
