@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pydantic import ValidationError
 
 from mxbiflow import __main__ as cli
-from mxbiflow.models.dto import (
+from mxbiflow.cogsoma.dto import (
     ExperimentConfig,
     Progress,
     experiment_config_schema,

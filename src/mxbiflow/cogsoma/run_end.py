@@ -18,10 +18,10 @@ from pydantic import BaseModel
 from pymotego import Broadcast, Client, State, Step
 from pymotego.errors import ProblemError
 
+from ..infra.post_processing import StageSummary, accuracy, summarize
 from ..models.session import Session
 from ..utils.logger import logger
 from .camera_recording import TrialMark
-from .post_processing import StageSummary, accuracy, summarize
 
 #: Broadcast that receives one summary per run.
 SUMMARY_BROADCAST = "run-summary"

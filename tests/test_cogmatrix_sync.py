@@ -20,18 +20,18 @@ from cogmatrix import (
 from pydantic import JsonValue
 from test_session import make_session
 
-from mxbiflow.core.path import set_base_path
-from mxbiflow.infra.camera_recording import CameraVideo, ExportError
-from mxbiflow.infra.cogmatrix_sync import CogMatrixSync, PendingRun
-from mxbiflow.infra.cogmote_config import CogmoteConfigError
-from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
-from mxbiflow.infra.run_end import (
+from mxbiflow.cogsoma.camera_recording import CameraVideo, ExportError
+from mxbiflow.cogsoma.cogmatrix_sync import CogMatrixSync, PendingRun
+from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.run_end import (
     END_SESSION,
     EXPORT_RECORDING,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
     RunEnd,
 )
+from mxbiflow.core.path import set_base_path
+from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
 from mxbiflow.models.session import Session
 
 PROTOCOL = "44444444-4444-4444-8444-444444444444"
@@ -154,13 +154,13 @@ class CogMatrixSyncTests(unittest.TestCase):
         set_base_path(self.root)
         self.state = self.root / "state"
         self.fake = FakeCogMatrix()
-        code = patch("mxbiflow.infra.cogmatrix_sync.code_version", return_value=CODE)
+        code = patch("mxbiflow.cogsoma.cogmatrix_sync.code_version", return_value=CODE)
         code.start()
         self.addCleanup(code.stop)
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.infra.cogmatrix_sync.export_recording", side_effect=self.export
+            "mxbiflow.cogsoma.cogmatrix_sync.export_recording", side_effect=self.export
         )
         export.start()
         self.addCleanup(export.stop)

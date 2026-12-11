@@ -7,9 +7,9 @@ from pydantic import BaseModel
 from mxbiflow.driver import MXBI
 from mxbiflow.driver.eyetracker.eyetracker import EyeSample
 
-from ..infra.camera_recording import TrialMark
+from ..cogsoma.camera_recording import TrialMark
+from ..cogsoma.trial_status import TrialPublisher
 from ..infra.timer import FrameTimer
-from ..infra.trial_status import TrialPublisher
 from ..models.session import Session
 from ..models.trial import split_record
 from .path import get_data_dir_path

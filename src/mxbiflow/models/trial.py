@@ -7,7 +7,7 @@ saved record).
 
 The hint for cogmote's live data table (cagelab/cogmote#432) is derived from
 :class:`TrialEvent` and the record model: field ``title``, and ``unit``,
-``decimals`` and :data:`~mxbiflow.models.dto.schema.COLUMN_MARKER` in ``json_schema_extra``::
+``decimals`` and :data:`~mxbiflow.cogsoma.dto.schema.COLUMN_MARKER` in ``json_schema_extra``::
 
     response_latency_ms: float | None = Field(
         None, title="Reaction time", json_schema_extra={"unit": "ms", "decimals": 0, **COLUMN}
@@ -20,8 +20,8 @@ from typing import Any, Union, get_args, get_origin
 from pydantic import BaseModel, Field, JsonValue
 from pydantic.fields import FieldInfo
 
+from ..cogsoma.dto.schema import COLUMN_MARKER
 from .animal import AnimalBaseInfo
-from .dto.schema import COLUMN_MARKER
 
 HINT_VERSION = 1
 

@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
-from .dto.schema import LEVELS_MARKER
+from ..cogsoma.dto.schema import LEVELS_MARKER
 
 # Level IDs are JSON object keys, so the schema describes them as digit strings.
 type LevelID = Annotated[

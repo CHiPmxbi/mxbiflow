@@ -43,7 +43,7 @@ refused either way, because cogmote sent that start the progress from before
 the run. The run's other uploads follow in the background of the next start.
 
 :meth:`CogMatrixSync.finish` reports its progress as run end steps
-(:class:`~mxbiflow.infra.run_end.RunEnd`), recordings in bytes.
+(:class:`~mxbiflow.cogsoma.run_end.RunEnd`), recordings in bytes.
 """
 
 import json
@@ -178,7 +178,7 @@ class CogMatrixSync:
     def record_pending_progress(self) -> None:
         """Record progress that earlier completed runs left unrecorded.
 
-        Raises :class:`~mxbiflow.infra.cogmote_config.CogmoteConfigError`
+        Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError`
         whenever there was any, so this start, configured with the progress from
         before those runs, does not run: the next start gets the recorded one.
         The records are kept until CogMatrix has the progress. An unreadable

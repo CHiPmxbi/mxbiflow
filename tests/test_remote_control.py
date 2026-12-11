@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 from pydantic import BaseModel, Field, JsonValue
 from pymotego import Command, CommandDescription
 
+from mxbiflow.cogsoma.remote_control import RemoteControl, builtin_commands
 from mxbiflow.commands import CommandRegistry, Reply
-from mxbiflow.gameloop.remote_control import RemoteControl, builtin_commands
 
 
 class FakeScheduler:

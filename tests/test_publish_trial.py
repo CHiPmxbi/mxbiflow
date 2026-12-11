@@ -7,9 +7,9 @@ from unittest.mock import Mock
 from pydantic import BaseModel
 from test_session import make_session
 
+from mxbiflow.cogsoma.camera_recording import segment_start, write_subtitles
+from mxbiflow.cogsoma.run_end import run_summary
 from mxbiflow.core.context import MXBIFlow
-from mxbiflow.infra.camera_recording import segment_start, write_subtitles
-from mxbiflow.infra.run_end import run_summary
 from mxbiflow.models import AnimalBaseInfo
 
 

@@ -12,7 +12,7 @@ from threading import Thread
 import pygame
 from pymotego import Step
 
-from ..infra.run_end import RunEnd, RunSummary
+from ..cogsoma.run_end import RunEnd, RunSummary
 from ..utils.logger import logger
 
 _FPS = 5

@@ -10,22 +10,19 @@ from threading import Thread
 from cyclopts import App, Parameter
 
 from .bootstrap import RunConfig, cogmote_run_config, init_gameloop, local_run_config
-from .core.config_store import InvalidConfigError
-from .core.context import MXBIFlow, get_mxbiflow
-from .core.path import get_base_path
-from .infra.camera_recording import (
+from .cogsoma.camera_recording import (
     CameraRecording,
     CameraStartError,
     CameraVideo,
     export_recording,
 )
-from .infra.cogmatrix_sync import CogMatrixSync
-from .infra.cogmote_config import CogmoteConfigError
-from .infra.crash_report import send_crash_report
-from .infra.manifest import describe, experiment_name
-from .infra.notify import notify
-from .infra.post_processing import build_session_report, deliver_session_report
-from .infra.run_end import (
+from .cogsoma.cogmatrix_sync import CogMatrixSync
+from .cogsoma.cogmote_config import CogmoteConfigError
+from .cogsoma.crash_report import send_crash_report
+from .cogsoma.dto import CogMatrixSession, Progress
+from .cogsoma.manifest import describe, experiment_name
+from .cogsoma.notify import notify
+from .cogsoma.run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
     EXPORT_RECORDING,
@@ -36,8 +33,11 @@ from .infra.run_end import (
     RunEnd,
     run_summary,
 )
-from .infra.trial_status import clear_trials
-from .models.dto import CogMatrixSession, Progress
+from .cogsoma.trial_status import clear_trials
+from .core.config_store import InvalidConfigError
+from .core.context import MXBIFlow, get_mxbiflow
+from .core.path import get_base_path
+from .infra.post_processing import build_session_report, deliver_session_report
 from .models.session import Session
 from .scene import SceneManager
 from .ui import run_wizard
@@ -108,7 +108,7 @@ def run_experiment(
       start, such as an unknown stage, the run is sent as a critical
       notification and exits with status 1. Each subject starts from the
       progress and settings cogmote sent, validated with ``progress_model``
-      (a subclass of :class:`~mxbiflow.models.dto.Progress` for an
+      (a subclass of :class:`~mxbiflow.cogsoma.dto.Progress` for an
       experiment with its own progress fields); nothing is kept locally (#285).
       Progress a completed run could not record in CogMatrix blocks the next
       start: it is written, and the start refused and notified either way
@@ -123,7 +123,7 @@ def run_experiment(
     The rest describes a run from cogmote.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
-    with ``cogmatrix_session`` (a :class:`~mxbiflow.models.dto.CogMatrixSession`) the
+    with ``cogmatrix_session`` (a :class:`~mxbiflow.cogsoma.dto.CogMatrixSession`) the
     session is created once the game loop is set up (:class:`CogMatrixSync`),
     ended and given the files the experiment named (``DataLogger(upload=True)``,
     ``MXBIFlow.upload_file``) and the session snapshot when the game loop quits;
@@ -140,10 +140,10 @@ def run_experiment(
 
     After the game loop, the run summary and the steps after it (CogMatrix,
     the report) are reported to cogmote and shown on the rig screen without a
-    confirm step (:mod:`mxbiflow.infra.run_end`). The report is sent when the
+    confirm step (:mod:`mxbiflow.cogsoma.run_end`). The report is sent when the
     session config's ``send_email`` asks for it, however the run ended.
 
-    ``--describe`` prints the experiment manifest (:mod:`mxbiflow.infra.manifest`)
+    ``--describe`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.manifest`)
     and returns without a window, hardware or run.
     """
     flags = _parse_flags(argv)

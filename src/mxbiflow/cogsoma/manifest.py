@@ -13,14 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from ..driver import MXBIModel
-from ..models.dto import (
+from ..models.stage_config import DEFAULT_KEY
+from ..scene import Scene, SceneManager
+from ..scene.idle.idle import IDLE
+from .dto import (
     Progress,
     experiment_config_schema,
     inlined_json_schema,
 )
-from ..models.stage_config import DEFAULT_KEY
-from ..scene import Scene, SceneManager
-from ..scene.idle.idle import IDLE
 
 MANIFEST_VERSION = 2
 
