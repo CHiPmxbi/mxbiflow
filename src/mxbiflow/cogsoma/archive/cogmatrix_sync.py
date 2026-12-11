@@ -45,7 +45,7 @@ refused either way, because cogmote sent that start the progress from before
 the run. The run's other uploads follow in the background of the next start.
 
 :meth:`CogMatrixSync.finish` reports its progress as run end steps
-(:class:`~mxbiflow.cogsoma.run_end.RunEnd`), recordings in bytes.
+(:class:`~mxbiflow.cogsoma.report.run_end.RunEnd`), recordings in bytes.
 """
 
 import json
@@ -72,14 +72,13 @@ from cogmatrix.transfer import STORAGE_TIMEOUT
 from pydantic import BaseModel, Field, JsonValue
 from pymotego import Client
 
-from ..core.path import get_base_path, get_internal_state_path
-from ..models.session import SNAPSHOT_ASSET, Session
-from ..utils.logger import logger
-from .camera_recording import CameraVideo, export_recording
-from .cogmote_config import CogmoteConfigError, subject_ids, tracks_progress
-from .dto.cogmatrix import CogMatrixSession
-from .dto.cogmote import ExperimentSubject
-from .run_end import (
+from ...core.path import get_base_path, get_internal_state_path
+from ...models.session import SNAPSHOT_ASSET, Session
+from ...utils.logger import logger
+from ..config.cogmote_config import CogmoteConfigError, subject_ids, tracks_progress
+from ..dto.cogmatrix import CogMatrixSession
+from ..dto.cogmote import ExperimentSubject
+from ..report.run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
     EXPORT_RECORDING,
@@ -87,6 +86,7 @@ from .run_end import (
     UPLOAD_RESULTS,
     RunEnd,
 )
+from .camera_recording import CameraVideo, export_recording
 
 type ClientFactory = Callable[[str, httpx.Client], CogMatrixClient]
 """Builds a client for the endpoint that sends file bytes with the given storage client."""
@@ -182,7 +182,7 @@ class CogMatrixSync:
     def record_pending_progress(self) -> None:
         """Record progress that earlier completed runs left unrecorded.
 
-        Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError`
+        Raises :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError`
         whenever there was any, so this start, configured with the progress from
         before those runs, does not run: the next start gets the recorded one.
         The records are kept until CogMatrix has the progress. An unreadable
@@ -219,7 +219,7 @@ class CogMatrixSync:
         """Record the started run and create its CogMatrix session.
 
         ``cogmatrix_session`` is the experiment's declaration. Raises
-        :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` when an
+        :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when an
         animal of the run is not a subject of the cogmote experiment, so its
         progress could not be recorded.
         """

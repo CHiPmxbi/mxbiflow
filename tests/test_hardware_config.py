@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
-from mxbiflow.cogsoma.hardware_config import (
+from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.config.hardware_config import (
     cogmote_device_name,
     cogmote_hardware_config,
 )

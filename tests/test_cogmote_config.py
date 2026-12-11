@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-from mxbiflow.cogsoma.cogmote_config import (
+from mxbiflow.cogsoma.config.cogmote_config import (
     CogmoteConfigError,
     experiment_config,
     read_cogmote_config,

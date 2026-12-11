@@ -12,8 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
+from mxbiflow.cogsoma.config.hardware_config import cogmote_hardware_config
 from mxbiflow.cogsoma.dto.schema import inlined_json_schema
-from mxbiflow.cogsoma.hardware_config import cogmote_hardware_config
 from mxbiflow.core.path import get_mxbi_config_path, set_base_path
 from mxbiflow.driver import MXBIModel, build_mxbi
 from mxbiflow.driver.audioplayer import AudioPlayer, PlayStatus, PureToneUnit

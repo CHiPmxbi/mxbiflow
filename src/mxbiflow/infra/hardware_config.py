@@ -2,7 +2,7 @@
 
 A local run reads the experiment's own ``config/mxbi.json``, which the
 wizard's MXBI panel edits. A run from cogmote takes cogmote's hardware preset
-instead (:mod:`mxbiflow.cogsoma.hardware_config`).
+instead (:mod:`mxbiflow.cogsoma.config.hardware_config`).
 """
 
 from pydantic import ValidationError

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from pymotego import Heading, KeyValue, Paragraph, Stats, Table
 
-from mxbiflow.cogsoma.session_report import (
+from mxbiflow.cogsoma.report.session_report import (
     SessionReport,
     build_session_report,
     deliver_session_report,
@@ -147,8 +147,8 @@ class SessionReportTests(unittest.TestCase):
         blocks = session_overview(_summary([]))
         self.assertFalse(any(isinstance(block, Table) for block in blocks))
 
-    @patch("mxbiflow.cogsoma.session_report.session_overview")
-    @patch("mxbiflow.cogsoma.session_report.summarize")
+    @patch("mxbiflow.cogsoma.report.session_report.session_overview")
+    @patch("mxbiflow.cogsoma.report.session_report.summarize")
     def test_build_is_the_fixed_part(self, summarize_: Mock, overview: Mock) -> None:
         summarize_.return_value = _summary([])
         overview.return_value = [Paragraph("Session #3")]
@@ -167,7 +167,7 @@ class SessionReportTests(unittest.TestCase):
             ),
         )
 
-    @patch("mxbiflow.cogsoma.session_report.Client")
+    @patch("mxbiflow.cogsoma.report.session_report.Client")
     def test_deliver_reports_through_cogmotego(self, client: Mock) -> None:
         report_ = client.return_value.__enter__.return_value.report
         report_.return_value.url = "https://mote/r/1"
@@ -187,7 +187,7 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(accuracy(trials, "m2"), 0.0)
         self.assertIsNone(accuracy(trials, "m3"))
 
-    @patch("mxbiflow.cogsoma.session_report.Client")
+    @patch("mxbiflow.cogsoma.report.session_report.Client")
     def test_deliver_failure_is_raised(self, client: Mock) -> None:
         client.return_value.__enter__.return_value.report.side_effect = RuntimeError(
             "503"

@@ -12,9 +12,9 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import platform, python_version
 
-from ..core.path import get_default_log_file_path
-from ..models.session import Session
-from ..utils.logger import logger
+from ...core.path import get_default_log_file_path
+from ...models.session import Session
+from ...utils.logger import logger
 from .notify import MAX_BODY_BYTES, notify
 
 

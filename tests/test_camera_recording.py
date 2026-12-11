@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import httpx
 
-from mxbiflow.cogsoma.camera_recording import (
+from mxbiflow.cogsoma.archive.camera_recording import (
     CameraRecording,
     CameraStartError,
     CameraVideo,

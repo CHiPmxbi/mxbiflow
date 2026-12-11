@@ -12,12 +12,12 @@ from collections.abc import Mapping, Sequence
 from pydantic import ValidationError
 from pymotego import Client
 
-from ..models.animal import AnimalConfig
-from ..models.progress import Progress
-from ..models.session import SessionConfig
-from ..models.stage_config import DEFAULT_KEY
-from ..scene.idle.idle import IDLE
-from .dto.cogmote import ExperimentConfig, ExperimentSubject
+from ...models.animal import AnimalConfig
+from ...models.progress import Progress
+from ...models.session import SessionConfig
+from ...models.stage_config import DEFAULT_KEY
+from ...scene.idle.idle import IDLE
+from ..dto.cogmote import ExperimentConfig, ExperimentSubject
 
 
 class CogmoteConfigError(Exception):

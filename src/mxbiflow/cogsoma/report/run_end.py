@@ -16,9 +16,9 @@ from threading import Lock
 from pymotego import Broadcast, Client, State, Step
 from pymotego.errors import ProblemError
 
-from ..infra.post_processing import RunSummary
-from ..models.session import Session
-from ..utils.logger import logger
+from ...infra.post_processing import RunSummary
+from ...models.session import Session
+from ...utils.logger import logger
 
 #: Broadcast that receives one summary per run.
 SUMMARY_BROADCAST = "run-summary"
