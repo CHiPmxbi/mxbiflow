@@ -8,7 +8,6 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-from mxbiflow.bootstrap import cogmote_run_config
 from mxbiflow.cogsoma.cogmote_config import (
     CogmoteConfigError,
     experiment_config,
@@ -17,7 +16,8 @@ from mxbiflow.cogsoma.cogmote_config import (
     subject_ids,
     tracks_progress,
 )
-from mxbiflow.cogsoma.dto import ExperimentConfig, RecordingConfig
+from mxbiflow.cogsoma.dto.cogmote import ExperimentConfig, RecordingConfig
+from mxbiflow.cogsoma.run import cogmote_run_config
 from mxbiflow.core.path import get_config_session_path, set_base_path
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.models.progress import Progress
@@ -311,7 +311,7 @@ class CogmoteRunConfigTests(unittest.TestCase):
             },
         }
 
-        with patch("mxbiflow.bootstrap.cogmote_hardware_config"):
+        with patch("mxbiflow.cogsoma.run.cogmote_hardware_config"):
             run = cogmote_run_config(("idle", "detect"), client(config))
 
         self.assertIsNone(run.store)

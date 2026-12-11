@@ -4,18 +4,20 @@ from unittest.mock import MagicMock, Mock, patch
 
 from pymotego import Heading, KeyValue, Paragraph, Stats, Table
 
-from mxbiflow.cogsoma.camera_recording import TrialMark
-from mxbiflow.infra.post_processing import (
-    AnimalSummary,
+from mxbiflow.cogsoma.session_report import (
     SessionReport,
-    SessionSummary,
-    StageSummary,
-    accuracy,
     build_session_report,
     deliver_session_report,
     session_overview,
+)
+from mxbiflow.infra.post_processing import (
+    AnimalSummary,
+    SessionSummary,
+    StageSummary,
+    accuracy,
     summarize,
 )
+from mxbiflow.models.trial import TrialMark
 
 
 def _summary(animals: list[AnimalSummary]) -> SessionSummary:
@@ -145,8 +147,8 @@ class SessionReportTests(unittest.TestCase):
         blocks = session_overview(_summary([]))
         self.assertFalse(any(isinstance(block, Table) for block in blocks))
 
-    @patch("mxbiflow.infra.post_processing.session_overview")
-    @patch("mxbiflow.infra.post_processing.summarize")
+    @patch("mxbiflow.cogsoma.session_report.session_overview")
+    @patch("mxbiflow.cogsoma.session_report.summarize")
     def test_build_is_the_fixed_part(self, summarize_: Mock, overview: Mock) -> None:
         summarize_.return_value = _summary([])
         overview.return_value = [Paragraph("Session #3")]
@@ -165,7 +167,7 @@ class SessionReportTests(unittest.TestCase):
             ),
         )
 
-    @patch("mxbiflow.infra.post_processing.Client")
+    @patch("mxbiflow.cogsoma.session_report.Client")
     def test_deliver_reports_through_cogmotego(self, client: Mock) -> None:
         report_ = client.return_value.__enter__.return_value.report
         report_.return_value.url = "https://mote/r/1"
@@ -185,7 +187,7 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(accuracy(trials, "m2"), 0.0)
         self.assertIsNone(accuracy(trials, "m3"))
 
-    @patch("mxbiflow.infra.post_processing.Client")
+    @patch("mxbiflow.cogsoma.session_report.Client")
     def test_deliver_failure_is_raised(self, client: Mock) -> None:
         client.return_value.__enter__.return_value.report.side_effect = RuntimeError(
             "503"

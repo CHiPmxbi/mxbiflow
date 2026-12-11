@@ -10,18 +10,15 @@ stops the run from finishing.
 """
 
 import time
-from collections.abc import Iterable, Sequence
-from datetime import datetime
+from collections.abc import Iterable
 from threading import Lock
 
-from pydantic import BaseModel
 from pymotego import Broadcast, Client, State, Step
 from pymotego.errors import ProblemError
 
-from ..infra.post_processing import StageSummary, accuracy, summarize
+from ..infra.post_processing import RunSummary
 from ..models.session import Session
 from ..utils.logger import logger
-from .camera_recording import TrialMark
 
 #: Broadcast that receives one summary per run.
 SUMMARY_BROADCAST = "run-summary"
@@ -42,45 +39,6 @@ LABELS = {
 
 #: Steps that a CogMatrix sync retries at the next start.
 COGMATRIX_STEPS = (END_SESSION, UPLOAD_RESULTS, EXPORT_RECORDING, UPLOAD_RECORDING)
-
-
-class AnimalRun(BaseModel):
-    name: str
-    trials: int
-    accuracy: float | None
-    """Correct among the trials that count, as the trial status reports it."""
-    duration_seconds: float
-    stages: list[StageSummary]
-
-
-class RunSummary(BaseModel):
-    """What a run did, per animal."""
-
-    session_id: int
-    started_at: datetime | None
-    ended_at: datetime | None
-    duration_seconds: float
-    animals: list[AnimalRun]
-
-
-def run_summary(session: Session, trials: Sequence[TrialMark]) -> RunSummary:
-    summary = summarize(session)
-    return RunSummary(
-        session_id=summary.session_id,
-        started_at=summary.start_at,
-        ended_at=summary.end_at,
-        duration_seconds=summary.duration_seconds,
-        animals=[
-            AnimalRun(
-                name=animal.name,
-                trials=animal.total_trials,
-                accuracy=accuracy(trials, animal.name),
-                duration_seconds=animal.total_duration_seconds,
-                stages=animal.stages,
-            )
-            for animal in summary.animals
-        ],
-    )
 
 
 class CogmoteStatus:
@@ -122,9 +80,7 @@ class RunEnd:
 
     Steps are updated from the thread that runs them; :attr:`steps` may be
     read from any thread. Byte progress is sent at most every
-    ``interval_s``; every other change is sent at once. Only a run
-    ``from_cogmote`` sends them; a local run's steps are only shown on the rig
-    screen.
+    ``interval_s``; every other change is sent at once.
     """
 
     def __init__(
@@ -132,14 +88,12 @@ class RunEnd:
         names: Iterable[str],
         *,
         client: Client | None = None,
-        from_cogmote: bool = True,
         interval_s: float = 1.0,
     ) -> None:
         self._lock = Lock()
         self._steps = [
             Step(name=n, label=LABELS.get(n), state="waiting") for n in names
         ]
-        self._from_cogmote = from_cogmote
         self._client = client if client is not None else Client()
         self._interval_s = interval_s
         self._sent_at = 0.0
@@ -221,8 +175,6 @@ class RunEnd:
         return True
 
     def _send(self, state: State) -> None:
-        if not self._from_cogmote:
-            return
         self._sent_at = time.monotonic()
         try:
             self._client.patch_status(state=state, steps=self.steps)

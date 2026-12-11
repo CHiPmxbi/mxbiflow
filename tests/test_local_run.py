@@ -15,7 +15,8 @@ import pygame
 from pygame import Event, Surface
 from PySide6.QtWidgets import QApplication
 
-from mxbiflow import core, run
+from mxbiflow import core, local_run, run
+from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.core.config_store import ConfigStore, InvalidConfigError
 from mxbiflow.core.context import get_mxbiflow
 from mxbiflow.core.path import (
@@ -128,17 +129,17 @@ class LocalRunTests(TemporaryHome):
             connections.append(address)
             raise OSError("local runs make no request")
 
-        show_run_end = run.show_run_end
+        show_run_end = local_run.show_run_end
         summaries: list[Any] = []
 
-        def show(summary: Any, steps: run.RunEnd, work: Any, **kwargs: Any) -> None:
+        def show(summary: Any, work: Any, **kwargs: Any) -> None:
             summaries.append(summary)
-            show_run_end(summary, steps, work, **{**kwargs, "hold_s": 0.0})
+            show_run_end(summary, work, **{**kwargs, "hold_s": 0.0})
 
         cogmatrix = Mock()
         with (
-            patch.object(run, "run_wizard", return_value=True),
-            patch.object(run, "show_run_end", show),
+            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(local_run, "show_run_end", show),
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
             patch.object(core.context, "_current_mxbiflow", None),
@@ -161,9 +162,9 @@ class LocalRunTests(TemporaryHome):
     def test_a_crash_is_raised_without_a_notification(self) -> None:
         self.write(get_mxbi_config_path(), HARDWARE)
         with (
-            patch.object(run, "run_wizard", return_value=True),
-            patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
-            patch.object(run, "send_crash_report") as send_crash_report,
+            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(local_run, "init_gameloop", side_effect=ValueError("boom")),
+            patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
         ):
             run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
@@ -172,8 +173,8 @@ class LocalRunTests(TemporaryHome):
 
     def test_a_missing_hardware_file_exits_1_without_a_notification(self) -> None:
         with (
-            patch.object(run, "run_wizard", return_value=True),
-            patch.object(run, "notify") as notify,
+            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
             run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
@@ -185,7 +186,7 @@ class LocalRunTests(TemporaryHome):
         self.write(get_mxbi_config_path(), {"screen_size": "big"})
         with (
             patch("mxbiflow.ui.wizard.require_application"),
-            patch.object(run, "notify") as notify,
+            patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
             run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())

@@ -17,7 +17,8 @@ from ..models.progress import Progress
 from ..models.stage_config import DEFAULT_KEY
 from ..scene import Scene, SceneManager
 from ..scene.idle.idle import IDLE
-from .dto import experiment_config_schema, inlined_json_schema
+from .dto.cogmote import experiment_config_schema
+from .dto.schema import inlined_json_schema
 
 MANIFEST_VERSION = 2
 

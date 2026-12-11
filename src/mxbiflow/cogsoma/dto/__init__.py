@@ -1,25 +1,5 @@
-"""Data mxbiflow exchanges with cogmote and CogMatrix."""
+"""Data mxbiflow exchanges with cogmote and CogMatrix.
 
-from .cogmatrix import CogMatrixSession
-from .cogmote import (
-    CogMatrixRef,
-    ExperimentConfig,
-    ExperimentParameters,
-    ExperimentSubject,
-    RecordingConfig,
-    SubjectSettings,
-    experiment_config_schema,
-)
-from .schema import inlined_json_schema
-
-__all__ = [
-    "CogMatrixRef",
-    "CogMatrixSession",
-    "ExperimentConfig",
-    "ExperimentParameters",
-    "ExperimentSubject",
-    "RecordingConfig",
-    "SubjectSettings",
-    "experiment_config_schema",
-    "inlined_json_schema",
-]
+Import from the submodules: ``cogmote`` (the experiment config), ``cogmatrix``
+(the session) and ``schema`` (the JSON Schema helpers any module may use).
+"""

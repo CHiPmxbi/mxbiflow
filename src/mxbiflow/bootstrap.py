@@ -1,22 +1,21 @@
-import socket
-from collections.abc import Sequence
+"""Build a run from its configuration, whatever the configuration's source (#301).
+
+The launch adapters, the local one (:mod:`mxbiflow.local_run`) and the one for
+runs from cogmote (:mod:`mxbiflow.cogsoma.run`), build a :class:`RunConfig` and
+pass it to :func:`init_gameloop`; the run never learns where it came from.
+"""
+
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from pymotego import Client
-
-from .cogsoma.cogmote_config import (
-    experiment_config,
-    read_cogmote_config,
-    session_config_from_experiment,
-)
-from .cogsoma.hardware_config import cogmote_device_name, cogmote_hardware_config
+from .commands import CommandRegistry
 from .core.config_store import ConfigStore
-from .core.path import get_config_session_path, get_runtime_state_path
+from .core.context import TrialPublisher
+from .core.path import get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
 from .gameloop.detector_bridge import DetectorBridge
-from .gameloop.game import Game
-from .infra.hardware_config import local_hardware_config
+from .gameloop.game import Game, RemoteControl
 from .models.animal import Animal, StageState
 from .models.progress import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
@@ -28,63 +27,21 @@ from .utils.logger import logger
 class RunConfig:
     """Everything a run is configured with, from one source.
 
-    A run ``from_cogmote`` keeps each animal's progress in memory and records
-    it in CogMatrix (#285); a local run makes no request to cogmoteGO or
-    CogMatrix, and keeps it in ``store``, the local session file.
+    ``store`` keeps each animal's progress as it changes; without one it stays
+    in memory. ``uploads_results`` lets the experiment name files to upload
+    with the run's results. ``trial_publisher`` and ``remote_control`` build
+    the optional parts of the run: one reports each trial, the other runs
+    commands from outside the rig; a run without them does neither.
     """
 
     session: SessionConfig
     hardware: MXBIModel
     device_name: str
-    from_cogmote: bool
     store: ConfigStore[SessionConfig] | None = None
     progress_model: type[Progress] = Progress
-
-
-def cogmote_run_config(
-    stages: Sequence[str],
-    client: Client | None = None,
-    *,
-    progress_model: type[Progress] = Progress,
-) -> RunConfig:
-    """Return the configuration of a run from cogmote, read from cogmoteGO.
-
-    Raises :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` (or its
-    :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`) when cogmoteGO
-    is unreachable, has no experiment, hardware preset or device name, or sends
-    one that cannot start a run.
-    """
-    config = read_cogmote_config(client)
-    hardware = cogmote_hardware_config(config)
-    device_name = cogmote_device_name(config)
-    session = session_config_from_experiment(
-        experiment_config(config), stages=stages, progress_model=progress_model
-    )
-    return RunConfig(
-        session=session,
-        hardware=hardware,
-        device_name=device_name,
-        from_cogmote=True,
-        progress_model=progress_model,
-    )
-
-
-def local_run_config() -> RunConfig:
-    """Return the configuration of a local run: the experiment's own files.
-
-    Raises :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`
-    without a usable ``config/mxbi.json``, and
-    :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
-    session file.
-    """
-    store = ConfigStore(get_config_session_path(), SessionConfig)
-    return RunConfig(
-        session=store.value,
-        hardware=local_hardware_config(),
-        device_name=socket.gethostname(),
-        from_cogmote=False,
-        store=store,
-    )
+    uploads_results: bool = False
+    trial_publisher: Callable[[Session], TrialPublisher] | None = None
+    remote_control: Callable[[CommandRegistry], RemoteControl] | None = None
 
 
 def init_gameloop(
@@ -98,7 +55,7 @@ def init_gameloop(
     scene_manager : SceneManager
         The scene manager instance to be used by the game.
     config : RunConfig
-        The run's configuration, from cogmote or local.
+        The run's configuration, from whichever source.
     max_fps : int, optional
         Maximum frames per second for the game loop. Must be >= 1.
 
@@ -120,6 +77,7 @@ def init_gameloop(
         device_name=config.device_name,
     )
     session.set_progress_model(config.progress_model)
+    session.set_uploads_results(config.uploads_results)
 
     animals_map = {
         animal.config.rfid_tag: animal.config.name
@@ -133,7 +91,8 @@ def init_gameloop(
         detector_bridge,
         mxbi,
         max_fps=max_fps,
-        from_cogmote=config.from_cogmote,
+        trial_publisher=config.trial_publisher,
+        remote_control=config.remote_control,
     )
 
 

@@ -15,6 +15,8 @@ The hint for cogmote's live data table (cagelab/cogmote#432) is derived from
 """
 
 import types
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Union, get_args, get_origin
 
 from pydantic import BaseModel, Field, JsonValue
@@ -134,3 +136,23 @@ def _model(annotation: Any) -> type[BaseModel] | None:
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation
     return None
+
+
+@dataclass(frozen=True)
+class TrialMark:
+    """A finished trial for the subtitles, stamped with the rig's clock."""
+
+    at: datetime
+    animal: str
+    stage: str
+    level: int
+    trial_id: int
+    correct: bool | None
+
+    @property
+    def text(self) -> str:
+        result = {True: "correct", False: "incorrect", None: "-"}[self.correct]
+        return (
+            f"trial {self.trial_id} | {self.animal} | "
+            f"{self.stage}@{self.level} | {result}"
+        )

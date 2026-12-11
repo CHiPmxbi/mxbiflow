@@ -77,7 +77,8 @@ from ..models.session import SNAPSHOT_ASSET, Session
 from ..utils.logger import logger
 from .camera_recording import CameraVideo, export_recording
 from .cogmote_config import CogmoteConfigError, subject_ids, tracks_progress
-from .dto import CogMatrixSession, ExperimentSubject
+from .dto.cogmatrix import CogMatrixSession
+from .dto.cogmote import ExperimentSubject
 from .run_end import (
     COGMATRIX_STEPS,
     END_SESSION,

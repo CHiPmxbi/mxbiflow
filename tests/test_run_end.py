@@ -6,15 +6,15 @@ from unittest.mock import Mock, patch
 import pygame
 from test_session import make_session
 
-from mxbiflow.cogsoma.camera_recording import TrialMark
 from mxbiflow.cogsoma.run_end import (
     SEND_REPORT,
     SUMMARY_BROADCAST,
     UPLOAD_RECORDING,
     CogmoteStatus,
     RunEnd,
-    run_summary,
 )
+from mxbiflow.infra.post_processing import run_summary
+from mxbiflow.models.trial import TrialMark
 from mxbiflow.ui.run_end_screen import draw, show_run_end
 
 
@@ -138,7 +138,6 @@ class RunEndScreenTests(unittest.TestCase):
         work = Mock()
         show_run_end(
             run_summary(make_session(), []),
-            RunEnd([], client=Mock()),
             work,
             size=(320, 240),
             fullscreen=False,
