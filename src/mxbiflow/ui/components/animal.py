@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (
@@ -40,6 +40,7 @@ class AnimalCard(CardFrame):
 
         self._stage_level_tables = stage_level_tables
         self._stage_order: tuple[str, ...] = ()
+        self._stages: dict[str, dict[str, Any]] = {}
 
         self._animal_tags = [animal.rfid_tag for animal in animals]
         self._animal_names = [animal.name for animal in animals]
@@ -115,6 +116,8 @@ class AnimalCard(CardFrame):
 
     def load_config(self, config: AnimalConfig) -> None:
         self._stage_order = config.stage_order
+        # Not edited in the wizard; kept so saving does not drop them (#307).
+        self._stages = config.stages
         # A saved animal no longer offered stays visible, so saving can refuse it.
         if config.name and self.combo_animal_name.findText(config.name) < 0:
             self._animal_tags.append(config.rfid_tag)
@@ -133,4 +136,5 @@ class AnimalCard(CardFrame):
             if self.combo_level.currentText()
             else 0,
             stage_order=self._stage_order,
+            stages=self._stages,
         )

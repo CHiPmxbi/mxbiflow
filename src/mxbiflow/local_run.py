@@ -3,7 +3,9 @@
 The local launch adapter reads ``db.json``, ``config/session.json`` and
 ``config/mxbi.json`` through the wizard, and makes no request to cogmoteGO: no
 status, trials, summary, command proxy, CogMatrix, camera, report or
-notification. Trial data goes to the data directory as usual and the rig screen
+notification. A completed run writes each animal's configuration, the stage,
+level and own defaults its next run starts from, back to
+``config/session.json`` (#307); a crashed run writes nothing. Trial data goes to the data directory as usual and the rig screen
 shows the summary. An invalid file is logged and exits with status 1; a crash
 is logged and raised.
 """
@@ -58,6 +60,7 @@ def run_locally(
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         game.play()
         mxbiflow = get_mxbiflow()
+        mxbiflow.session.save_animal_configs()
         screen = mxbiflow.mxbi.screen_size
         show_run_end(
             run_summary(mxbiflow.session, mxbiflow.trials),

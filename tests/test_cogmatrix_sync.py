@@ -37,24 +37,19 @@ from mxbiflow.models.session import Session
 
 PROTOCOL = "44444444-4444-4444-8444-444444444444"
 REPOSITORY = "55555555-5555-4555-8555-555555555555"
+START: dict[str, JsonValue] = {"stage": "s", "level": 1}
 CONFIG: dict[str, JsonValue] = {
     "device": {"code": "mxbi3", "name": "mxbi3", "kind": "mxbi"},
     "animal": None,
     "experiment": {
         "protocol": {"id": PROTOCOL, "name": "Habituation"},
         "repository": {"id": REPOSITORY, "name": "Lab S3"},
-        "subjects": [{"id": "a1", "name": "animal-1"}],
+        "subjects": [{"id": "a1", "name": "animal-1", "config": START}],
     },
     "operator": {"issuer": "https://id.example", "subject": "s-1", "name": "R"},
     "cogmatrix": {"url": "https://matrix.example/api/graphql"},
 }
-TRACKED: dict[str, JsonValue] = {
-    **CONFIG,
-    "experiment": {
-        **CONFIG["experiment"],  # type: ignore[dict-item]
-        "subjects": [{"id": "a1", "name": "animal-1", "progress": {"stage": "s"}}],
-    },
-}
+SUBJECT_CONFIGS = {"a1": {"stage": "s", "level": 2, "stages": {"s": {"p1": 0.4}}}}
 COGMATRIX_SESSION = CogMatrixSession()
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
@@ -110,10 +105,6 @@ class FakeCogMatrix:
     def end(self, input: Any) -> None:
         self._record("end", input)
 
-    def execute(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        self._record("end_with_progress", {"query": query, **variables})
-        return {}
-
     def upload_data(
         self,
         session_id: UUID,
@@ -145,7 +136,9 @@ class FakeCogMatrix:
             for hook in self.storage.event_hooks["response"]:
                 hook(httpx.Response(200, request=request))
             self.arrived.add(name)
-            self.uploads.append({"name": name, "path": path})
+            self.uploads.append(
+                {"name": name, "path": path, "content": Path(path).read_bytes()}
+            )
         if self.mismatch & set(named):
             files = [
                 SimpleNamespace(name=n, outcome=SessionFileOutcome.MISMATCH)
@@ -190,6 +183,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix: CogMatrixSync,
         camera_video: CameraVideo | None = None,
         steps: RunEnd | None = None,
+        subject_configs: dict[str, Any] | None = None,
     ) -> Session:
         session = make_session()
         session.start(self.root / "data")
@@ -199,7 +193,12 @@ class CogMatrixSyncTests(unittest.TestCase):
             {"trial": 1}
         )
         session.end()
-        cogmatrix.finish(session, camera_video=camera_video, steps=steps)
+        cogmatrix.finish(
+            session,
+            camera_video=camera_video,
+            subject_configs=subject_configs,
+            steps=steps,
+        )
         return session
 
     def camera_video(self) -> CameraVideo:
@@ -278,7 +277,7 @@ class CogMatrixSyncTests(unittest.TestCase):
             **CONFIG,
             "experiment": {
                 **CONFIG["experiment"],  # type: ignore[dict-item]
-                "subjects": [{"id": "b2", "name": "Kiwi"}],
+                "subjects": [{"id": "b2", "name": "Kiwi", "config": START}],
             },
         }
         session = make_session()
@@ -457,81 +456,25 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertTrue(camera_video.segments[0].is_file())
 
-    def test_a_completed_run_records_progress_with_its_end_in_one_request(
+    def test_a_completed_run_uploads_the_configurations_it_wrote_back(
         self,
     ) -> None:
-        self.run_session(self.cogmatrix(TRACKED))
+        self.run_session(self.cogmatrix(), subject_configs=SUBJECT_CONFIGS)
 
+        results = self.data_calls()[1]
         self.assertEqual(
-            self.names(),
-            [
-                "create",
-                "upload_data",
-                "end_with_progress",
-                "upload_data",
-                "upload_data",
-            ],
+            results["names"],
+            ["animal-1-s-result.jsonl", "session.json", "subject-configs.json"],
         )
-        request = self.fake.calls[2][1]
-        self.assertIn("createDataAsset(input: $progress)", request["query"])
-        self.assertIn("endExperimentSession(input: $end)", request["query"])
-        self.assertEqual(
-            request["progress"],
-            {
-                "eventId": str(UUID(int=7)),
-                "name": "progress",
-                "role": "progress",
-                "mediaType": "application/json",
-                "content": {"a1": {"stage": "vocalization_discriminate", "level": 2}},
-            },
-        )
-        self.assertEqual(
-            (request["end"]["id"], request["end"]["status"]),
-            (str(UUID(int=7)), "completed"),
-        )
+        [uploaded] = [
+            u
+            for u in self.fake.uploads
+            if Path(u["path"]).name == "subject-configs.json"
+        ]
+        self.assertEqual(json.loads(uploaded["content"]), SUBJECT_CONFIGS)
 
-    def test_unrecorded_progress_blocks_the_next_start_until_written(self) -> None:
-        self.fake.fail.add("end_with_progress")
-        self.run_session(self.cogmatrix(TRACKED))
-        [run_dir] = self.state.iterdir()
-        self.assertEqual(
-            PendingRun.model_validate_json((run_dir / "run.json").read_text()).progress,
-            {"a1": {"stage": "vocalization_discriminate", "level": 2}},
-        )
-
-        self.fake.offline = True
-        with self.assertRaisesRegex(CogmoteConfigError, "stay blocked"):
-            self.cogmatrix().record_pending_progress()
-        self.assertEqual(list(self.state.iterdir()), [run_dir])
-
-        self.fake.offline = False
-        with self.assertRaisesRegex(CogmoteConfigError, "start again"):
-            self.cogmatrix().record_pending_progress()
-        self.assertEqual(self.names().count("end_with_progress"), 1)
-        self.assertEqual(self.names()[-1], "end_with_progress")
-
-        self.cogmatrix().record_pending_progress()
-        self.cogmatrix().retry_pending()
-        self.assertEqual(self.names().count("end_with_progress"), 1)
-        self.assertEqual(list(self.state.iterdir()), [])
-
-    def test_an_unreadable_record_refuses_the_start(self) -> None:
-        run_dir = self.state / "broken"
-        run_dir.mkdir(parents=True)
-        (run_dir / "run.json").write_text("{not json", encoding="utf-8")
-
-        with self.assertRaisesRegex(CogmoteConfigError, "cannot be read"):
-            self.cogmatrix().record_pending_progress()
-        self.assertEqual(list(self.state.iterdir()), [run_dir])
-
-    def test_runs_without_unrecorded_progress_do_not_block_a_start(self) -> None:
-        self.fake.offline = True
-        self.run_session(self.cogmatrix())
-
-        self.cogmatrix().record_pending_progress()
-
-    def test_an_aborted_run_records_no_progress(self) -> None:
-        cogmatrix = self.cogmatrix(TRACKED)
+    def test_an_aborted_run_uploads_no_configurations(self) -> None:
+        cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
         cogmatrix.start(session, COGMATRIX_SESSION)
@@ -540,6 +483,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertEqual(self.names()[2], "end")
         self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
+        self.assertNotIn("subject-configs.json", self.data_calls()[1]["names"])
 
     def test_aborted_runs_end_as_aborted(self) -> None:
         cogmatrix = self.cogmatrix()

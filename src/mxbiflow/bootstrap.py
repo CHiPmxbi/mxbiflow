@@ -7,6 +7,7 @@ pass it to :func:`init_gameloop`; the run never learns where it came from.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from .commands import CommandRegistry
 from .core.config_store import ConfigStore
@@ -17,8 +18,8 @@ from .driver import build_mxbi as build_driver_mxbi
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game, RemoteControl
 from .models.animal import Animal, StageState
-from .models.progress import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
+from .models.stage_config import StageDefinition
 from .scene import SceneManager
 from .utils.logger import logger
 
@@ -27,8 +28,9 @@ from .utils.logger import logger
 class RunConfig:
     """Everything a run is configured with, from one source.
 
-    ``store`` keeps each animal's progress as it changes; without one it stays
-    in memory. ``uploads_results`` lets the experiment name files to upload
+    ``store`` keeps the animals' configurations once the run completes
+    (:meth:`~mxbiflow.models.session.Session.save_animal_configs`); without one
+    they stay in memory. ``uploads_results`` lets the experiment name files to upload
     with the run's results. ``trial_publisher`` and ``remote_control`` build
     the optional parts of the run: one reports each trial, the other runs
     commands from outside the rig; a run without them does neither.
@@ -38,7 +40,6 @@ class RunConfig:
     hardware: MXBIModel
     device_name: str
     store: ConfigStore[SessionConfig] | None = None
-    progress_model: type[Progress] = Progress
     uploads_results: bool = False
     trial_publisher: Callable[[Session], TrialPublisher] | None = None
     remote_control: Callable[[CommandRegistry], RemoteControl] | None = None
@@ -76,7 +77,16 @@ def init_gameloop(
         config_store=config.store,
         device_name=config.device_name,
     )
-    session.set_progress_model(config.progress_model)
+    session.set_stage_definitions(
+        {
+            scene.name(): StageDefinition(
+                model=scene.config_model,
+                default=partial(scene.config_default, config.session.stage_configs),
+            )
+            for scene in scene_manager.scenes.values()
+            if scene.config_model is not None
+        }
+    )
     session.set_uploads_results(config.uploads_results)
 
     animals_map = {
@@ -120,6 +130,7 @@ def init_session(
             config=animal_config,
             current_stage_name=train_state.stage_name,
             stages={train_state.stage_name: train_state},
+            own_defaults=dict(animal_config.stages),
         )
         animal_dict[animal_config.name] = animal_state
 

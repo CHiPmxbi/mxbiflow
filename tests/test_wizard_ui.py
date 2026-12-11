@@ -119,3 +119,31 @@ assert isinstance(QApplication.instance(), QApplication)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnimalCardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if QApplication.instance() is None:
+            QApplication([])
+
+    def test_saving_keeps_the_animals_own_defaults(self) -> None:
+        from mxbiflow.models.animal import AnimalConfig
+        from mxbiflow.ui.components.animal import AnimalCard, AnimalOption
+
+        card = AnimalCard(
+            None,
+            [AnimalOption(name="Mira", rfid_tag="t1")],
+            {"detect": {"default": [1, 2]}},
+        )
+        config = AnimalConfig(
+            rfid_tag="t1",
+            name="Mira",
+            stage="detect",
+            level=2,
+            stages={"detect": {"reward_ms": 5}},
+        )
+
+        card.load_config(config)
+
+        self.assertEqual(card.result, config)

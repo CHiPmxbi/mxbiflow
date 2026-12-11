@@ -23,6 +23,7 @@ from ...utils.logger import logger
 #: Broadcast that receives one summary per run.
 SUMMARY_BROADCAST = "run-summary"
 
+WRITE_BACK = "write_back"
 END_SESSION = "end_session"
 UPLOAD_RESULTS = "upload_results"
 EXPORT_RECORDING = "export_recording"
@@ -30,6 +31,7 @@ UPLOAD_RECORDING = "upload_recording"
 SEND_REPORT = "send_report"
 
 LABELS = {
+    WRITE_BACK: "Save the subjects' configurations in cogmote",
     END_SESSION: "End the CogMatrix session",
     UPLOAD_RESULTS: "Upload the results",
     EXPORT_RECORDING: "Export the camera recording",

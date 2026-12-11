@@ -44,15 +44,16 @@ class AnimalConfig(BaseModel):
     level: int = Field(default=0, ge=0)
     # Ordered stage names for manual next/prev navigation; empty disables it.
     stage_order: tuple[str, ...] = ()
-    # A run from cogmote: the subject's stage overrides from its enrollment
-    # settings, and the progress it starts from, with the experiment's own
-    # fields besides stage and level (#285).
-    stage_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    progress: dict[str, Any] = Field(default_factory=dict)
+    # The animal's own defaults (#307): stage name to the fields of that
+    # stage's configuration that differ from the stage's default.
+    stages: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
-    def with_progress(self, *, stage: str, level: int) -> AnimalConfig:
+    def with_start(
+        self, *, stage: str, level: int, stages: dict[str, dict[str, Any]]
+    ) -> AnimalConfig:
+        """The configuration the animal's next run starts from."""
         return self.model_validate(
-            {**self.model_dump(), "stage": stage, "level": level}
+            {**self.model_dump(), "stage": stage, "level": level, "stages": stages}
         )
 
 
@@ -114,8 +115,9 @@ class Animal(ContextState):
     trial_id: int = Field(default=0, ge=0)
     current_stage_name: str = "idle"
     stages: dict[str, StageState] = Field(default_factory=dict)
-    # The experiment's own progress fields besides stage and level (#285).
-    progress_fields: dict[str, Any] = Field(default_factory=dict)
+    # The animal's own defaults now: its config's, as set_stage_config changes
+    # them (#307).
+    own_defaults: dict[str, dict[str, Any]] = Field(default_factory=dict)
     initial_stage: StageSnapshot | None = None
     final_stage: StageSnapshot | None = None
     current_animal_session: AnimalSessionState | None = None

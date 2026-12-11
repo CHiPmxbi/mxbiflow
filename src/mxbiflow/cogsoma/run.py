@@ -5,10 +5,11 @@ a local configuration file, so the run works as a systemd user service that
 cogmote starts and stops. When cogmoteGO is unreachable, has no experiment,
 hardware preset or device name, or sends one that cannot start, such as an
 unknown stage, the run is sent as a critical notification and exits with
-status 1. Each subject starts from the progress and settings cogmote sent;
-nothing is kept locally (#285). Progress a completed run could not record in
-CogMatrix blocks the next start: it is written, and the start refused and
-notified either way (:meth:`CogMatrixSync.record_pending_progress`).
+status 1. Each subject starts from the configuration cogmote sent: its stage,
+level and own defaults; nothing is kept locally. A completed run writes every
+subject's configuration back to cogmote as the first step after it
+(:mod:`mxbiflow.cogsoma.config.subject_configs`, #307); an aborted or crashed
+run writes nothing back.
 
 Around the run it does the CogSoma work: it clears the last run's trials,
 reports the run start, creates the CogMatrix session when the experiment
@@ -21,7 +22,7 @@ and the camera video is exported into the run's data directory instead and
 stays on the rig. The run refuses to start, notified and with status 1, when
 MediaMTX cannot start recording, after ending the session as aborted. A crashed
 run still uploads what it named and the camera video, and ends its session as
-aborted without progress. SIGTERM, as from ``systemctl stop``, ends the game
+aborted. SIGTERM, as from ``systemctl stop``, ends the game
 loop like the quit command.
 
 After the game loop, the run summary and the steps after it (CogMatrix, the
@@ -31,18 +32,16 @@ config's ``send_email`` asks for it, however the run ended.
 """
 
 import signal
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from threading import Thread
-
-from pymotego import Client
+from typing import Any
 
 from ..bootstrap import RunConfig, init_gameloop
 from ..core.context import MXBIFlow, get_mxbiflow
 from ..core.path import get_base_path
 from ..infra.hardware_config import HardwareConfigError
 from ..infra.post_processing import run_summary
-from ..models.progress import Progress
 from ..models.session import Session
 from ..scene import SceneManager
 from ..ui.run_end_screen import show_run_end
@@ -62,6 +61,7 @@ from .config.cogmote_config import (
 )
 from .config.hardware_config import cogmote_device_name, cogmote_hardware_config
 from .config.manifest import experiment_name
+from .config.subject_configs import SubjectWriteBack
 from .dto.cogmatrix import CogMatrixSession
 from .live.remote_control import RemoteControl
 from .live.trial_status import TrialPublisher, clear_trials
@@ -74,6 +74,7 @@ from .report.run_end import (
     SEND_REPORT,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
+    WRITE_BACK,
     CogmoteStatus,
     RunEnd,
 )
@@ -82,34 +83,32 @@ from .report.session_report import build_session_report, deliver_session_report
 
 def cogmote_run_config(
     stages: Sequence[str],
-    client: Client | None = None,
+    config: Mapping[str, object],
     *,
-    progress_model: type[Progress] = Progress,
     uploads_results: bool = False,
-) -> RunConfig:
-    """Return the configuration of a run from cogmote, read from cogmoteGO.
+) -> tuple[RunConfig, SubjectWriteBack]:
+    """Return the configuration of a run from cogmote and where it writes back.
 
-    The run publishes its trials and takes remote commands through cogmoteGO.
-    Raises :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` or
-    :class:`~mxbiflow.infra.hardware_config.HardwareConfigError` when cogmoteGO
-    is unreachable, has no experiment, hardware preset or device name, or sends
-    one that cannot start a run.
+    ``config`` is the device configuration cogmoteGO caches. The run publishes
+    its trials and takes remote commands through cogmoteGO. Raises
+    :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` or
+    :class:`~mxbiflow.infra.hardware_config.HardwareConfigError` when it has no
+    experiment, configuration ID, hardware preset or device name, or one that
+    cannot start a run.
     """
-    config = read_cogmote_config(client)
     hardware = cogmote_hardware_config(config)
     device_name = cogmote_device_name(config)
-    session = session_config_from_experiment(
-        experiment_config(config), stages=stages, progress_model=progress_model
-    )
-    return RunConfig(
+    experiment = experiment_config(config)
+    session = session_config_from_experiment(experiment, stages=stages)
+    run = RunConfig(
         session=session,
         hardware=hardware,
         device_name=device_name,
-        progress_model=progress_model,
         uploads_results=uploads_results,
         trial_publisher=TrialPublisher,
         remote_control=RemoteControl,
     )
+    return run, SubjectWriteBack.of(config, experiment)
 
 
 def run_from_cogmote(
@@ -117,17 +116,15 @@ def run_from_cogmote(
     *,
     max_fps: int,
     cogmatrix: CogMatrixSync,
-    progress_model: type[Progress],
     cogmatrix_session: CogMatrixSession | None,
 ) -> None:
     """Configure the run from cogmoteGO, play it and do the CogSoma work around it."""
     session: Session | None = None
     camera: CameraRecording | None = None
     try:
-        cogmatrix.record_pending_progress()
-        config = cogmote_run_config(
+        config, write_back = cogmote_run_config(
             list(scene_manager.scenes),
-            progress_model=progress_model,
+            read_cogmote_config(),
             uploads_results=cogmatrix_session is not None,
         )
         game = init_gameloop(scene_manager, config, max_fps)
@@ -153,7 +150,7 @@ def run_from_cogmote(
         game.play()
         camera_video = _stop_camera(camera, mxbiflow)
         camera = None
-        _end_run(mxbiflow, cogmatrix, camera_video)
+        _end_run(mxbiflow, cogmatrix, camera_video, write_back)
     except (CogmoteConfigError, HardwareConfigError, CameraStartError) as error:
         logger.error("run not started: %s", error)
         _report_not_started(str(error))
@@ -169,12 +166,13 @@ def _end_run(
     mxbiflow: MXBIFlow,
     cogmatrix: CogMatrixSync,
     camera_video: CameraVideo | None,
+    write_back: SubjectWriteBack,
 ) -> None:
     session = mxbiflow.session
     send_report = session.send_email
     summary = run_summary(session, mxbiflow.trials)
     CogmoteStatus().publish_summary(summary)
-    names: list[str] = []
+    names: list[str] = [WRITE_BACK]
     if cogmatrix.has_session:
         names += [END_SESSION, UPLOAD_RESULTS] + (
             [EXPORT_RECORDING, UPLOAD_RECORDING] if camera_video else []
@@ -186,9 +184,15 @@ def _end_run(
     steps = RunEnd(names)
 
     def work() -> None:
+        configs = _write_back(session, write_back, steps)
         if cogmatrix.has_session:
             try:
-                cogmatrix.finish(session, camera_video=camera_video, steps=steps)
+                cogmatrix.finish(
+                    session,
+                    camera_video=camera_video,
+                    subject_configs=configs,
+                    steps=steps,
+                )
             except Exception as error:  # noqa: BLE001 - the report still goes out
                 logger.exception("cannot record the run in CogMatrix")
                 steps.fail(COGMATRIX_STEPS, str(error), retry=False)
@@ -218,6 +222,26 @@ def _end_run(
         fullscreen=session.fullscreen,
     )
     steps.close()
+
+
+def _write_back(
+    session: Session, write_back: SubjectWriteBack, steps: RunEnd
+) -> dict[str, Any] | None:
+    """Write the subjects' configurations back to cogmote; return them, None when not written.
+
+    A refusal or an unreachable cogmote fails the step: the next run then starts
+    from the configurations this one started from.
+    """
+    steps.start(WRITE_BACK)
+    try:
+        configs = write_back.configs(session)
+        write_back.send(configs)
+    except Exception as error:  # noqa: BLE001 - shown on the run end screen
+        logger.exception("cannot write the subjects' configurations back to cogmote")
+        steps.fail([WRITE_BACK], str(error) or type(error).__name__, retry=False)
+        return None
+    steps.done(WRITE_BACK)
+    return configs
 
 
 def _export_locally(session: Session, camera_video: CameraVideo, steps: RunEnd) -> None:
@@ -267,7 +291,7 @@ def _stop_camera(
 
 
 def _abort_unstarted_run(cogmatrix: CogMatrixSync, session: Session) -> None:
-    """End a run that does not start as aborted, without progress."""
+    """End a run that does not start as aborted."""
     session.end()
     cogmatrix.finish(session, aborted=True)
 

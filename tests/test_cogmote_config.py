@@ -10,24 +10,25 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from mxbiflow.cogsoma.config.cogmote_config import (
     CogmoteConfigError,
+    configuration_id,
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
-    subject_ids,
-    tracks_progress,
 )
+from mxbiflow.cogsoma.config.subject_configs import SubjectWriteBack
 from mxbiflow.cogsoma.dto.cogmote import ExperimentConfig, RecordingConfig
 from mxbiflow.cogsoma.run import cogmote_run_config
 from mxbiflow.core.path import get_config_session_path, set_base_path
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
-from mxbiflow.models.progress import Progress
+from mxbiflow.models.animal import AnimalConfig
 
+START = {"stage": "detect", "level": 1}
 EXPERIMENT = {
     "protocol": {"id": "p1"},
     "repository": {"id": "r1"},
     "subjects": [
-        {"id": "a1", "name": "Mira", "rfid_tags": ["t1"]},
-        {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"]},
+        {"id": "a1", "name": "Mira", "rfid_tags": ["t1"], "config": START},
+        {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"], "config": START},
     ],
     "parameters": {"unknown_animal_as": "Mira"},
 }
@@ -74,8 +75,7 @@ def experiment(
     stage: str = "detect",
     level: int = 1,
     *,
-    progress: dict[str, Any] | None = None,
-    settings: dict[str, Any] | None = None,
+    stages: dict[str, Any] | None = None,
 ) -> ExperimentConfig:
     return ExperimentConfig.model_validate(
         {
@@ -86,8 +86,7 @@ def experiment(
                     "id": "a1",
                     "name": "Mira",
                     "rfid_tags": ["t1"],
-                    "settings": settings or {},
-                    "progress": progress or {"stage": stage, "level": level},
+                    "config": {"stage": stage, "level": level, "stages": stages or {}},
                 }
             ],
             "parameters": {
@@ -113,16 +112,56 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         self.assertEqual(config.reward_type, "m_juice")
         self.assertFalse(config.fullscreen)
         self.assertFalse(config.record_camera)
-        self.assertEqual(animal.progress, {"stage": "detect", "level": 1})
+        self.assertEqual(animal.stages, {})
 
-    def test_the_subjects_give_their_ids_and_whether_progress_is_tracked(
+    def test_the_write_back_goes_to_the_configuration_by_subject_id(self) -> None:
+        write_back = SubjectWriteBack.of(
+            {"configuration": {"id": "c1", "name": "Default"}}, experiment()
+        )
+
+        self.assertEqual(write_back.configuration_id, "c1")
+        self.assertEqual(write_back.subject_ids, {"Mira": "a1"})
+        with self.assertRaisesRegex(CogmoteConfigError, "configuration ID"):
+            configuration_id({"configuration": None})
+
+    def test_the_write_back_sends_each_animals_configuration_by_subject_id(
         self,
     ) -> None:
-        subjects = experiment().subjects
+        write_back = SubjectWriteBack(configuration_id="c1", subject_ids={"Mira": "a1"})
+        session = Mock()
+        session.animal_configs.return_value = (
+            AnimalConfig(
+                rfid_tag="t1",
+                name="Mira",
+                stage="detect",
+                level=3,
+                stages={"detect": {"reward_ms": 5}},
+            ),
+        )
 
-        self.assertEqual(subject_ids(subjects), {"Mira": "a1"})
-        self.assertTrue(tracks_progress(subjects))
-        self.assertFalse(tracks_progress(()))
+        configs = write_back.configs(session)
+        self.assertEqual(
+            configs,
+            {
+                "a1": {
+                    "stage": "detect",
+                    "level": 3,
+                    "stages": {"detect": {"reward_ms": 5}},
+                }
+            },
+        )
+        with patch("mxbiflow.cogsoma.config.subject_configs.Client") as client:
+            write_back.send(configs)
+        put = client.return_value.__enter__.return_value.write_back_subjects
+        [(configuration, written)] = [call.args for call in put.call_args_list]
+        self.assertEqual(configuration, "c1")
+        self.assertEqual(written["a1"].stages, {"detect": {"reward_ms": 5}})
+
+        session.animal_configs.return_value = (
+            AnimalConfig(rfid_tag="t9", name="Kiwi"),
+        )
+        with self.assertRaisesRegex(CogmoteConfigError, "Kiwi is not a subject"):
+            write_back.configs(session)
 
     def test_maps_the_recording_switch(self) -> None:
         recorded = experiment().model_copy(
@@ -170,7 +209,7 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             session_config_from_experiment(bad_config, stages=self.stages)
         with self.assertRaisesRegex(CogmoteConfigError, "unknown stages left"):
             session_config_from_experiment(
-                experiment(settings={"stages": {"left": {}}}), stages=self.stages
+                experiment(stages={"left": {}}), stages=self.stages
             )
 
     def test_maps_the_stage_configurations(self) -> None:
@@ -195,77 +234,16 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         with self.assertRaisesRegex(CogmoteConfigError, "entries Mira"):
             session_config_from_experiment(configured, stages=self.stages)
 
-    def test_overrides_come_from_the_subjects_settings(self) -> None:
+    def test_own_defaults_come_from_the_subjects_configuration(self) -> None:
         config = session_config_from_experiment(
-            experiment(settings={"stages": {"detect": {"reward_ms": 5}}}),
+            experiment("discriminate", 4, stages={"detect": {"reward_ms": 5}}),
             stages=self.stages,
         )
 
-        self.assertEqual(
-            config.animals[0].stage_overrides, {"detect": {"reward_ms": 5}}
-        )
-
-    def test_the_experiments_progress_model_validates_the_progress(self) -> None:
-        class Tuned(Progress):
-            frequency_hz: float = 1000.0
-
-        config = session_config_from_experiment(
-            experiment(
-                progress={"stage": "discriminate", "level": 4, "frequency_hz": 800}
-            ),
-            stages=self.stages,
-            progress_model=Tuned,
-        )
-
-        self.assertEqual(
-            config.animals[0].progress,
-            {"stage": "discriminate", "level": 4, "frequency_hz": 800.0},
-        )
+        self.assertEqual(config.animals[0].stages, {"detect": {"reward_ms": 5}})
         self.assertEqual(
             (config.animals[0].stage, config.animals[0].level), ("discriminate", 4)
         )
-        with self.assertRaisesRegex(CogmoteConfigError, "progress of Mira"):
-            session_config_from_experiment(
-                experiment(progress={"stage": "detect", "frequency_hz": "x"}),
-                stages=self.stages,
-                progress_model=Tuned,
-            )
-
-    def test_without_progress_the_only_stage_starts_at_level_0(self) -> None:
-        untracked = ExperimentConfig.model_validate(
-            {
-                **EXPERIMENT,
-                "subjects": [{"id": "a1", "name": "Mira", "rfid_tags": ["t1"]}],
-            }
-        )
-
-        config = session_config_from_experiment(untracked, stages=("idle", "detect"))
-
-        self.assertFalse(tracks_progress(untracked.subjects))
-        self.assertEqual(
-            (config.animals[0].stage, config.animals[0].level), ("detect", 0)
-        )
-        with self.assertRaisesRegex(CogmoteConfigError, "registers 2 stages"):
-            session_config_from_experiment(untracked, stages=self.stages)
-
-    def test_progress_on_some_subjects_only_is_rejected(self) -> None:
-        mixed = ExperimentConfig.model_validate(
-            {
-                **EXPERIMENT,
-                "subjects": [
-                    {
-                        "id": "a1",
-                        "name": "Mira",
-                        "rfid_tags": ["t1"],
-                        "progress": {"stage": "detect"},
-                    },
-                    {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"]},
-                ],
-            }
-        )
-
-        with self.assertRaisesRegex(CogmoteConfigError, "only some subjects"):
-            session_config_from_experiment(mixed, stages=self.stages)
 
     def test_a_subject_without_exactly_one_rfid_tag_is_rejected(self) -> None:
         for tags, message in (
@@ -274,7 +252,7 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         ):
             subjects = [
                 EXPERIMENT["subjects"][0],
-                {"id": "b2", "name": "Kiwi", "rfid_tags": tags},
+                {"id": "b2", "name": "Kiwi", "rfid_tags": tags, "config": START},
             ]
             config = ExperimentConfig.model_validate(
                 {**EXPERIMENT, "subjects": subjects}
@@ -305,15 +283,14 @@ class CogmoteRunConfigTests(unittest.TestCase):
         path.write_text("{", encoding="utf-8")
         config = {
             "device": {"code": "mxbi3", "name": "mxbi3"},
-            "experiment": {
-                **EXPERIMENT,
-                "subjects": [{"id": "a1", "name": "Mira", "rfid_tags": ["t1"]}],
-            },
+            "configuration": {"id": "c1", "name": "Default"},
+            "experiment": {**EXPERIMENT, "subjects": EXPERIMENT["subjects"][:1]},
         }
 
         with patch("mxbiflow.cogsoma.run.cogmote_hardware_config"):
-            run = cogmote_run_config(("idle", "detect"), client(config))
+            run, write_back = cogmote_run_config(("idle", "detect"), config)
 
+        self.assertEqual(write_back.configuration_id, "c1")
         self.assertIsNone(run.store)
         self.assertEqual(run.session.animals[0].stage, "detect")
         self.assertEqual(path.read_text(encoding="utf-8"), "{")
