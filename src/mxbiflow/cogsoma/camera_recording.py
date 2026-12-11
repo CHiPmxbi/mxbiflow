@@ -27,13 +27,13 @@ import os
 import shutil
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 from pydantic import BaseModel
 
+from ..models.trial import TrialMark
 from ..utils.logger import logger
 
 #: MediaMTX's API, enabled on loopback only by ``cagelab.cogmote``.
@@ -53,26 +53,6 @@ _CUE_DURATION = timedelta(seconds=5)
 _MP4_LIMIT = 3 * 2**30
 # MediaMTX reads every fragment's header before the first byte of a response.
 _EXPORT_TIMEOUT = httpx.Timeout(30.0, read=600.0)
-
-
-@dataclass(frozen=True)
-class TrialMark:
-    """A finished trial for the subtitles, stamped with the rig's clock."""
-
-    at: datetime
-    animal: str
-    stage: str
-    level: int
-    trial_id: int
-    correct: bool | None
-
-    @property
-    def text(self) -> str:
-        result = {True: "correct", False: "incorrect", None: "-"}[self.correct]
-        return (
-            f"trial {self.trial_id} | {self.animal} | "
-            f"{self.stage}@{self.level} | {result}"
-        )
 
 
 class CameraVideo(BaseModel):

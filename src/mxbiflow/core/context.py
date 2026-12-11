@@ -1,28 +1,43 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 from pydantic import BaseModel
 
 from mxbiflow.driver import MXBI
 from mxbiflow.driver.eyetracker.eyetracker import EyeSample
 
-from ..cogsoma.camera_recording import TrialMark
-from ..cogsoma.trial_status import TrialPublisher
 from ..infra.timer import FrameTimer
 from ..models.session import Session
-from ..models.trial import split_record
+from ..models.trial import TrialMark, split_record
 from .path import get_data_dir_path
+
+
+class TrialPublisher(Protocol):
+    """Reports each finished trial outside the rig, as a run from cogmote does."""
+
+    def publish(
+        self, record: BaseModel | Mapping[str, object], *, correct: bool | None
+    ) -> None: ...
+
+    def close(self) -> None: ...
 
 
 class MXBIFlow:
     def __init__(
-        self, session: Session, mxbi: MXBI, *, from_cogmote: bool = True
+        self,
+        session: Session,
+        mxbi: MXBI,
+        *,
+        trial_publisher: Callable[[Session], TrialPublisher] | None = None,
     ) -> None:
+        """``trial_publisher`` builds the run's publisher at its first trial; without
+        one, trials stay on the rig."""
         self._session = session
-        self._from_cogmote = from_cogmote
         self._timer = FrameTimer()
         self._mxbi = mxbi
+        self._make_trial_publisher = trial_publisher
         self._trial_publisher: TrialPublisher | None = None
         self._trials: list[TrialMark] = []
 
@@ -63,12 +78,13 @@ class MXBIFlow:
     def publish_trial(
         self, record: BaseModel | Mapping[str, object], *, correct: bool | None
     ) -> None:
-        """Report a finished trial of the current animal to cogmoteGO.
+        """Report a finished trial of the current animal; to cogmoteGO from cogmote.
 
         Patches the device status (animal, ``stage@level``, trial count and
         accuracy) and publishes ``record`` to the ``trials`` broadcast. Call it
         once per trial; ``correct=None`` leaves the trial out of accuracy.
-        A local run sends nothing; the trial still counts in the run summary.
+        A run without a trial publisher, a local run, sends nothing; the trial
+        still counts in the run summary.
         Pass the record model, not its dump: its ``AnimalBaseInfo`` becomes the
         event's context and its fields the table's schema hint
         (:mod:`mxbiflow.models.trial`). It also gives the subtitle's level and
@@ -88,10 +104,10 @@ class MXBIFlow:
                 correct=correct,
             )
         )
-        if not self._from_cogmote:
+        if self._make_trial_publisher is None:
             return
         if self._trial_publisher is None:
-            self._trial_publisher = TrialPublisher(self._session)
+            self._trial_publisher = self._make_trial_publisher(self._session)
         self._trial_publisher.publish(record, correct=correct)
 
     def upload_file(self, path: Path | str) -> None:

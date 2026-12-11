@@ -8,10 +8,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mxbiflow import __main__ as cli
-from mxbiflow import run
+from mxbiflow import local_run, run
+from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.cogsoma.camera_recording import CameraStartError
 from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
-from mxbiflow.cogsoma.dto import CogMatrixSession
+from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager
 
@@ -35,8 +36,8 @@ class RunExperimentTests(unittest.TestCase):
                 raise RuntimeError("MXBIFlow not initialized")
             return context[0]
 
-        self.patches = {
-            name: patch.object(run, name, **kwargs)
+        mocks = {
+            name: Mock(**kwargs)
             for name, kwargs in {
                 "init_gameloop": {"side_effect": init_gameloop},
                 "get_mxbiflow": {"side_effect": get_mxbiflow},
@@ -49,7 +50,7 @@ class RunExperimentTests(unittest.TestCase):
                 "CogmoteStatus": {},
                 "run_summary": {},
                 "RunEnd": {},
-                "show_run_end": {"side_effect": lambda _s, _t, work, **_kw: work()},
+                "show_run_end": {"side_effect": lambda _s, work, **_kw: work()},
                 "send_crash_report": {},
                 "notify": {},
                 "CogMatrixSync": {},
@@ -59,7 +60,16 @@ class RunExperimentTests(unittest.TestCase):
                 "Thread": {},
             }.items()
         }
-        self.mocks = {name: p.start() for name, p in self.patches.items()}
+        # Each adapter gets the mocks of the names it uses.
+        self.patches = [
+            patch.object(module, name, mock)
+            for module in (run, cogsoma_run, local_run)
+            for name, mock in mocks.items()
+            if hasattr(module, name)
+        ]
+        for p in self.patches:
+            p.start()
+        self.mocks = mocks
         self.cogmatrix = self.mocks["CogMatrixSync"].return_value
         self.camera = self.mocks["CameraRecording"].return_value
         self.cogmote = self.mocks["CogmoteStatus"].return_value
@@ -67,7 +77,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["cogmote_run_config"].return_value.session = self.session.config
 
     def tearDown(self) -> None:
-        for p in self.patches.values():
+        for p in self.patches:
             p.stop()
 
     def test_a_run_from_cogmote_reports_everywhere(self) -> None:
@@ -92,13 +102,14 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["CameraRecording"].assert_not_called()
         self.mocks["local_run_config"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
-        self.assertTrue(self.mocks["RunEnd"].call_args.kwargs["from_cogmote"])
         self.steps.close.assert_called_once_with()
 
     def test_without_a_cogmatrix_session_none_is_created(self) -> None:
         run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
-        self.session.set_uploads_results.assert_called_once_with(False)
+        self.assertFalse(
+            self.mocks["cogmote_run_config"].call_args.kwargs["uploads_results"]
+        )
         self.cogmatrix.start.assert_not_called()
         self.game.play.assert_called_once_with()
 
@@ -111,7 +122,7 @@ class RunExperimentTests(unittest.TestCase):
         self.camera.stop.return_value = recorded
         with tempfile.TemporaryDirectory() as tmp:
             self.session.absolute_data_path = Path(tmp)
-            with patch.object(run, "export_recording") as export:
+            with patch.object(cogsoma_run, "export_recording") as export:
                 run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
         self.camera.start.assert_called_once_with()
@@ -125,7 +136,9 @@ class RunExperimentTests(unittest.TestCase):
         self.cogmatrix.has_session = False
         self.camera.stop.return_value = Mock(segments=[])
         self.session.absolute_data_path = Path("/nonexistent")
-        with patch.object(run, "export_recording", side_effect=OSError("disk full")):
+        with patch.object(
+            cogsoma_run, "export_recording", side_effect=OSError("disk full")
+        ):
             run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
         self.steps.fail.assert_called_once_with(
@@ -173,7 +186,7 @@ class RunExperimentTests(unittest.TestCase):
         ):
             self.mocks[name].assert_not_called()
         self.cogmatrix.start.assert_not_called()
-        self.mocks["RunEnd"].assert_called_once_with([], from_cogmote=False)
+        self.mocks["RunEnd"].assert_not_called()
 
     def test_a_local_run_without_hardware_exits_1_without_a_notification(
         self,
@@ -207,7 +220,7 @@ class RunExperimentTests(unittest.TestCase):
             self.mocks["run_summary"].return_value
         )
         self.mocks["build_session_report"].assert_called_once_with(
-            self.session, run.get_mxbiflow().trials, "task"
+            self.session, self.mocks["get_mxbiflow"]().trials, "task"
         )
         self.mocks["deliver_session_report"].assert_called_once_with(
             self.mocks["build_session_report"].return_value

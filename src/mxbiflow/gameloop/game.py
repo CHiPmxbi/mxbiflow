@@ -1,21 +1,31 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Protocol
 
 import pygame
 from pygame import Event
 
 from mxbiflow.driver import MXBI
 
-from ..cogsoma.remote_control import RemoteControl, builtin_commands
 from ..commands import CommandRegistry
-from ..core.context import MXBIFlow, set_mxbiflow
+from ..core.context import MXBIFlow, TrialPublisher, set_mxbiflow
 from ..core.path import get_data_dir_path
 from ..models.session import Session
 from ..scene import SceneManager
 from ..scene.idle.idle import IDLE
 from ..utils.logger import logger
+from .builtin_commands import builtin_commands
 from .detector_bridge import DetectorBridge
 from .scheduler import Scheduler
 from .shortcuts import ShortcutRegistry, register_default_shortcuts
+
+
+class RemoteControl(Protocol):
+    """Runs the commands that arrive from outside the rig, once per frame."""
+
+    def poll(self) -> None: ...
+
+    def close(self) -> None: ...
 
 
 class Game:
@@ -27,8 +37,11 @@ class Game:
         mxbi: MXBI,
         max_fps: int = 60,
         *,
-        from_cogmote: bool = True,
+        trial_publisher: Callable[[Session], TrialPublisher] | None = None,
+        remote_control: Callable[[CommandRegistry], RemoteControl] | None = None,
     ) -> None:
+        """``remote_control`` and ``trial_publisher`` build the optional parts of
+        the run; a run without them takes no commands and reports no trials."""
         if max_fps < 1:
             raise ValueError(f"max_fps must be >= 1, got {max_fps}")
 
@@ -59,22 +72,22 @@ class Game:
             manual_control=self._scheduler,
         )
 
-        builtins = builtin_commands(
-            scheduler=self._scheduler,
-            rewarder=self._mxbi.rewarder,
-            on_capture=self._capture_screen,
-            on_quit=self.request_quit,
-            stages=[name for name in scene_manager.scenes if name != IDLE.name()],
-        )
-        self._remote_control = (
-            RemoteControl(
+        self._remote_control: RemoteControl | None = None
+        if remote_control is not None:
+            builtins = builtin_commands(
+                scheduler=self._scheduler,
+                rewarder=self._mxbi.rewarder,
+                on_capture=self._capture_screen,
+                on_quit=self.request_quit,
+                stages=[name for name in scene_manager.scenes if name != IDLE.name()],
+            )
+            self._remote_control = remote_control(
                 CommandRegistry([*builtins, *scene_manager.commands.commands])
             )
-            if from_cogmote
-            else None
-        )
 
-        self._mxbiflow = MXBIFlow(self._session, self._mxbi, from_cogmote=from_cogmote)
+        self._mxbiflow = MXBIFlow(
+            self._session, self._mxbi, trial_publisher=trial_publisher
+        )
 
         set_mxbiflow(self._mxbiflow)
 

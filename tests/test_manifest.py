@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from pydantic import BaseModel, Field, ValidationError
 
 from mxbiflow import run
-from mxbiflow.cogsoma.dto import inlined_json_schema
+from mxbiflow.cogsoma.dto.schema import inlined_json_schema
 from mxbiflow.core.path import set_base_path
 from mxbiflow.models.animal import AnimalConfig
 from mxbiflow.models.session import SessionConfig
@@ -134,8 +134,8 @@ class DescribeTests(unittest.TestCase):
             scenes.register([Touch, Plain])
             out = io.StringIO()
             with (
-                patch.object(run, "init_gameloop", side_effect=AssertionError),
-                patch.object(run, "run_wizard", side_effect=AssertionError),
+                patch.object(run, "run_locally", side_effect=AssertionError),
+                patch.object(run, "run_from_cogmote", side_effect=AssertionError),
                 redirect_stdout(out),
             ):
                 run.run_experiment(scenes, argv=["--describe"])

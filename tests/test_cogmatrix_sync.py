@@ -23,7 +23,7 @@ from test_session import make_session
 from mxbiflow.cogsoma.camera_recording import CameraVideo, ExportError
 from mxbiflow.cogsoma.cogmatrix_sync import CogMatrixSync, PendingRun
 from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
-from mxbiflow.cogsoma.dto import CogMatrixSession
+from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.cogsoma.run_end import (
     END_SESSION,
     EXPORT_RECORDING,

@@ -7,13 +7,12 @@ instead (:mod:`mxbiflow.cogsoma.hardware_config`).
 
 from pydantic import ValidationError
 
-from ..cogsoma.cogmote_config import CogmoteConfigError
 from ..core.path import get_mxbi_config_path
 from ..driver import MXBIModel
 from ..driver.audioplayer.frequency_response_table import FrequencyResponseTable
 
 
-class HardwareConfigError(CogmoteConfigError):
+class HardwareConfigError(Exception):
     """No usable hardware configuration; the message says why."""
 
 

@@ -12,7 +12,7 @@ from threading import Thread
 import pygame
 from pymotego import Step
 
-from ..cogsoma.run_end import RunEnd, RunSummary
+from ..infra.post_processing import RunSummary
 from ..utils.logger import logger
 
 _FPS = 5
@@ -25,14 +25,17 @@ _YELLOW = (235, 200, 90)
 
 def show_run_end(
     summary: RunSummary,
-    steps: RunEnd,
     work: Callable[[], None],
     *,
+    steps: Callable[[], Sequence[Step]] = tuple,
     size: tuple[int, int],
     fullscreen: bool,
     hold_s: float = 15.0,
 ) -> None:
     """Run ``work`` on a thread while showing ``summary`` and ``steps``; return once it is done.
+
+    ``steps`` returns the steps after the run as they are now; a run without
+    any shows only the summary.
 
     Without a display, ``work`` runs and nothing is shown.
     """
@@ -54,7 +57,7 @@ def show_run_end(
             pygame.event.get()
             if finished_at is None and not worker.is_alive():
                 finished_at = time.monotonic()
-            draw(screen, summary, steps.steps, finished=finished_at is not None)
+            draw(screen, summary, steps(), finished=finished_at is not None)
             pygame.display.flip()
             clock.tick(_FPS)
     finally:

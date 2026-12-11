@@ -64,8 +64,14 @@ configuration, picked once from the command line:
 - **Local run**: `uv run main.py` opens the wizard and uses only the
   experiment's own files, never cogmoteGO or CogMatrix.
 
-The building blocks (`run_wizard`; `local_run_config`, `cogmote_run_config` and
-`init_gameloop` in `mxbiflow.bootstrap`) stay available for custom flows.
+`run_experiment` only dispatches: each source has a launch adapter that builds
+the run's `RunConfig` and passes it to the same builder, `init_gameloop` in
+`mxbiflow.bootstrap`. The local adapter is `mxbiflow.local_run`
+(`local_run_config`, `run_locally`); the cogmote adapter is
+`mxbiflow.cogsoma.run` (`cogmote_run_config`, `run_from_cogmote`), which also
+does the CogSoma work around the run. Everything that talks to cogmote,
+cogmoteGO or CogMatrix is in `mxbiflow.cogsoma`; the rest of mxbiflow does not
+import it (`tests/test_cogsoma_boundary.py`).
 
 ### Local run
 
@@ -193,7 +199,7 @@ when the game loop quits.
 
 Operators configure a run from cogmote there: the parameters, recording and
 stage configurations. The form is generated from
-the JSON Schema of `mxbiflow.models.ExperimentConfig`, which
+the JSON Schema of `mxbiflow.cogsoma.dto.cogmote.ExperimentConfig`, which
 `mxbiflow schema` prints and the experiment manifest carries as its `session`
 setting. Fields marked `x-mxbi-stage` name a registered stage and get a
 stage picker, fields marked `x-mxbi-subject` name one of the configuration's
@@ -324,6 +330,8 @@ The experiment declares whether a run from cogmote is recorded in CogMatrix;
 nothing is recorded implicitly:
 
 ```python
+from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
+
 run_experiment(
     scene_manager, cogmatrix_session=CogMatrixSession(), progress_model=MyProgress
 )
