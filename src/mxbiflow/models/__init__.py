@@ -1,5 +1,5 @@
 from .animal import Animal, AnimalBaseInfo
-from .experiment import (
+from .dto import (
     CogMatrixRef,
     CogMatrixSession,
     ExperimentConfig,

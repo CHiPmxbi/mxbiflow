@@ -20,7 +20,7 @@ from mxbiflow.infra.hardware_config import (
     cogmote_hardware_config,
     local_hardware_config,
 )
-from mxbiflow.models.experiment import inlined_json_schema
+from mxbiflow.models.dto import inlined_json_schema
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
 DEVICES = {

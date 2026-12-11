@@ -28,7 +28,7 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .experiment import CogMatrixSession, Progress
+from .dto import CogMatrixSession, Progress
 from .reward import RewardEnum
 
 

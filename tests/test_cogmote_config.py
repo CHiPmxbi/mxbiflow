@@ -17,7 +17,7 @@ from mxbiflow.infra.cogmote_config import (
     read_cogmote_config,
     session_config_from_experiment,
 )
-from mxbiflow.models.experiment import ExperimentConfig, Progress, RecordingConfig
+from mxbiflow.models.dto import ExperimentConfig, Progress, RecordingConfig
 
 EXPERIMENT = {
     "protocol": {"id": "p1"},

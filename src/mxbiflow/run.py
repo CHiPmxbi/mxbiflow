@@ -37,7 +37,7 @@ from .infra.run_end import (
     run_summary,
 )
 from .infra.trial_status import clear_trials
-from .models.experiment import CogMatrixSession, Progress
+from .models.dto import CogMatrixSession, Progress
 from .models.session import Session
 from .scene import SceneManager
 from .ui import run_wizard
@@ -108,7 +108,7 @@ def run_experiment(
       start, such as an unknown stage, the run is sent as a critical
       notification and exits with status 1. Each subject starts from the
       progress and settings cogmote sent, validated with ``progress_model``
-      (a subclass of :class:`~mxbiflow.models.experiment.Progress` for an
+      (a subclass of :class:`~mxbiflow.models.dto.Progress` for an
       experiment with its own progress fields); nothing is kept locally (#285).
       Progress a completed run could not record in CogMatrix blocks the next
       start: it is written, and the start refused and notified either way
@@ -123,7 +123,7 @@ def run_experiment(
     The rest describes a run from cogmote.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
-    with ``cogmatrix_session`` (a :class:`~mxbiflow.models.experiment.CogMatrixSession`) the
+    with ``cogmatrix_session`` (a :class:`~mxbiflow.models.dto.CogMatrixSession`) the
     session is created once the game loop is set up (:class:`CogMatrixSync`),
     ended and given the files the experiment named (``DataLogger(upload=True)``,
     ``MXBIFlow.upload_file``) and the session snapshot when the game loop quits;

@@ -13,13 +13,14 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
+from .dto.schema import LEVELS_MARKER
+
 # Level IDs are JSON object keys, so the schema describes them as digit strings.
 type LevelID = Annotated[
     int, Field(ge=1), WithJsonSchema({"type": "string", "pattern": "^[1-9][0-9]*$"})
 ]
 
 DEFAULT_KEY = "default"
-LEVELS_MARKER = "x-mxbi-levels"
 
 
 class StageConfig[LevelT: BaseModel](BaseModel):

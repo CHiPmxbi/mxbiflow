@@ -12,7 +12,7 @@ from mxbiflow.bootstrap import init_session
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
-from mxbiflow.models.experiment import CogMatrixSession, Progress
+from mxbiflow.models.dto import CogMatrixSession, Progress
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,

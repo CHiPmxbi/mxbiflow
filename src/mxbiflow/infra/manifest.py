@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..driver import MXBIModel
-from ..models.experiment import (
+from ..models.dto import (
     Progress,
     experiment_config_schema,
     inlined_json_schema,

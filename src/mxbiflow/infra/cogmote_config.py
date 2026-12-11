@@ -1,7 +1,7 @@
 """The experiment configuration that cogmote sends to the rig.
 
 cogmoteGO caches the device configuration from its heartbeat; the
-``experiment`` key holds :class:`~mxbiflow.models.experiment.ExperimentConfig`
+``experiment`` key holds :class:`~mxbiflow.models.dto.ExperimentConfig`
 with the subjects enrolled on the device in CogMatrix, each with its RFID tags,
 settings and current progress (cagelab/cogmote#344, #611). The rig never
 queries CogMatrix for them.
@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from pymotego import Client
 
 from ..models.animal import AnimalConfig
-from ..models.experiment import ExperimentConfig, ExperimentSubject, Progress
+from ..models.dto import ExperimentConfig, ExperimentSubject, Progress
 from ..models.session import SessionConfig
 from ..models.stage_config import DEFAULT_KEY
 from ..scene.idle.idle import IDLE

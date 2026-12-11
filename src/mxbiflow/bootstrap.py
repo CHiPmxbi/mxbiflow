@@ -21,7 +21,7 @@ from .infra.hardware_config import (
     local_hardware_config,
 )
 from .models.animal import Animal, StageState
-from .models.experiment import Progress
+from .models.dto import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
 from .scene import SceneManager
 from .utils.logger import logger
