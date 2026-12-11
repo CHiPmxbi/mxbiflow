@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace, TracebackType
 from typing import Any, Self
 from unittest.mock import ANY, Mock, patch
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 from cogmatrix import (
@@ -23,6 +23,7 @@ from test_session import make_session
 from mxbiflow.cogsoma.camera_recording import CameraVideo, ExportError
 from mxbiflow.cogsoma.cogmatrix_sync import CogMatrixSync, PendingRun
 from mxbiflow.cogsoma.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.dto import CogMatrixSession
 from mxbiflow.cogsoma.run_end import (
     END_SESSION,
     EXPORT_RECORDING,
@@ -42,13 +43,19 @@ CONFIG: dict[str, JsonValue] = {
     "experiment": {
         "protocol": {"id": PROTOCOL, "name": "Habituation"},
         "repository": {"id": REPOSITORY, "name": "Lab S3"},
-        "subjects": [
-            {"id": str(uuid4()), "name": "animal-1", "progress": {"stage": "s"}}
-        ],
+        "subjects": [{"id": "a1", "name": "animal-1"}],
     },
     "operator": {"issuer": "https://id.example", "subject": "s-1", "name": "R"},
     "cogmatrix": {"url": "https://matrix.example/api/graphql"},
 }
+TRACKED: dict[str, JsonValue] = {
+    **CONFIG,
+    "experiment": {
+        **CONFIG["experiment"],  # type: ignore[dict-item]
+        "subjects": [{"id": "a1", "name": "animal-1", "progress": {"stage": "s"}}],
+    },
+}
+COGMATRIX_SESSION = CogMatrixSession()
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
 )
@@ -180,12 +187,10 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix: CogMatrixSync,
         camera_video: CameraVideo | None = None,
         steps: RunEnd | None = None,
-        *,
-        tracks_progress: bool = False,
     ) -> Session:
-        session = make_session(tracks_progress=tracks_progress)
+        session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
@@ -265,10 +270,25 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         self.assertEqual(list(self.state.iterdir()), [])
 
+    def test_an_animal_that_is_not_a_subject_refuses_the_start(self) -> None:
+        config: dict[str, JsonValue] = {
+            **CONFIG,
+            "experiment": {
+                **CONFIG["experiment"],  # type: ignore[dict-item]
+                "subjects": [{"id": "b2", "name": "Kiwi"}],
+            },
+        }
+        session = make_session()
+        session.start(self.root / "data")
+
+        with self.assertRaisesRegex(CogmoteConfigError, "animal-1 not among.*Kiwi"):
+            self.cogmatrix(config).start(session, COGMATRIX_SESSION)
+        self.assertEqual(self.names(), [])
+
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session)
+        self.cogmatrix().start(session, COGMATRIX_SESSION)
 
         self.assertEqual(self.names(), ["create", "upload_data"])
         self.assertEqual(self.data_calls()[0]["complete"], False)
@@ -437,7 +457,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_completed_run_records_progress_with_its_end_in_one_request(
         self,
     ) -> None:
-        self.run_session(self.cogmatrix(), tracks_progress=True)
+        self.run_session(self.cogmatrix(TRACKED))
 
         self.assertEqual(
             self.names(),
@@ -469,7 +489,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
     def test_unrecorded_progress_blocks_the_next_start_until_written(self) -> None:
         self.fake.fail.add("end_with_progress")
-        self.run_session(self.cogmatrix(), tracks_progress=True)
+        self.run_session(self.cogmatrix(TRACKED))
         [run_dir] = self.state.iterdir()
         self.assertEqual(
             PendingRun.model_validate_json((run_dir / "run.json").read_text()).progress,
@@ -508,10 +528,10 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.cogmatrix().record_pending_progress()
 
     def test_an_aborted_run_records_no_progress(self) -> None:
-        cogmatrix = self.cogmatrix()
-        session = make_session(tracks_progress=True)
+        cogmatrix = self.cogmatrix(TRACKED)
+        session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         session.end()
         cogmatrix.finish(session, aborted=True)
 
@@ -522,7 +542,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         session.end()
         cogmatrix.finish(session, aborted=True)
 
@@ -575,7 +595,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_run_that_never_ended_is_ended_as_aborted_at_the_next_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session)
+        self.cogmatrix().start(session, COGMATRIX_SESSION)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
@@ -597,7 +617,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_run_that_died_before_any_result_ends_after_its_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session)
+        self.cogmatrix().start(session, COGMATRIX_SESSION)
         # The process dies before any trial; the next start ends it as aborted.
 
         self.cogmatrix().retry_pending()
@@ -623,7 +643,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def run_named(self, cogmatrix: CogMatrixSync) -> Path:
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         path = self.named_file(session)
         session.end()
         cogmatrix.finish(session)
@@ -644,7 +664,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         self.named_file(session)
 
-        self.cogmatrix().start(session)
+        self.cogmatrix().start(session, COGMATRIX_SESSION)
 
         [run_dir] = list(self.state.iterdir())
         self.assertIn(
@@ -668,7 +688,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_crashed_run_uploads_its_named_files(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session)
+        self.cogmatrix().start(session, COGMATRIX_SESSION)
         path = self.named_file(session)
         # The process dies here; there is no result.jsonl, only the named file.
 
@@ -686,7 +706,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session = make_session()
         session.start(self.root / "data")
         cogmatrix = self.cogmatrix()
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         self.named_file(session).unlink()
         kept = self.named_file(session, "kept.csv")
         session.end()
@@ -711,7 +731,7 @@ class CogMatrixSyncTests(unittest.TestCase):
                 session = make_session()
                 session.start(self.root / "data")
                 cogmatrix = self.cogmatrix()
-                cogmatrix.start(session)
+                cogmatrix.start(session, COGMATRIX_SESSION)
                 logger = DataLogger(
                     session,
                     animal="animal-1",
@@ -735,7 +755,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session = make_session()
         session.start(self.root / "data")
         cogmatrix = self.cogmatrix()
-        cogmatrix.start(session)
+        cogmatrix.start(session, COGMATRIX_SESSION)
         DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
         session.end()
 
@@ -744,7 +764,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual([u["name"] for u in self.fake.uploads], ["session.json"])
 
     def test_uploading_without_a_cogmatrix_session_is_an_error(self) -> None:
-        session = make_session(cogmatrix_session=None)
+        session = make_session(uploads_results=False)
         session.start(self.root / "data")
 
         with self.assertRaisesRegex(RuntimeError, "declare a CogMatrix session"):

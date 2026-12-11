@@ -37,8 +37,6 @@ class ContextState(BaseModel):
 class AnimalConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # The CogMatrix animal ID from cogmote (#173).
-    cogmatrix_id: str = ""
     # An MXBI animal carries exactly one RFID tag (#300).
     rfid_tag: str = Field(min_length=1)
     name: str = "mock"

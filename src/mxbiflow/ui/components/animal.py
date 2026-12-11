@@ -21,7 +21,6 @@ StageLevelTables = dict[str, dict[str, list[int]]]
 class AnimalOption(NamedTuple):
     """An animal the wizard offers, from ``db.json``."""
 
-    id: str
     name: str
     rfid_tag: str
 
@@ -42,7 +41,6 @@ class AnimalCard(CardFrame):
         self._stage_level_tables = stage_level_tables
         self._stage_order: tuple[str, ...] = ()
 
-        self._animal_ids = [animal.id for animal in animals]
         self._animal_tags = [animal.rfid_tag for animal in animals]
         self._animal_names = [animal.name for animal in animals]
 
@@ -100,12 +98,6 @@ class AnimalCard(CardFrame):
     def _sync_animal_id(self) -> None:
         self.line_animal_id.setText(self.rfid_tag())
 
-    def cogmatrix_id(self) -> str:
-        index = self.combo_animal_name.currentIndex()
-        if index < 0 or index >= len(self._animal_ids):
-            return ""
-        return self._animal_ids[index]
-
     def rfid_tag(self) -> str:
         index = self.combo_animal_name.currentIndex()
         if index < 0 or index >= len(self._animal_tags):
@@ -125,7 +117,6 @@ class AnimalCard(CardFrame):
         self._stage_order = config.stage_order
         # A saved animal no longer offered stays visible, so saving can refuse it.
         if config.name and self.combo_animal_name.findText(config.name) < 0:
-            self._animal_ids.append(config.cogmatrix_id)
             self._animal_tags.append(config.rfid_tag)
             self.combo_animal_name.addItem(config.name)
         self.combo_animal_name.setCurrentText(config.name)
@@ -135,7 +126,6 @@ class AnimalCard(CardFrame):
     @property
     def result(self) -> AnimalConfig:
         return AnimalConfig(
-            cogmatrix_id=self.cogmatrix_id(),
             rfid_tag=self.rfid_tag(),
             name=self.animal_name(),
             stage=self.combo_stage.currentText(),

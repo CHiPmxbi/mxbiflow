@@ -84,7 +84,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["Thread"].assert_called_once_with(
             target=self.cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
         )
-        self.cogmatrix.start.assert_called_once_with(self.session)
+        self.cogmatrix.start.assert_called_once_with(self.session, COGMATRIX_SESSION)
         self.cogmote.run_started.assert_called_once_with(self.session)
         self.cogmatrix.finish.assert_called_once_with(
             self.session, camera_video=None, steps=self.steps
@@ -98,7 +98,7 @@ class RunExperimentTests(unittest.TestCase):
     def test_without_a_cogmatrix_session_none_is_created(self) -> None:
         run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
-        self.session.set_cogmatrix_session.assert_called_once_with(None)
+        self.session.set_uploads_results.assert_called_once_with(False)
         self.cogmatrix.start.assert_not_called()
         self.game.play.assert_called_once_with()
 

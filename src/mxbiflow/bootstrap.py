@@ -9,7 +9,6 @@ from .cogsoma.cogmote_config import (
     read_cogmote_config,
     session_config_from_experiment,
 )
-from .cogsoma.dto import Progress
 from .cogsoma.hardware_config import cogmote_device_name, cogmote_hardware_config
 from .core.config_store import ConfigStore
 from .core.path import get_config_session_path, get_runtime_state_path
@@ -19,6 +18,7 @@ from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game
 from .infra.hardware_config import local_hardware_config
 from .models.animal import Animal, StageState
+from .models.progress import Progress
 from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
 from .scene import SceneManager
 from .utils.logger import logger

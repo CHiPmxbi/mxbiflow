@@ -31,8 +31,10 @@ A run that never ended, because the rig lost power or the process died (#193),
 is ended as ``aborted`` at the next start, at its last result write, with the
 files it named.
 
-A completed run on a protocol that tracks progress records its subjects'
-progress (#285): the ``progress`` data asset, keyed by subject ID, and the
+A completed run on a protocol that tracks progress, as the cogmote
+configuration says, records its subjects' progress (#285): the ``progress``
+data asset, keyed by subject ID (the run keeps it by animal name, and the
+cogmote configuration maps the names to IDs), and the
 completed end go to CogMatrix in one GraphQL request, because CogMatrix refuses
 a completed session without it (cagelab/cogmatrix ADR 0047). An aborted run
 records none.
@@ -74,7 +76,8 @@ from ..core.path import get_base_path, get_internal_state_path
 from ..models.session import SNAPSHOT_ASSET, Session
 from ..utils.logger import logger
 from .camera_recording import CameraVideo, export_recording
-from .cogmote_config import CogmoteConfigError
+from .cogmote_config import CogmoteConfigError, subject_ids, tracks_progress
+from .dto import CogMatrixSession, ExperimentSubject
 from .run_end import (
     COGMATRIX_STEPS,
     END_SESSION,
@@ -211,8 +214,14 @@ class CogMatrixSync:
             "the previous run's progress is now recorded in CogMatrix; start again"
         )
 
-    def start(self, session: Session) -> None:
-        """Record the started run and create its CogMatrix session."""
+    def start(self, session: Session, cogmatrix_session: CogMatrixSession) -> None:
+        """Record the started run and create its CogMatrix session.
+
+        ``cogmatrix_session`` is the experiment's declaration. Raises
+        :class:`~mxbiflow.cogsoma.cogmote_config.CogmoteConfigError` when an
+        animal of the run is not a subject of the cogmote experiment, so its
+        progress could not be recorded.
+        """
         try:
             config = self._read_config()
         except Exception as error:  # noqa: BLE001 - the run goes on without CogMatrix
@@ -230,6 +239,13 @@ class CogMatrixSync:
             return
         if session.start_at is None or session.data_path is None:
             raise RuntimeError("Session is not started")
+        ids = subject_ids(_subjects(config))
+        strangers = sorted(set(session.animals) - set(ids))
+        if strangers:
+            raise CogmoteConfigError(
+                f"{', '.join(strangers)} not among the subjects of the cogmote "
+                f"experiment: {', '.join(ids)}"
+            )
 
         run = PendingRun(
             endpoint=str(cogmatrix["url"]),
@@ -237,10 +253,8 @@ class CogMatrixSync:
             code=code,
             started_at=_milliseconds(session.start_at),
             title=(
-                session.cogmatrix_session.title
-                if session.cogmatrix_session is not None
-                and session.cogmatrix_session.title
-                else f"{session.device_name} session {session.session_id}"
+                cogmatrix_session.title
+                or f"{session.device_name} session {session.session_id}"
             ),
             notes=session.note or None,
             data_root=str(session.data_root) if session.data_root else None,
@@ -289,8 +303,13 @@ class CogMatrixSync:
             else ExperimentSessionStatus.completed
         )
         run.files = [str(snapshot)]
-        if not aborted and session.config.tracks_progress:
-            run.progress = dict(session.subjects_progress())
+        subjects = _subjects(run.config)
+        if not aborted and tracks_progress(subjects):
+            ids = subject_ids(subjects)
+            run.progress = {
+                ids[name]: progress
+                for name, progress in session.animals_progress().items()
+            }
         run.camera_video = camera_video
         _save(run_dir, run)
         self._sync(run_dir, steps)
@@ -513,6 +532,13 @@ def _experiment(config: dict[str, JsonValue]) -> dict[str, Any]:
     experiment = config["experiment"]
     assert isinstance(experiment, dict)
     return experiment
+
+
+def _subjects(config: dict[str, JsonValue]) -> list[ExperimentSubject]:
+    return [
+        ExperimentSubject.model_validate(subject)
+        for subject in _experiment(config).get("subjects", [])
+    ]
 
 
 def _protocol_id(config: dict[str, JsonValue]) -> UUID:

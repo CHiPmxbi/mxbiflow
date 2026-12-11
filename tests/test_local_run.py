@@ -33,7 +33,7 @@ from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 
-MIRA = AnimalConfig(cogmatrix_id="a1", name="Mira", rfid_tag="t1", stage="train")
+MIRA = AnimalConfig(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
 HARDWARE: dict[str, Any] = {
     "screen_size": [320, 240],
