@@ -28,8 +28,8 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .progress import Progress
 from .reward import RewardEnum
+from .stage_config import StageDefinition, overrides_of
 
 
 class SessionConfig(BaseModel):
@@ -132,6 +132,9 @@ class SessionState(ContextState):
 #: The asset of the session snapshot, which every run uploads.
 SNAPSHOT_ASSET = "session.json"
 
+#: The asset of the configurations a completed run wrote back, by subject ID (#307).
+SUBJECT_CONFIGS_ASSET = "subject-configs.json"
+
 
 class SessionRuntimeState(BaseModel):
     day: str = Field(default_factory=lambda: datetime.now(UTC).date().isoformat())
@@ -214,7 +217,9 @@ class Session(BaseModel):
 
     _session_store: RuntimeStateStore | None = PrivateAttr(default=None)
     _config_store: SessionConfigStore | None = PrivateAttr(default=None)
-    _progress_model: type[Progress] = PrivateAttr(default=Progress)
+    _stage_definitions: Mapping[str, StageDefinition] = PrivateAttr(
+        default_factory=dict
+    )
     _snapshot_store: SessionSnapshotStore | None = PrivateAttr(default=None)
     _animal_snapshot_stores: dict[str, SessionSnapshotStore] = PrivateAttr(
         default_factory=dict
@@ -375,8 +380,8 @@ class Session(BaseModel):
             raise RuntimeError("Session is not started")
         resolved = Path(path).resolve()
         name = upload_name(resolved, self._data_root, self.state.data_path)
-        if name == SNAPSHOT_ASSET:
-            raise ValueError(f"{resolved}: {name} is the session snapshot's asset")
+        if name in (SNAPSHOT_ASSET, SUBJECT_CONFIGS_ASSET):
+            raise ValueError(f"{resolved}: {name} is an asset of the run itself")
         known = self._uploads.get(name)
         if known == resolved:
             return
@@ -396,54 +401,72 @@ class Session(BaseModel):
         self._session_store = store
 
     def set_config_store(self, store: SessionConfigStore) -> None:
-        """Save each animal's progress to ``store`` as it changes: a local run."""
+        """Keep the animals' configurations in ``store`` when the run completes: a local run."""
         self._config_store = store
 
-    def set_progress_model(self, model: type[Progress]) -> None:
-        """Use the experiment's progress model, a subclass of :class:`Progress`."""
-        self._progress_model = model
+    def set_stage_definitions(self, stages: Mapping[str, StageDefinition]) -> None:
+        """The stages with a configuration model, by stage name."""
+        self._stage_definitions = stages
 
-    def progress(self, *, animal: str | None = None) -> Progress:
-        """Return the animal's progress now, the current animal's by default.
+    def set_stage_config(
+        self,
+        new_config: BaseModel,
+        *,
+        animal: str | None = None,
+        stage: str | None = None,
+    ) -> None:
+        """Change the animal's configuration of the stage, the current ones by default (#307).
 
-        The stage and level are the scheduler's; the experiment's own fields are
-        those it started with, or last set with :meth:`set_progress`.
+        The animal keeps the fields of ``new_config`` that differ from the stage
+        default as its own defaults for the stage; a completed run writes them back.
+        Raises ``ValueError`` for a stage without a configuration model and
+        ``TypeError`` unless ``new_config`` is an instance of the stage's model.
         """
         state = self._resolve_animal(animal)
-        return self._progress_model.model_validate(
-            {
-                **state.config.progress,
-                **state.progress_fields,
-                "stage": state.current_stage_name,
-                "level": state.current_stage.level,
-            }
-        )
-
-    def set_progress(self, progress: Progress, *, animal: str | None = None) -> None:
-        """Keep the experiment's own progress fields of the animal.
-
-        Its stage and level stay the scheduler's, so those of ``progress`` are
-        ignored; move them with :meth:`set_current_stage`, :meth:`level_up` and
-        :meth:`level_down`. A run from cogmote records the progress in CogMatrix
-        once it completes.
-        """
-        if not isinstance(progress, self._progress_model):
+        name = state.current_stage_name if stage is None else stage
+        definition = self._stage_definitions.get(name)
+        if definition is None:
+            raise ValueError(f"stage {name} has no configuration model")
+        if not isinstance(new_config, definition.model):
             raise TypeError(
-                f"expected {self._progress_model.__name__}, "
-                f"got {type(progress).__name__}"
+                f"expected {definition.model.__name__} for stage {name}, "
+                f"got {type(new_config).__name__}"
             )
-        state = self._resolve_animal(animal)
-        state.progress_fields = progress.model_dump(
-            mode="json", exclude={"stage", "level"}
+        default = definition.model.model_validate(definition.default()).model_dump(
+            mode="json"
         )
+        overrides = overrides_of(new_config.model_dump(mode="json"), default)
+        if overrides:
+            state.own_defaults[name] = overrides
+        else:
+            state.own_defaults.pop(name, None)
         self.checkpoint()
 
-    def animals_progress(self) -> dict[str, dict[str, Any]]:
-        """Every animal's progress now, as JSON, by animal name."""
+    def stage_config_document(self, name: str) -> dict[str, Any]:
+        """The animals' own defaults for stage ``name``, by animal name."""
         return {
-            name: self.progress(animal=name).model_dump(mode="json")
-            for name in self.state.animals
+            animal.name: animal.own_defaults[name]
+            for animal in self.state.animals.values()
+            if name in animal.own_defaults
         }
+
+    def animal_configs(self) -> tuple[AnimalConfig, ...]:
+        """Each animal's configuration now: the one its next run starts from."""
+        return tuple(
+            animal.config.with_start(
+                stage=animal.current_stage_name,
+                level=animal.current_stage.level,
+                stages=dict(animal.own_defaults),
+            )
+            for animal in self.state.animals.values()
+        )
+
+    def save_animal_configs(self) -> None:
+        """Write the animals' configurations to the config store, if the run has one."""
+        store = self._config_store
+        if store is None:
+            return
+        store.save(store.value.with_animals(self.animal_configs()))
 
     def set_snapshot_store(self, store: SessionSnapshotStore) -> None:
         self._snapshot_store = store
@@ -536,7 +559,6 @@ class Session(BaseModel):
 
         animal.current_stage_name = stage.stage_name
         animal.stages.setdefault(stage.stage_name, stage)
-        self._persist_animal_progress(animal)
         self.checkpoint()
 
     @property
@@ -601,12 +623,9 @@ class Session(BaseModel):
         animal: str | None = None,
         stage: str | None = None,
     ) -> int:
-        animal_state = self._resolve_animal(animal)
         stage_state = self._resolve_stage(animal=animal, stage=stage)
         stage_state.level_trial_id = 0
         stage_state.level += 1
-        if stage_state is animal_state.current_stage:
-            self._persist_animal_progress(animal_state)
         self.checkpoint()
         return stage_state.level
 
@@ -616,33 +635,14 @@ class Session(BaseModel):
         animal: str | None = None,
         stage: str | None = None,
     ) -> int:
-        animal_state = self._resolve_animal(animal)
         stage_state = self._resolve_stage(animal=animal, stage=stage)
         if stage_state.level == 0:
             raise ValueError("level cannot be less than 0")
 
         stage_state.level_trial_id = 0
         stage_state.level -= 1
-        if stage_state is animal_state.current_stage:
-            self._persist_animal_progress(animal_state)
         self.checkpoint()
         return stage_state.level
-
-    def _persist_animal_progress(self, animal: Animal) -> None:
-        store = self._config_store
-        if store is None:
-            return
-
-        updated_animals = tuple(
-            animal_config.with_progress(
-                stage=animal.current_stage_name,
-                level=animal.current_stage.level,
-            )
-            if animal_config.name == animal.name
-            else animal_config
-            for animal_config in store.value.animals
-        )
-        store.save(store.value.with_animals(updated_animals))
 
     def get_context[T: BaseModel](self, key: str, context_type: type[T]) -> T | None:
         return self.state.get_context(key, context_type)

@@ -18,7 +18,6 @@ from .cogsoma.dto.cogmatrix import CogMatrixSession
 from .cogsoma.run import run_from_cogmote
 from .core.path import get_base_path
 from .local_run import run_locally
-from .models.progress import Progress
 from .scene import SceneManager
 
 
@@ -70,7 +69,6 @@ def run_experiment(
     argv: Sequence[str] | None = None,
     max_fps: int = 60,
     cogmatrix: CogMatrixSync | None = None,
-    progress_model: type[Progress] = Progress,
     cogmatrix_session: CogMatrixSession | None = None,
 ) -> None:
     """Configure, play and report one run; one process run is one session.
@@ -81,12 +79,12 @@ def run_experiment(
       experiment and the hardware come only from cogmoteGO, and the run is
       reported to cogmote and recorded in CogMatrix
       (:func:`~mxbiflow.cogsoma.run.run_from_cogmote`). Each subject starts
-      from the progress cogmote sent, validated with ``progress_model`` (a
-      subclass of :class:`~mxbiflow.models.Progress` for an experiment with
-      its own progress fields).
+      from its configuration in cogmote, and a completed run writes it back
+      (#307).
     - Without it the run is local: the wizard and the experiment's own files
       only, with no request to cogmoteGO
-      (:func:`~mxbiflow.local_run.run_locally`).
+      (:func:`~mxbiflow.local_run.run_locally`). A completed run writes each
+      animal's configuration back to ``config/session.json``.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
     with ``cogmatrix_session`` (a :class:`~mxbiflow.cogsoma.dto.cogmatrix.CogMatrixSession`)
@@ -102,18 +100,13 @@ def run_experiment(
     if flags is None:
         return
     if flags.describe:
-        print(
-            json.dumps(
-                describe(scene_manager, get_base_path(), progress_model), indent=2
-            )
-        )
+        print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
         return
     if flags.from_cogmote:
         run_from_cogmote(
             scene_manager,
             max_fps=max_fps,
             cogmatrix=cogmatrix or CogMatrixSync(),
-            progress_model=progress_model,
             cogmatrix_session=cogmatrix_session,
         )
     else:

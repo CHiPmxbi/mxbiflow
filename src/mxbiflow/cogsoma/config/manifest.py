@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from ...driver import MXBIModel
-from ...models.progress import Progress
 from ...models.stage_config import DEFAULT_KEY
 from ...scene import Scene, SceneManager
 from ...scene.idle.idle import IDLE
@@ -23,16 +22,18 @@ from ..dto.schema import inlined_json_schema
 MANIFEST_VERSION = 2
 
 
-def describe(
-    scene_manager: SceneManager,
-    base_path: Path,
-    progress_model: type[Progress] = Progress,
-) -> dict[str, Any]:
+def describe(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
     """Return the manifest of the experiment at ``base_path`` with its registered stages.
 
-    The run settings declare the subjects' progress with ``progress_model``.
+    The run settings declare each subject's configuration with the stages'
+    schemas, every field optional, for its own defaults (#307).
     """
     project = _project(base_path)
+    stages = [
+        describe_stage(scene)
+        for scene in scene_manager.scenes.values()
+        if scene is not IDLE
+    ]
     return {
         "manifest_version": MANIFEST_VERSION,
         "framework": "mxbiflow",
@@ -47,14 +48,16 @@ def describe(
             {
                 "key": "session",
                 "scope": "run",
-                "schema": experiment_config_schema(progress_model),
+                "schema": experiment_config_schema(
+                    {
+                        stage["name"]: stage["schema"]
+                        for stage in stages
+                        if stage["schema"] is not None
+                    }
+                ),
             },
         ],
-        "stages": [
-            describe_stage(scene)
-            for scene in scene_manager.scenes.values()
-            if scene is not IDLE
-        ],
+        "stages": stages,
     }
 
 

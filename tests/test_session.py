@@ -12,7 +12,6 @@ from mxbiflow.bootstrap import init_session
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
-from mxbiflow.models.progress import Progress
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -22,6 +21,7 @@ from mxbiflow.models.session import (
     SessionSnapshotStore,
     SessionState,
 )
+from mxbiflow.models.stage_config import StageConfig, StageDefinition
 
 
 class ExampleContext(BaseModel):
@@ -51,11 +51,11 @@ class RecordingConfigStore:
 
 def make_session(
     *,
-    progress: dict[str, Any] | None = None,
+    stages: dict[str, dict[str, Any]] | None = None,
     uploads_results: bool = True,
 ) -> Session:
     animal_config = AnimalConfig(
-        progress=progress or {},
+        stages=stages or {},
         rfid_tag="rfid-1",
         name="animal-1",
         stage="vocalization_discriminate",
@@ -70,6 +70,7 @@ def make_session(
         config=animal_config,
         current_stage_name=stage.stage_name,
         stages={stage.stage_name: stage},
+        own_defaults=dict(animal_config.stages),
     )
     config = SessionConfig(
         experimenter="tester",
@@ -142,12 +143,13 @@ class AddUploadTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "outside"):
                 self.session.add_upload(path)
 
-    def test_the_snapshot_asset_is_taken(self) -> None:
+    def test_the_runs_own_assets_are_taken(self) -> None:
         own = self.session.absolute_data_path
         assert own is not None
 
-        with self.assertRaisesRegex(ValueError, "session snapshot"):
-            self.session.add_upload(own / "session.json")
+        for name in ("session.json", "subject-configs.json"):
+            with self.assertRaisesRegex(ValueError, "asset of the run itself"):
+                self.session.add_upload(own / name)
 
     def test_naming_a_file_without_a_cogmatrix_session_is_an_error(self) -> None:
         self.session.set_uploads_results(False)
@@ -242,7 +244,7 @@ class SessionModelTests(unittest.TestCase):
 
     def test_session_config_with_animals_returns_validated_copy(self) -> None:
         animal = AnimalConfig(rfid_tag="animal-1-tag", name="animal-1")
-        replacement = animal.with_progress(stage="stage_b", level=3)
+        replacement = animal.with_start(stage="stage_b", level=3, stages={})
         config = SessionConfig(
             experimenter="tester",
             send_email=True,
@@ -281,7 +283,7 @@ class SessionModelTests(unittest.TestCase):
         self.assertEqual(parsed.stage_order, ("stage_a", "stage_b"))
         self.assertEqual(AnimalConfig(rfid_tag="tag").stage_order, ())
 
-    def test_animal_config_with_progress_returns_validated_copy(self) -> None:
+    def test_animal_config_with_start_returns_validated_copy(self) -> None:
         config = AnimalConfig(
             rfid_tag="rfid-1",
             name="animal-1",
@@ -290,10 +292,13 @@ class SessionModelTests(unittest.TestCase):
             stage_order=("stage_a", "stage_b"),
         )
 
-        updated = config.with_progress(stage="stage_b", level=3)
+        updated = config.with_start(
+            stage="stage_b", level=3, stages={"stage_b": {"reward_ms": 9}}
+        )
 
         self.assertEqual(updated.stage, "stage_b")
         self.assertEqual(updated.level, 3)
+        self.assertEqual(updated.stages, {"stage_b": {"reward_ms": 9}})
         self.assertEqual(updated.rfid_tag, config.rfid_tag)
         self.assertEqual(updated.name, config.name)
         self.assertEqual(updated.stage_order, config.stage_order)
@@ -301,7 +306,7 @@ class SessionModelTests(unittest.TestCase):
         self.assertEqual(config.level, 2)
 
         with self.assertRaises(ValidationError):
-            config.with_progress(stage="stage_b", level=-1)
+            config.with_start(stage="stage_b", level=-1, stages={})
 
     def test_bootstrap_reuses_animal_config(self) -> None:
         animal_config = AnimalConfig(
@@ -402,8 +407,7 @@ class SessionModelTests(unittest.TestCase):
                 "stage": "vocalization_discriminate",
                 "level": 2,
                 "stage_order": [],
-                "stage_overrides": {},
-                "progress": {},
+                "stages": {},
             },
         )
         self.assertEqual(animal["rfid_tag"], "rfid-1")
@@ -673,7 +677,7 @@ class SessionModelTests(unittest.TestCase):
             ExampleContext(value=4),
         )
 
-    def test_current_stage_progress_is_persisted_across_sessions(self) -> None:
+    def test_a_completed_runs_configurations_are_kept_for_the_next(self) -> None:
         with TemporaryDirectory() as directory:
             config_path = Path(directory) / "config" / "session.json"
             animal_config = AnimalConfig(
@@ -705,6 +709,9 @@ class SessionModelTests(unittest.TestCase):
                 )
                 session.set_current_animal("animal-1")
                 session.level_up()
+                # Nothing is written until the run completes (#307).
+                self.assertEqual(ConfigStore(config_path, SessionConfig).value, config)
+                session.save_animal_configs()
 
                 persisted = ConfigStore(config_path, SessionConfig).value
                 self.assertEqual(persisted.animals[0].stage, "stage_a")
@@ -717,6 +724,7 @@ class SessionModelTests(unittest.TestCase):
 
                 session.go_next_stage()
                 session.level_up()
+                session.save_animal_configs()
 
                 reloaded_store = ConfigStore(config_path, SessionConfig)
                 restarted = init_session(
@@ -729,80 +737,82 @@ class SessionModelTests(unittest.TestCase):
             self.assertEqual(restarted_animal.current_stage_name, "stage_b")
             self.assertEqual(restarted_animal.current_stage.level, 1)
 
-    def test_only_successful_current_progress_changes_are_persisted(self) -> None:
-        session = make_session()
+
+class Level(BaseModel):
+    target_size: float
+
+
+class TouchConfig(StageConfig[Level]):
+    reward_ms: int
+
+
+DEFAULT = {"reward_ms": 100, "levels": {"1": {"target_size": 0.4}}}
+
+
+class StageConfigTests(unittest.TestCase):
+    def _session(self, stages: dict[str, dict[str, Any]] | None = None) -> Session:
+        session = make_session(stages=stages)
+        session.set_stage_definitions(
+            {
+                "vocalization_discriminate": StageDefinition(
+                    model=TouchConfig, default=lambda: DEFAULT
+                )
+            }
+        )
+        session.set_current_animal("animal-1")
+        return session
+
+    def test_set_stage_config_keeps_only_what_differs_from_the_default(self) -> None:
+        session = self._session()
+        config = TouchConfig.model_validate(DEFAULT)
+        changed = config.model_copy(
+            update={"levels": {1: Level(target_size=0.3)}, "reward_ms": 100}
+        )
+
+        session.set_stage_config(changed)
+
+        self.assertEqual(
+            session.animal_configs()[0].stages,
+            {"vocalization_discriminate": {"levels": {"1": {"target_size": 0.3}}}},
+        )
+        self.assertEqual(
+            session.stage_config_document("vocalization_discriminate"),
+            {"animal-1": {"levels": {"1": {"target_size": 0.3}}}},
+        )
+        # Back to the default: the animal follows the default again.
+        session.set_stage_config(
+            config, animal="animal-1", stage="vocalization_discriminate"
+        )
+        self.assertEqual(session.animal_configs()[0].stages, {})
+
+    def test_the_animals_own_defaults_start_from_its_config(self) -> None:
+        own = {"vocalization_discriminate": {"reward_ms": 9}}
+        session = self._session(stages=own)
+
+        (config,) = session.animal_configs()
+        self.assertEqual(config.stages, own)
+        self.assertEqual(config.stage, "vocalization_discriminate")
+        self.assertEqual(config.level, 2)
+
+    def test_set_stage_config_takes_only_the_stages_model(self) -> None:
+        session = self._session()
+        with self.assertRaises(TypeError):
+            session.set_stage_config(Level(target_size=0.1))
+        with self.assertRaisesRegex(ValueError, "no configuration model"):
+            session.set_stage_config(TouchConfig.model_validate(DEFAULT), stage="other")
+
+    def test_completed_run_writes_the_configurations_to_the_store(self) -> None:
+        session = self._session()
         store = RecordingConfigStore(session.config)
         session.set_config_store(store)
-        session.set_current_animal("animal-1")
-        animal = session.require_current_animal()
-        animal.stages["historical"] = StageState(
-            stage_name="historical",
-            initial_level=4,
-            level=4,
-        )
-
-        session.level_up(animal="animal-1", stage="historical")
+        session.level_up()
         self.assertEqual(store.saved, [])
 
-        animal.current_stage.level = 0
-        with self.assertRaisesRegex(ValueError, "less than 0"):
-            session.level_down()
-        self.assertEqual(store.saved, [])
+        session.save_animal_configs()
 
-        session.level_up()
-        self.assertEqual(len(store.saved), 1)
-        self.assertEqual(store.value.animals[0].stage, animal.current_stage_name)
-        self.assertEqual(store.value.animals[0].level, 1)
-
-
-class Tuned(Progress):
-    frequency_hz: float = 1000.0
-
-
-class ProgressTests(unittest.TestCase):
-    def test_progress_is_the_schedulers_stage_and_level(self) -> None:
-        session = make_session()
-        session.set_current_animal("animal-1")
-        session.level_up()
-
-        self.assertEqual(
-            session.progress(), Progress(stage="vocalization_discriminate", level=3)
-        )
-        self.assertEqual(
-            session.animals_progress(),
-            {"animal-1": {"stage": "vocalization_discriminate", "level": 3}},
-        )
-
-    def test_an_experiments_own_fields_start_from_cogmote_and_can_be_set(
-        self,
-    ) -> None:
-        session = make_session(
-            progress={
-                "stage": "vocalization_discriminate",
-                "level": 2,
-                "frequency_hz": 800,
-            },
-        )
-        session.set_progress_model(Tuned)
-        session.set_current_animal("animal-1")
-
-        started = session.progress()
-        assert isinstance(started, Tuned)
-        self.assertEqual(started.frequency_hz, 800)
-        session.set_progress(Tuned(stage="ignored", level=9, frequency_hz=650))
-
-        self.assertEqual(
-            session.animals_progress(),
-            {
-                "animal-1": {
-                    "stage": "vocalization_discriminate",
-                    "level": 2,
-                    "frequency_hz": 650.0,
-                }
-            },
-        )
-        with self.assertRaises(TypeError):
-            session.set_progress(Progress(stage="s"))
+        (saved,) = store.saved
+        self.assertEqual(saved.animals[0].level, 3)
+        self.assertEqual(saved.animals[0].stage, "vocalization_discriminate")
 
 
 class StageNavigationTests(unittest.TestCase):

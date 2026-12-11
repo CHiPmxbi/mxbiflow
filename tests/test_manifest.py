@@ -12,9 +12,13 @@ from pydantic import BaseModel, Field, ValidationError
 from mxbiflow import run
 from mxbiflow.cogsoma.dto.schema import inlined_json_schema
 from mxbiflow.core.path import set_base_path
-from mxbiflow.models.animal import AnimalConfig
 from mxbiflow.models.session import SessionConfig
-from mxbiflow.models.stage_config import StageConfig, for_animal, merge_overrides
+from mxbiflow.models.stage_config import (
+    StageConfig,
+    for_animal,
+    merge_overrides,
+    overrides_of,
+)
 from mxbiflow.scene import Scene, SceneManager
 
 TEMPLATE: dict[str, Any] = {
@@ -27,6 +31,9 @@ TEMPLATE: dict[str, Any] = {
     },
     "Apollo": {"levels": {"2": {"target_size": 0.35}}},
 }
+# A stage's config.json holds the default only; an animal's own defaults are in
+# its AnimalConfig.stages (#307).
+STAGE_TEMPLATE: dict[str, Any] = {"default": TEMPLATE["default"]}
 
 
 class Level(BaseModel):
@@ -88,36 +95,49 @@ class StageConfigTests(unittest.TestCase):
         self.assertEqual(levels["propertyNames"]["type"], "string")
         self.assertEqual(schema["properties"]["reward_ms"]["unit"], "ms")
 
+    def test_overrides_are_what_differs_from_the_default(self) -> None:
+        default = TEMPLATE["default"]
+        changed = merge_overrides(default, {"levels": {"2": {"target_size": 0.35}}})
+        self.assertEqual(
+            overrides_of(changed, default), {"levels": {"2": {"target_size": 0.35}}}
+        )
+        self.assertEqual(overrides_of(default, default), {})
+        self.assertEqual(overrides_of({"new": 1}, {}), {"new": 1})
+
     def test_config_document_prefers_the_cogmote_document(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Touch.config_template = Path(tmp) / "config.json"
-            Touch.config_template.write_text(json.dumps(TEMPLATE))
+            Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
             context = Mock()
             context.session.config = SessionConfig()
+            context.session.stage_config_document.return_value = {}
             with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
-                self.assertEqual(Touch.config_document(), TEMPLATE)
+                self.assertEqual(Touch.config_document(), STAGE_TEMPLATE)
                 cogmote = {"default": {**TEMPLATE["default"], "reward_ms": 5}}
                 context.session.config = SessionConfig(stage_configs={"touch": cogmote})
                 self.assertEqual(Touch.config_document(), cogmote)
 
-    def test_config_document_takes_overrides_from_the_animals_settings(self) -> None:
+    def test_config_document_takes_the_animals_own_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Touch.config_template = Path(tmp) / "config.json"
-            Touch.config_template.write_text(json.dumps(TEMPLATE))
-            alice = AnimalConfig(
-                rfid_tag="tag",
-                name="alice",
-                stage_overrides={"touch": {"reward_ms": 9}},
-            )
+            Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
             context = Mock()
-            context.session.config = SessionConfig(
-                animals=(alice, AnimalConfig(rfid_tag="bob-tag", name="bob")),
-                unknown_animal_as="alice",
-            )
+            context.session.config = SessionConfig()
+            context.session.stage_config_document.return_value = {
+                "alice": {"reward_ms": 9}
+            }
             with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
                 document = Touch.config_document()
 
-        self.assertEqual(document, {**TEMPLATE, "alice": {"reward_ms": 9}})
+        context.session.stage_config_document.assert_called_once_with("touch")
+        self.assertEqual(document, {**STAGE_TEMPLATE, "alice": {"reward_ms": 9}})
+
+    def test_per_animal_entries_in_a_template_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Touch.config_template = Path(tmp) / "config.json"
+            Touch.config_template.write_text(json.dumps(TEMPLATE))
+            with self.assertRaisesRegex(ValueError, "Apollo.*AnimalConfig.stages"):
+                Touch.config_default({})
 
 
 class DescribeTests(unittest.TestCase):
@@ -128,7 +148,7 @@ class DescribeTests(unittest.TestCase):
                 '[project]\nname = "touch-task"\nversion = "1.4.0"\n'
             )
             Touch.config_template = base / "config.json"
-            Touch.config_template.write_text(json.dumps(TEMPLATE))
+            Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
             set_base_path(base)
             scenes = SceneManager()
             scenes.register([Touch, Plain])
@@ -151,7 +171,13 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(
             (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
         )
-        self.assertIn("subjects", settings["session"]["schema"]["properties"])
+        subject = settings["session"]["schema"]["properties"]["subjects"]["items"]
+        own = subject["properties"]["config"]["properties"]["stages"]
+        # One optional property per stage with a schema, every field optional (#307).
+        self.assertEqual(list(own["properties"]), ["touch"])
+        self.assertFalse(own["additionalProperties"])
+        self.assertNotIn("required", json.dumps(own))
+        self.assertIn("reward_ms", own["properties"]["touch"]["properties"])
         touch, plain = manifest["stages"]
         self.assertEqual(touch["name"], "touch")
         self.assertEqual(touch["title"], "Touchscreen training")
@@ -161,7 +187,7 @@ class DescribeTests(unittest.TestCase):
             [{"id": 1, "target_size": 0.4}, {"id": 2, "target_size": 0.3}],
         )
         self.assertTrue(touch["schema"]["properties"]["levels"]["x-mxbi-levels"])
-        self.assertEqual(touch["template"], TEMPLATE)
+        self.assertEqual(touch["template"], STAGE_TEMPLATE)
         self.assertEqual(plain["title"], "Plain")
         self.assertEqual(plain["levels"], [{"id": 1}, {"id": 2}, {"id": 3}])
         self.assertIsNone(plain["schema"])
