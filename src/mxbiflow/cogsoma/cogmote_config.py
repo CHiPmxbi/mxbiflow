@@ -13,14 +13,25 @@ from pydantic import ValidationError
 from pymotego import Client
 
 from ..models.animal import AnimalConfig
+from ..models.progress import Progress
 from ..models.session import SessionConfig
 from ..models.stage_config import DEFAULT_KEY
 from ..scene.idle.idle import IDLE
-from .dto import ExperimentConfig, ExperimentSubject, Progress
+from .dto import ExperimentConfig, ExperimentSubject
 
 
 class CogmoteConfigError(Exception):
     """The cogmote configuration cannot start a run; the message says why."""
+
+
+def subject_ids(subjects: Sequence[ExperimentSubject]) -> dict[str, str]:
+    """Each subject's CogMatrix ID, by its name, the animal's name in the run."""
+    return {subject.name: subject.id for subject in subjects}
+
+
+def tracks_progress(subjects: Sequence[ExperimentSubject]) -> bool:
+    """The protocol tracks progress: every subject has some (#285)."""
+    return bool(subjects) and all(s.progress is not None for s in subjects)
 
 
 def read_cogmote_config(client: Client | None = None) -> Mapping[str, object]:
@@ -138,7 +149,6 @@ def session_config_from_experiment(
     def animal_config(subject: ExperimentSubject) -> AnimalConfig:
         start = starts[subject.id]
         return AnimalConfig(
-            cogmatrix_id=subject.id,
             rfid_tag=subject.rfid_tags[0],
             name=subject.name,
             stage=start.stage,
@@ -162,5 +172,4 @@ def session_config_from_experiment(
         record_camera=experiment.recording.record_camera,
         capture_latency_ms=experiment.recording.capture_latency_ms,
         stage_configs=experiment.stages,
-        tracks_progress=tracked == {True},
     )

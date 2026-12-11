@@ -158,4 +158,4 @@ class ExperimentPanel(QDialog):
 
 def _database_animals(database: MXBIDatabase) -> tuple[AnimalOption, ...]:
     """The animals of ``db.json``, each with its RFID tag."""
-    return tuple(AnimalOption("", name, tag) for tag, name in database.animals.items())
+    return tuple(AnimalOption(name, tag) for tag, name in database.animals.items())

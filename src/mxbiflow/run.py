@@ -19,7 +19,7 @@ from .cogsoma.camera_recording import (
 from .cogsoma.cogmatrix_sync import CogMatrixSync
 from .cogsoma.cogmote_config import CogmoteConfigError
 from .cogsoma.crash_report import send_crash_report
-from .cogsoma.dto import CogMatrixSession, Progress
+from .cogsoma.dto import CogMatrixSession
 from .cogsoma.manifest import describe, experiment_name
 from .cogsoma.notify import notify
 from .cogsoma.run_end import (
@@ -38,6 +38,7 @@ from .core.config_store import InvalidConfigError
 from .core.context import MXBIFlow, get_mxbiflow
 from .core.path import get_base_path
 from .infra.post_processing import build_session_report, deliver_session_report
+from .models.progress import Progress
 from .models.session import Session
 from .scene import SceneManager
 from .ui import run_wizard
@@ -108,7 +109,7 @@ def run_experiment(
       start, such as an unknown stage, the run is sent as a critical
       notification and exits with status 1. Each subject starts from the
       progress and settings cogmote sent, validated with ``progress_model``
-      (a subclass of :class:`~mxbiflow.cogsoma.dto.Progress` for an
+      (a subclass of :class:`~mxbiflow.models.Progress` for an
       experiment with its own progress fields); nothing is kept locally (#285).
       Progress a completed run could not record in CogMatrix blocks the next
       start: it is written, and the start refused and notified either way
@@ -176,12 +177,12 @@ def run_experiment(
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()
         session = mxbiflow.session
-        session.set_cogmatrix_session(cogmatrix_session)
+        session.set_uploads_results(cogmatrix_session is not None)
         if from_cogmote:
             clear_trials()
             CogmoteStatus().run_started(session)
             if cogmatrix_session is not None:
-                cogmatrix.start(session)
+                cogmatrix.start(session, cogmatrix_session)
             # Earlier runs' uploads, recordings among them, must not delay this one.
             Thread(
                 target=cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True

@@ -9,10 +9,10 @@ from unittest.mock import patch
 from pydantic import BaseModel, ValidationError
 
 from mxbiflow.bootstrap import init_session
-from mxbiflow.cogsoma.dto import CogMatrixSession, Progress
 from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
+from mxbiflow.models.progress import Progress
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -49,17 +49,12 @@ class RecordingConfigStore:
         self.saved.append(data)
 
 
-COGMATRIX_SESSION = CogMatrixSession()
-
-
 def make_session(
     *,
-    tracks_progress: bool = False,
     progress: dict[str, Any] | None = None,
-    cogmatrix_session: CogMatrixSession | None = COGMATRIX_SESSION,
+    uploads_results: bool = True,
 ) -> Session:
     animal_config = AnimalConfig(
-        cogmatrix_id="a1" if tracks_progress else "",
         progress=progress or {},
         rfid_tag="rfid-1",
         name="animal-1",
@@ -81,14 +76,13 @@ def make_session(
         send_email=True,
         unknown_animal_as=animal_config.name,
         animals=(animal_config,),
-        tracks_progress=tracks_progress,
     )
     session = Session(
         config=config,
         mxbi_config=MXBIModel(),
         state=SessionState(animals={animal.name: animal}),
     )
-    session.set_cogmatrix_session(cogmatrix_session)
+    session.set_uploads_results(uploads_results)
     return session
 
 
@@ -98,7 +92,7 @@ class AddUploadTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "data"
         self.session = make_session()
-        self.session.set_cogmatrix_session(CogMatrixSession())
+        self.session.set_uploads_results(True)
         self.session.start(self.root)
         self.run_dir = self.session.absolute_animal_data_path("animal-1")
 
@@ -156,14 +150,14 @@ class AddUploadTests(unittest.TestCase):
             self.session.add_upload(own / "session.json")
 
     def test_naming_a_file_without_a_cogmatrix_session_is_an_error(self) -> None:
-        self.session.set_cogmatrix_session(None)
+        self.session.set_uploads_results(False)
 
         with self.assertRaisesRegex(RuntimeError, "declares no CogMatrix session"):
             self.session.add_upload(self.run_dir / "s" / "a.csv")
 
     def test_a_session_not_started_has_no_uploads(self) -> None:
         session = make_session()
-        session.set_cogmatrix_session(CogMatrixSession())
+        session.set_uploads_results(True)
         with self.assertRaisesRegex(RuntimeError, "not started"):
             session.add_upload("a.csv")
 
@@ -403,7 +397,6 @@ class SessionModelTests(unittest.TestCase):
         self.assertEqual(
             config["animals"][0],
             {
-                "cogmatrix_id": "",
                 "rfid_tag": "rfid-1",
                 "name": "animal-1",
                 "stage": "vocalization_discriminate",
@@ -768,7 +761,7 @@ class Tuned(Progress):
 
 class ProgressTests(unittest.TestCase):
     def test_progress_is_the_schedulers_stage_and_level(self) -> None:
-        session = make_session(tracks_progress=True)
+        session = make_session()
         session.set_current_animal("animal-1")
         session.level_up()
 
@@ -776,15 +769,14 @@ class ProgressTests(unittest.TestCase):
             session.progress(), Progress(stage="vocalization_discriminate", level=3)
         )
         self.assertEqual(
-            session.subjects_progress(),
-            {"a1": {"stage": "vocalization_discriminate", "level": 3}},
+            session.animals_progress(),
+            {"animal-1": {"stage": "vocalization_discriminate", "level": 3}},
         )
 
     def test_an_experiments_own_fields_start_from_cogmote_and_can_be_set(
         self,
     ) -> None:
         session = make_session(
-            tracks_progress=True,
             progress={
                 "stage": "vocalization_discriminate",
                 "level": 2,
@@ -800,9 +792,9 @@ class ProgressTests(unittest.TestCase):
         session.set_progress(Tuned(stage="ignored", level=9, frequency_hz=650))
 
         self.assertEqual(
-            session.subjects_progress(),
+            session.animals_progress(),
             {
-                "a1": {
+                "animal-1": {
                     "stage": "vocalization_discriminate",
                     "level": 2,
                     "frequency_hz": 650.0,

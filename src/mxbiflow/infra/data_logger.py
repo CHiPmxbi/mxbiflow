@@ -33,7 +33,7 @@ class DataLogger:
         which needs the experiment to declare a CogMatrix session; without it the file
         stays on the rig.
         """
-        if upload and session.cogmatrix_session is None:
+        if upload and not session.uploads_results:
             raise RuntimeError(
                 "DataLogger(upload=True) needs the experiment to declare a "
                 "CogMatrix session (run_experiment(cogmatrix_session=CogMatrixSession()))"

@@ -4,11 +4,11 @@ from ..cogsoma.dto import (
     ExperimentConfig,
     ExperimentParameters,
     ExperimentSubject,
-    Progress,
     SubjectSettings,
     experiment_config_schema,
 )
 from .animal import Animal, AnimalBaseInfo
+from .progress import Progress
 from .trial import COLUMN
 
 __all__ = [

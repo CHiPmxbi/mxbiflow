@@ -14,10 +14,13 @@ from mxbiflow.cogsoma.cogmote_config import (
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
+    subject_ids,
+    tracks_progress,
 )
-from mxbiflow.cogsoma.dto import ExperimentConfig, Progress, RecordingConfig
+from mxbiflow.cogsoma.dto import ExperimentConfig, RecordingConfig
 from mxbiflow.core.path import get_config_session_path, set_base_path
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
+from mxbiflow.models.progress import Progress
 
 EXPERIMENT = {
     "protocol": {"id": "p1"},
@@ -104,20 +107,22 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
 
         [animal] = config.animals
         self.assertEqual(
-            (
-                animal.cogmatrix_id,
-                animal.name,
-                animal.rfid_tag,
-                animal.stage,
-                animal.level,
-            ),
-            ("a1", "Mira", "t1", "detect", 1),
+            (animal.name, animal.rfid_tag, animal.stage, animal.level),
+            ("Mira", "t1", "detect", 1),
         )
         self.assertEqual(config.reward_type, "m_juice")
         self.assertFalse(config.fullscreen)
         self.assertFalse(config.record_camera)
-        self.assertTrue(config.tracks_progress)
         self.assertEqual(animal.progress, {"stage": "detect", "level": 1})
+
+    def test_the_subjects_give_their_ids_and_whether_progress_is_tracked(
+        self,
+    ) -> None:
+        subjects = experiment().subjects
+
+        self.assertEqual(subject_ids(subjects), {"Mira": "a1"})
+        self.assertTrue(tracks_progress(subjects))
+        self.assertFalse(tracks_progress(()))
 
     def test_maps_the_recording_switch(self) -> None:
         recorded = experiment().model_copy(
@@ -236,7 +241,7 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
 
         config = session_config_from_experiment(untracked, stages=("idle", "detect"))
 
-        self.assertFalse(config.tracks_progress)
+        self.assertFalse(tracks_progress(untracked.subjects))
         self.assertEqual(
             (config.animals[0].stage, config.animals[0].level), ("detect", 0)
         )

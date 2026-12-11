@@ -19,7 +19,6 @@ from pydantic import (
 
 from mxbiflow.driver import MXBIModel
 
-from ..cogsoma.dto import CogMatrixSession, Progress
 from .animal import (
     Animal,
     AnimalConfig,
@@ -29,6 +28,7 @@ from .animal import (
     StageState,
     validate_context_key,
 )
+from .progress import Progress
 from .reward import RewardEnum
 
 
@@ -55,9 +55,6 @@ class SessionConfig(BaseModel):
     # Stage configuration documents from cogmote by stage name; a stage
     # without one uses its config.json template.
     stage_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    # A run from cogmote on a protocol that tracks progress: a completed run
-    # records the subjects' progress in CogMatrix (#285).
-    tracks_progress: bool = False
 
     def with_animals(self, animals: tuple[AnimalConfig, ...]) -> SessionConfig:
         return SessionConfig(
@@ -74,7 +71,6 @@ class SessionConfig(BaseModel):
             record_camera=self.record_camera,
             capture_latency_ms=self.capture_latency_ms,
             stage_configs=self.stage_configs,
-            tracks_progress=self.tracks_progress,
         )
 
     @model_validator(mode="after")
@@ -226,7 +222,7 @@ class Session(BaseModel):
     _data_root: Path | None = PrivateAttr(default=None)
     _uploads: dict[str, Path] = PrivateAttr(default_factory=dict)
     _upload_listener: Callable[[str, Path], None] | None = PrivateAttr(default=None)
-    _cogmatrix_session: CogMatrixSession | None = PrivateAttr(default=None)
+    _uploads_results: bool = PrivateAttr(default=False)
 
     @property
     def experimenter(self) -> str:
@@ -358,19 +354,19 @@ class Session(BaseModel):
         return path
 
     @property
-    def cogmatrix_session(self) -> CogMatrixSession | None:
-        """The experiment's declaration that the run is recorded in CogMatrix."""
-        return self._cogmatrix_session
+    def uploads_results(self) -> bool:
+        """The run uploads the files the experiment names with its results."""
+        return self._uploads_results
 
-    def set_cogmatrix_session(self, cogmatrix_session: CogMatrixSession | None) -> None:
-        self._cogmatrix_session = cogmatrix_session
+    def set_uploads_results(self, uploads: bool) -> None:
+        self._uploads_results = uploads
 
     def add_upload(self, path: Path | str) -> None:
         """Name a file to upload with this run; see ``MXBIFlow.upload_file``.
 
-        Raises ``RuntimeError`` when the experiment declares no CogMatrix session.
+        Raises ``RuntimeError`` when the run uploads no results.
         """
-        if self._cogmatrix_session is None:
+        if not self._uploads_results:
             raise RuntimeError(
                 f"cannot upload {path}: the experiment declares no CogMatrix session "
                 "(run_experiment(cogmatrix_session=CogMatrixSession()))"
@@ -442,13 +438,11 @@ class Session(BaseModel):
         )
         self.checkpoint()
 
-    def subjects_progress(self) -> dict[str, dict[str, Any]]:
-        """Every animal's progress now, as JSON, by its CogMatrix subject ID."""
+    def animals_progress(self) -> dict[str, dict[str, Any]]:
+        """Every animal's progress now, as JSON, by animal name."""
         return {
-            state.config.cogmatrix_id: self.progress(animal=name).model_dump(
-                mode="json"
-            )
-            for name, state in self.state.animals.items()
+            name: self.progress(animal=name).model_dump(mode="json")
+            for name in self.state.animals
         }
 
     def set_snapshot_store(self, store: SessionSnapshotStore) -> None:

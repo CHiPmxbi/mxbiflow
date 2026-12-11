@@ -1,6 +1,6 @@
 """Data mxbiflow exchanges with cogmote and CogMatrix."""
 
-from .cogmatrix import CogMatrixSession, Progress
+from .cogmatrix import CogMatrixSession
 from .cogmote import (
     CogMatrixRef,
     ExperimentConfig,
@@ -18,7 +18,6 @@ __all__ = [
     "ExperimentConfig",
     "ExperimentParameters",
     "ExperimentSubject",
-    "Progress",
     "RecordingConfig",
     "SubjectSettings",
     "experiment_config_schema",
