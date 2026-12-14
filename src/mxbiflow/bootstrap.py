@@ -1,20 +1,25 @@
-"""Build a run from its configuration, whatever the configuration's source (#301).
+"""Build a run from its configuration, whatever the configuration's source (#301, #309).
 
-The launch adapters, the local one (:mod:`mxbiflow.local_run`) and the one for
-runs from cogmote (:mod:`mxbiflow.cogsoma.run`), build a :class:`RunConfig` and
-pass it to :func:`init_gameloop`; the run never learns where it came from.
+A run's source, local (:class:`~mxbiflow.local_run.LocalRun`) or cogmote
+(:class:`~mxbiflow.cogsoma.run.CogmoteRun`), is a :class:`Run`: it supplies the
+:class:`RunConfig` and what happens around the game loop.
+:func:`~mxbiflow.run.run_experiment` plays every run through the same stages
+and builds the game loop with :func:`init_gameloop`; the game loop never learns
+where its configuration came from.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
+from typing import Protocol
 
 from .commands import CommandRegistry
 from .core.config_store import ConfigStore
-from .core.context import TrialPublisher
+from .core.context import MXBIFlow, TrialPublisher
 from .core.path import get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
+from .errors import RunRefused
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game, RemoteControl
 from .models.animal import Animal, StageState
@@ -43,6 +48,37 @@ class RunConfig:
     uploads_results: bool = False
     trial_publisher: Callable[[Session], TrialPublisher] | None = None
     remote_control: Callable[[CommandRegistry], RemoteControl] | None = None
+
+
+class Run(Protocol):
+    """One run's source and what it does around the game loop (#309).
+
+    :func:`~mxbiflow.run.run_experiment` calls :meth:`configure`, builds the
+    game loop, then :meth:`started`, plays, and :meth:`ended`. A
+    :class:`~mxbiflow.errors.RunRefused` raised by any of them goes to
+    :meth:`refused` and exits with status 1; any other exception goes to
+    :meth:`crashed` and is raised again.
+    """
+
+    def configure(self) -> RunConfig | None:
+        """Return the run's configuration, or ``None`` when there is nothing to run."""
+        ...
+
+    def started(self, mxbiflow: MXBIFlow) -> None:
+        """Do what the run needs before its game loop plays."""
+        ...
+
+    def ended(self, mxbiflow: MXBIFlow) -> None:
+        """Finish the run after its game loop quits."""
+        ...
+
+    def refused(self, error: RunRefused) -> None:
+        """Report that the run did not start."""
+        ...
+
+    def crashed(self, error: Exception) -> None:
+        """Report a crash and keep what the run recorded so far."""
+        ...
 
 
 def init_gameloop(

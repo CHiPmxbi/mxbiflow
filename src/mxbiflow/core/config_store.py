@@ -2,8 +2,10 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from ..errors import RunRefused
 
-class InvalidConfigError(Exception):
+
+class InvalidConfigError(RunRefused):
     """A configuration file exists but cannot be read; the message names it."""
 
 

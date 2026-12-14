@@ -154,8 +154,8 @@ class DescribeTests(unittest.TestCase):
             scenes.register([Touch, Plain])
             out = io.StringIO()
             with (
-                patch.object(run, "run_locally", side_effect=AssertionError),
-                patch.object(run, "run_from_cogmote", side_effect=AssertionError),
+                patch.object(run, "LocalRun", side_effect=AssertionError),
+                patch.object(run, "CogmoteRun", side_effect=AssertionError),
                 redirect_stdout(out),
             ):
                 run.run_experiment(scenes, argv=["--describe"])

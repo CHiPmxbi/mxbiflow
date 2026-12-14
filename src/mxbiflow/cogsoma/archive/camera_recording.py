@@ -33,6 +33,7 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
+from ...errors import RunRefused
 from ...models.trial import TrialMark
 from ...utils.logger import logger
 
@@ -64,7 +65,7 @@ class CameraVideo(BaseModel):
     capture_latency: timedelta
 
 
-class CameraStartError(Exception):
+class CameraStartError(RunRefused):
     """MediaMTX cannot start recording, so the run must not start (#290)."""
 
 

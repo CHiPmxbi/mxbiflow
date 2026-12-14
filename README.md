@@ -64,14 +64,16 @@ configuration, picked once from the command line:
 - **Local run**: `uv run main.py` opens the wizard and uses only the
   experiment's own files, never cogmoteGO or CogMatrix.
 
-`run_experiment` only dispatches: each source has a launch adapter that builds
-the run's `RunConfig` and passes it to the same builder, `init_gameloop` in
-`mxbiflow.bootstrap`. The local adapter is `mxbiflow.local_run`
-(`local_run_config`, `run_locally`); the cogmote adapter is
-`mxbiflow.cogsoma.run` (`cogmote_run_config`, `run_from_cogmote`), which also
-does the CogSoma work around the run. Everything that talks to cogmote,
-cogmoteGO or CogMatrix is in `mxbiflow.cogsoma`; the rest of mxbiflow does not
-import it (`tests/test_cogsoma_boundary.py`).
+`run_experiment` plays every run through the same stages, whatever its source
+(`mxbiflow.bootstrap.Run`): `configure` returns the run's `RunConfig`, the game
+loop is built with `init_gameloop`, then `started`, the game loop plays, and
+`ended`. A run that refuses to start (`mxbiflow.errors.RunRefused`) goes to
+`refused` and exits with status 1; a crash goes to `crashed` and is raised.
+The local source is `mxbiflow.local_run.LocalRun`; the cogmote source is
+`mxbiflow.cogsoma.run.CogmoteRun`, which also does the CogSoma work around the
+game loop. Everything that talks to cogmote, cogmoteGO or CogMatrix is in
+`mxbiflow.cogsoma`; the rest of mxbiflow does not import it
+(`tests/test_cogsoma_boundary.py`).
 
 ### Local run
 

@@ -11,13 +11,14 @@ from collections.abc import Mapping, Sequence
 from pydantic import ValidationError
 from pymotego import Client
 
+from ...errors import RunRefused
 from ...models.animal import AnimalConfig
 from ...models.session import SessionConfig
 from ...models.stage_config import DEFAULT_KEY
 from ..dto.cogmote import ExperimentConfig, ExperimentSubject
 
 
-class CogmoteConfigError(Exception):
+class CogmoteConfigError(RunRefused):
     """The cogmote configuration cannot start a run; the message says why."""
 
 
