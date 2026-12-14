@@ -90,7 +90,6 @@ class TrialPublisherTests(unittest.TestCase):
         self.assertEqual(
             patches[3],
             {
-                "state": "idle",
                 "subject": None,
                 "task": None,
                 "started_at": None,

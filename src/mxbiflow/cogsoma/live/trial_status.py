@@ -132,10 +132,15 @@ class TrialPublisher:
         self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
 
     def close(self) -> None:
-        """Mark the device idle, flush queued requests and release connections."""
+        """Clear the trial fields, flush queued requests and release connections.
+
+        The state stays as it is: the run end reports ``finishing`` and then
+        ``idle`` or ``failed`` (:class:`~mxbiflow.cogsoma.report.run_end.RunEnd`),
+        so the device never shows idle while the subjects are still written back.
+        """
         self._jobs.put(
             lambda: self._client.patch_status(
-                state="idle", subject=None, task=None, started_at=None, extra=None
+                subject=None, task=None, started_at=None, extra=None
             )
         )
         self._jobs.put(None)
