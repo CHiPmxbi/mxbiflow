@@ -162,8 +162,8 @@ class CogmoteRun:
             camera = CameraRecording()
             try:
                 camera.start()
-            except CameraStartError:
-                _abort_unstarted_run(self._cogmatrix, session)
+            except CameraStartError as error:
+                _abort_unstarted_run(self._cogmatrix, session, str(error))
                 raise
             self._camera = camera
 
@@ -178,7 +178,7 @@ class CogmoteRun:
     def refused(self, error: RunRefused) -> None:
         _report_not_started(str(error))
 
-    def crashed(self, error: Exception) -> None:
+    def crashed(self, error: BaseException) -> None:
         send_crash_report(error, self._session)
         if self._session is not None:
             _end_crashed_run(self._cogmatrix, self._session, self._camera)
@@ -312,10 +312,20 @@ def _stop_camera(
     return camera.stop(mxbiflow.trials, capture_latency=latency)
 
 
-def _abort_unstarted_run(cogmatrix: CogMatrixSync, session: Session) -> None:
-    """End a run that does not start as aborted."""
-    session.end()
-    cogmatrix.finish(session, aborted=True)
+def _abort_unstarted_run(
+    cogmatrix: CogMatrixSync, session: Session, reason: str
+) -> None:
+    """End a run that does not start as aborted.
+
+    The device already shows it running, so the run end reports it failed.
+    """
+    steps = RunEnd(["run"])
+    steps.fail(["run"], reason, retry=False)
+    try:
+        session.end()
+        cogmatrix.finish(session, aborted=True)
+    finally:
+        steps.close()
 
 
 def _end_crashed_run(

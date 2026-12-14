@@ -148,6 +148,6 @@ def run_experiment(
         logger.error("run not started: %s", error)
         run.refused(error)
         raise SystemExit(1) from error
-    except Exception as error:
+    except (Exception, KeyboardInterrupt) as error:
         run.crashed(error)
         raise
