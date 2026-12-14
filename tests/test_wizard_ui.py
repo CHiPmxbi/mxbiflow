@@ -39,6 +39,30 @@ class WizardTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         set_base_path(Path(self.directory.name))
+        source = patch("mxbiflow.ui.wizard.SourcePanel")
+        self.source_panel_class = source.start()
+        self.addCleanup(source.stop)
+        self.source_panel_class.return_value.exec.return_value = (
+            QDialog.DialogCode.Accepted
+        )
+
+    @patch("mxbiflow.ui.wizard.ExperimentPanel")
+    @patch("mxbiflow.ui.wizard.MXBIPanel")
+    @patch("mxbiflow.ui.wizard.require_application")
+    def test_closing_the_source_panel_stops_the_wizard(
+        self,
+        _require_application: Mock,
+        mxbi_panel_class: Mock,
+        experiment_panel_class: Mock,
+    ) -> None:
+        self.source_panel_class.return_value.exec.return_value = (
+            QDialog.DialogCode.Rejected
+        )
+
+        self.assertFalse(run_wizard(Mock()))
+
+        mxbi_panel_class.assert_not_called()
+        experiment_panel_class.assert_not_called()
 
     @patch("mxbiflow.ui.wizard.ExperimentPanel")
     @patch("mxbiflow.ui.wizard.MXBIPanel")
@@ -89,8 +113,39 @@ class WizardTests(unittest.TestCase):
             events.append("experiment") or QDialog.DialogCode.Accepted
         )
 
+        self.source_panel_class.return_value.exec.side_effect = lambda: (
+            events.append("source") or QDialog.DialogCode.Accepted
+        )
+
         self.assertTrue(run_wizard(Mock()))
-        self.assertEqual(events, ["mxbi", "experiment"])
+        self.assertEqual(events, ["source", "mxbi", "experiment"])
+
+
+class SourcePanelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if QApplication.instance() is None:
+            QApplication([])
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        set_base_path(Path(self.directory.name))
+
+    def test_connecting_to_cogmote_cannot_be_chosen_yet(self) -> None:
+        from mxbiflow.ui.source_panel import SourcePanel
+
+        panel = SourcePanel()
+
+        self.assertFalse(panel.button_cogmote.isEnabled())
+
+    def test_offline_accepts_the_panel(self) -> None:
+        from mxbiflow.ui.source_panel import SourcePanel
+
+        panel = SourcePanel()
+        panel.button_offline.click()
+
+        self.assertEqual(panel.result(), QDialog.DialogCode.Accepted)
 
     def test_application_is_created_and_kept_available(self) -> None:
         code = """
