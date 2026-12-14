@@ -20,7 +20,9 @@ the game loop quits; what fails is completed in the background of a later run.
 Without a ``cogmatrix_session`` the run creates no session and uploads nothing,
 and the camera video is exported into the run's data directory instead and
 stays on the rig. The run refuses to start, notified and with status 1, when
-MediaMTX cannot start recording, after ending the session as aborted. A crashed
+cogmoteGO does not take its running status (cogmote would neither show it nor
+lock its configuration), and when MediaMTX cannot start recording, after
+ending the session as aborted. A crashed
 run still uploads what it named and the camera video, and ends its session as
 aborted. SIGTERM, as from ``systemctl stop``, ends the game
 loop like the quit command.

@@ -17,6 +17,7 @@ from threading import Lock
 from pymotego import Broadcast, Client, State, Step
 from pymotego.errors import ProblemError
 
+from ...errors import RunRefused
 from ...infra.post_processing import RunSummary
 from ...models.session import Session
 from ...utils.logger import logger
@@ -44,6 +45,10 @@ LABELS = {
 COGMATRIX_STEPS = (END_SESSION, UPLOAD_RESULTS, EXPORT_RECORDING, UPLOAD_RECORDING)
 
 
+class CogmoteStatusError(RunRefused):
+    """cogmoteGO did not take the run start, so cogmote would not see the run."""
+
+
 class CogmoteStatus:
     """What cogmote shows of the run: the device status and the run summary.
 
@@ -52,7 +57,12 @@ class CogmoteStatus:
     """
 
     def run_started(self, session: Session) -> None:
-        """Show the device running and drop the last run's steps and summary."""
+        """Show the device running and drop the last run's steps and summary.
+
+        Raises :class:`CogmoteStatusError` when cogmoteGO refuses the status or
+        cannot be reached: cogmote would neither show the run nor lock its
+        configuration, so the run must not play.
+        """
         try:
             with Client() as client:
                 client.patch_status(
@@ -61,8 +71,14 @@ class CogmoteStatus:
                     started_at=session.start_at,
                     steps=None,
                 )
-        except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
-            logger.warning("cannot reset the device status: %s", error)
+        except ProblemError as error:
+            raise CogmoteStatusError(
+                f"cogmoteGO refused the run start: {error}"
+            ) from error
+        except Exception as error:
+            raise CogmoteStatusError(
+                f"cannot report the run start to cogmoteGO: {error}"
+            ) from error
         try:
             with Broadcast() as broadcast:
                 broadcast.delete(SUMMARY_BROADCAST)

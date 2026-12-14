@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 import pygame
+from pymotego.errors import ProblemError
 from test_session import make_session
 
 from mxbiflow.cogsoma.report.run_end import (
@@ -11,6 +12,7 @@ from mxbiflow.cogsoma.report.run_end import (
     SUMMARY_BROADCAST,
     UPLOAD_RECORDING,
     CogmoteStatus,
+    CogmoteStatusError,
     RunEnd,
 )
 from mxbiflow.infra.post_processing import run_summary
@@ -80,6 +82,30 @@ class RunEndTests(unittest.TestCase):
         steps.close()
 
         self.assertEqual(steps.steps[0].state, "done")
+
+    @patch("mxbiflow.cogsoma.report.run_end.Broadcast")
+    @patch("mxbiflow.cogsoma.report.run_end.Client")
+    def test_a_run_start_that_cogmotego_does_not_take_refuses_the_run(
+        self, client: Mock, broadcast: Mock
+    ) -> None:
+        patch_status = client.return_value.__enter__.return_value.patch_status
+        for error, reason in (
+            (ConnectionError("refused"), "cannot report the run start"),
+            (
+                ProblemError(
+                    Mock(status_code=400),
+                    type="about:blank",
+                    title="Bad Request",
+                    detail="pid is required",
+                ),
+                "cogmoteGO refused the run start: 400 Bad Request: pid is required",
+            ),
+        ):
+            patch_status.side_effect = error
+            with self.assertRaisesRegex(CogmoteStatusError, reason):
+                CogmoteStatus().run_started(make_session())
+
+        broadcast.assert_not_called()
 
     @patch("mxbiflow.cogsoma.report.run_end.Broadcast")
     @patch("mxbiflow.cogsoma.report.run_end.Client")
