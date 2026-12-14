@@ -6,6 +6,7 @@ never stalls the game loop; failures are logged and dropped.
 """
 
 import json
+import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from queue import SimpleQueue
@@ -103,6 +104,7 @@ class TrialPublisher:
 
         status: StatusPatch = {
             "state": "running",
+            "pid": os.getpid(),
             "subject": animal.name,
             "task": f"{stage.stage_name}@{stage.level}",
             "started_at": self._session.start_at,

@@ -9,6 +9,7 @@ rig has gone quiet. Status requests are best effort: an absent cogmoteGO never
 stops the run from finishing.
 """
 
+import os
 import time
 from collections.abc import Iterable
 from threading import Lock
@@ -55,7 +56,10 @@ class CogmoteStatus:
         try:
             with Client() as client:
                 client.patch_status(
-                    state="running", started_at=session.start_at, steps=None
+                    state="running",
+                    pid=os.getpid(),
+                    started_at=session.start_at,
+                    steps=None,
                 )
         except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
             logger.warning("cannot reset the device status: %s", error)
@@ -179,7 +183,12 @@ class RunEnd:
     def _send(self, state: State) -> None:
         self._sent_at = time.monotonic()
         try:
-            self._client.patch_status(state=state, steps=self.steps)
+            if state == "finishing":
+                self._client.patch_status(
+                    state=state, pid=os.getpid(), steps=self.steps
+                )
+            else:
+                self._client.patch_status(state=state, steps=self.steps)
         except Exception:  # noqa: BLE001 - cogmoteGO may be absent
             if not self._failing:
                 logger.warning("cannot report the run end steps", exc_info=True)

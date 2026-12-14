@@ -1,3 +1,4 @@
+import os
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import Mock, patch
@@ -78,6 +79,7 @@ class TrialPublisherTests(unittest.TestCase):
             patches[0],
             {
                 "state": "running",
+                "pid": os.getpid(),
                 "subject": "animal-1",
                 "task": "vocalization_discriminate@2",
                 "started_at": datetime(2026, 10, 26, 9, tzinfo=UTC),

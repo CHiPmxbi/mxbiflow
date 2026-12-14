@@ -42,6 +42,7 @@ class RunEndTests(unittest.TestCase):
 
         sent = [call.kwargs for call in client.patch_status.call_args_list]
         self.assertEqual([s["state"] for s in sent], ["finishing"] * 5 + ["failed"])
+        self.assertEqual([s.get("pid") for s in sent], [os.getpid()] * 5 + [None])
         first = sent[0]["steps"]
         self.assertEqual([s.state for s in first], ["waiting", "waiting"])
         self.assertEqual(first[0].label, "Upload the camera recording")
@@ -91,7 +92,7 @@ class RunEndTests(unittest.TestCase):
         CogmoteStatus().run_started(session)
 
         client.return_value.__enter__.return_value.patch_status.assert_called_once_with(
-            state="running", started_at=session.start_at, steps=None
+            state="running", pid=os.getpid(), started_at=session.start_at, steps=None
         )
         broadcast.return_value.__enter__.return_value.delete.assert_called_once_with(
             SUMMARY_BROADCAST
