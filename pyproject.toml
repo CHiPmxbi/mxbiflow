@@ -41,7 +41,7 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
-pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "f0bfdb99c32cb2b7047be7d74a3045fb74c3abeb" }
+pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "ccc616bc8ee7a462297020a1bbfd6e6e9733e34f" }
 cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "22edf0f6233b2e24a98748569cc3b89eeefdb51c" }
 
 
