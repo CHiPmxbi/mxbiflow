@@ -78,5 +78,5 @@ class LocalRun:
     def refused(self, error: RunRefused) -> None:
         pass
 
-    def crashed(self, error: Exception) -> None:
+    def crashed(self, error: BaseException) -> None:
         logger.exception("the run crashed")

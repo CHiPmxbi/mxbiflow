@@ -172,6 +172,10 @@ class RunExperimentTests(unittest.TestCase):
 
         self.session.end.assert_called_once_with()
         self.cogmatrix.finish.assert_called_once_with(self.session, aborted=True)
+        self.steps.fail.assert_called_once_with(
+            ["run"], "MediaMTX refused", retry=False
+        )
+        self.steps.close.assert_called_once_with()
         self.mocks["notify"].assert_called_once_with(
             "mxbiflow run not started", "MediaMTX refused", severity="critical"
         )
@@ -327,6 +331,16 @@ class RunExperimentTests(unittest.TestCase):
         self.cogmatrix.finish.assert_called_once_with(
             self.session, camera_video=None, subject_configs=None, steps=self.steps
         )
+
+    def test_ctrl_c_during_play_ends_the_run_as_a_crash(self) -> None:
+        self.game.play.side_effect = KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+
+        self.mocks["send_crash_report"].assert_called_once()
+        self.steps.close.assert_called_once_with()
+        self.mocks["init_gameloop"].assert_called_once()
 
     def test_a_crashed_run_writes_nothing_back(self) -> None:
         self.game.play.side_effect = RuntimeError("boom")

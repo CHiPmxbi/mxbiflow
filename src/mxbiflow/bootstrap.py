@@ -56,8 +56,9 @@ class Run(Protocol):
     :func:`~mxbiflow.run.run_experiment` calls :meth:`configure`, builds the
     game loop, then :meth:`started`, plays, and :meth:`ended`. A
     :class:`~mxbiflow.errors.RunRefused` raised by any of them goes to
-    :meth:`refused` and exits with status 1; any other exception goes to
-    :meth:`crashed` and is raised again.
+    :meth:`refused` and exits with status 1; any other exception, Ctrl+C
+    (:class:`KeyboardInterrupt`) among them, goes to :meth:`crashed` and is
+    raised again.
     """
 
     def configure(self) -> RunConfig | None:
@@ -76,7 +77,7 @@ class Run(Protocol):
         """Report that the run did not start."""
         ...
 
-    def crashed(self, error: Exception) -> None:
+    def crashed(self, error: BaseException) -> None:
         """Report a crash and keep what the run recorded so far."""
         ...
 
