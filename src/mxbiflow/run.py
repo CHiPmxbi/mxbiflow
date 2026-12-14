@@ -1,6 +1,7 @@
 """Run an experiment: every run goes through the same stages (#286, #301, #309).
 
-``--from-cogmote`` picks the run's source once: :class:`~mxbiflow.cogsoma.run.CogmoteRun`
+``--from-cogmote``, or the source panel of a run started by hand, picks the
+run's source once: :class:`~mxbiflow.cogsoma.run.CogmoteRun`
 or :class:`~mxbiflow.local_run.LocalRun`, each a :class:`~mxbiflow.bootstrap.Run`.
 :func:`run_experiment` then configures, builds the game loop
 (:func:`~mxbiflow.bootstrap.init_gameloop`), starts, plays and ends the run,
@@ -24,6 +25,7 @@ from .core.path import get_base_path
 from .errors import RunRefused
 from .local_run import LocalRun
 from .scene import SceneManager
+from .ui.source_panel import Source, choose_source
 from .utils.logger import logger
 
 
@@ -87,10 +89,13 @@ def run_experiment(
       (:class:`~mxbiflow.cogsoma.run.CogmoteRun`). Each subject starts
       from its configuration in cogmote, and a completed run writes it back
       (#307).
-    - Without it the run is local: the wizard and the experiment's own files
-      only, with no request to cogmoteGO
-      (:class:`~mxbiflow.local_run.LocalRun`). A completed run writes each
-      animal's configuration back to ``config/session.json``.
+    - Without it the operator at the rig picks the source
+      (:func:`~mxbiflow.ui.source_panel.choose_source`, #311). Connected to
+      cogmote, it is a run from cogmote that the operator signs in to and
+      checks in the operator panel first. Offline, it is a local run: the
+      wizard and the experiment's own files only, with no request to cogmoteGO
+      (:class:`~mxbiflow.local_run.LocalRun`). A completed local run writes
+      each animal's configuration back to ``config/session.json``.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
     with ``cogmatrix_session`` (a :class:`~mxbiflow.cogsoma.dto.cogmatrix.CogMatrixSession`)
@@ -116,13 +121,17 @@ def run_experiment(
     if flags.describe:
         print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
         return
+    source = Source.COGMOTE if flags.from_cogmote else choose_source()
+    if source is None:
+        return
     run: Run = (
         CogmoteRun(
             scene_manager,
             cogmatrix=cogmatrix or CogMatrixSync(),
             cogmatrix_session=cogmatrix_session,
+            at_rig=not flags.from_cogmote,
         )
-        if flags.from_cogmote
+        if source is Source.COGMOTE
         else LocalRun(scene_manager, uploads_results=cogmatrix_session is not None)
     )
     try:
