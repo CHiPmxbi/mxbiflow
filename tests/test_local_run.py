@@ -33,6 +33,7 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
+from mxbiflow.ui.source_panel import Source
 
 MIRA = AnimalConfig(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
@@ -45,6 +46,9 @@ HARDWARE: dict[str, Any] = {
 
 class TemporaryHome(unittest.TestCase):
     def setUp(self) -> None:
+        offline = patch.object(run, "choose_source", return_value=Source.OFFLINE)
+        offline.start()
+        self.addCleanup(offline.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         home = patch.dict(os.environ, {"HOME": directory.name})

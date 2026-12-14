@@ -55,14 +55,20 @@ run_experiment(scene_manager, max_fps=120)
 
 `run_experiment` configures the run, plays the session, finishes the run (see
 [Run end](#run-end)) and reports crashes. A run has one source of
-configuration, picked once from the command line:
+configuration, picked once when it starts:
 
 - **Run from cogmote**: `uv run main.py --from-cogmote` (or
   `mxbiflow run --from-cogmote`) takes the experiment and the hardware only from
   cogmoteGO, without any dialog or local configuration file (see
   [Experiment configuration in cogmote](#experiment-configuration-in-cogmote)).
-- **Local run**: `uv run main.py` opens the wizard and uses only the
-  experiment's own files, never cogmoteGO or CogMatrix.
+- **Started by hand**: `uv run main.py` first asks for the source.
+  - **Connect to cogmote**: the operator signs in with their own account (cogmoteGO
+    runs the sign-in and shows a code and QR code; the sign-in lasts until someone
+    signs out) and checks the animals in cogmote. A changed stage or level is saved
+    to cogmote as the operator. The run is then a run from cogmote in every other
+    way.
+  - **Offline**: the wizard and the experiment's own files only, never cogmoteGO or
+    CogMatrix.
 
 `run_experiment` plays every run through the same stages, whatever its source
 (`mxbiflow.bootstrap.Run`): `configure` returns the run's `RunConfig`, the game
@@ -70,14 +76,15 @@ loop is built with `init_gameloop`, then `started`, the game loop plays, and
 `ended`. A run that refuses to start (`mxbiflow.errors.RunRefused`) goes to
 `refused` and exits with status 1; a crash goes to `crashed` and is raised.
 The local source is `mxbiflow.local_run.LocalRun`; the cogmote source is
-`mxbiflow.cogsoma.run.CogmoteRun`, which also does the CogSoma work around the
+`mxbiflow.cogsoma.run.CogmoteRun` (with `at_rig=True` and
+`mxbiflow.cogsoma.operator_panel` for a connected run started by hand), which also does the CogSoma work around the
 game loop. Everything that talks to cogmote, cogmoteGO or CogMatrix is in
 `mxbiflow.cogsoma`; the rest of mxbiflow does not import it
 (`tests/test_cogsoma_boundary.py`).
 
 ### Local run
 
-`uv run main.py` opens the wizard: the MXBI panel edits the hardware, the
+`uv run main.py`, then **Offline**, opens the wizard: the MXBI panel edits the hardware, the
 experiment panel the session. It needs no cogmoteGO, cogmote or CogMatrix, for
 developing and testing an experiment on your own machine:
 

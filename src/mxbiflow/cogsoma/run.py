@@ -63,6 +63,7 @@ from .config.subject_configs import SubjectWriteBack
 from .dto.cogmatrix import CogMatrixSession
 from .live.remote_control import RemoteControl
 from .live.trial_status import TrialPublisher, clear_trials
+from .operator_panel import run_operator_panel
 from .report.crash_report import send_crash_report
 from .report.notify import notify
 from .report.run_end import (
@@ -113,7 +114,10 @@ class CogmoteRun:
     """A run from cogmote: configured by cogmoteGO, reported to cogmote and CogMatrix.
 
     ``cogmatrix_session`` is the experiment's declaration that the run is
-    recorded in CogMatrix; without it no session is created.
+    recorded in CogMatrix; without it no session is created. ``at_rig`` marks a
+    run started by hand at the rig and connected to cogmote (#311): the
+    operator signs in and checks the subjects in the operator panel first, and
+    closing it runs nothing. Otherwise it is the same run.
     """
 
     def __init__(
@@ -122,15 +126,20 @@ class CogmoteRun:
         *,
         cogmatrix: CogMatrixSync,
         cogmatrix_session: CogMatrixSession | None,
+        at_rig: bool = False,
     ) -> None:
         self._stages = list(scene_manager.scenes)
+        self._stage_level_tables = scene_manager.stage_level_tables
+        self._at_rig = at_rig
         self._cogmatrix = cogmatrix
         self._cogmatrix_session = cogmatrix_session
         self._write_back: SubjectWriteBack | None = None
         self._session: Session | None = None
         self._camera: CameraRecording | None = None
 
-    def configure(self) -> RunConfig:
+    def configure(self) -> RunConfig | None:
+        if self._at_rig and not run_operator_panel(self._stage_level_tables):
+            return None
         config, self._write_back = cogmote_run_config(
             self._stages,
             read_cogmote_config(),
