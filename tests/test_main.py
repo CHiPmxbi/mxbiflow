@@ -13,6 +13,7 @@ from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
 from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
+from mxbiflow.cogsoma.report.run_end import CogmoteStatusError
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager
 from mxbiflow.ui.source_panel import Source
@@ -158,6 +159,24 @@ class RunExperimentTests(unittest.TestCase):
         self.steps.fail.assert_called_once_with(
             ["export_recording"], "disk full", retry=False
         )
+
+    def test_a_run_start_cogmote_cannot_see_refuses_the_run(self) -> None:
+        self.cogmote.run_started.side_effect = CogmoteStatusError("no pid")
+
+        with self.assertRaises(SystemExit) as raised:
+            run.run_experiment(
+                SceneManager(),
+                argv=["--from-cogmote"],
+                cogmatrix_session=COGMATRIX_SESSION,
+            )
+
+        self.assertEqual(raised.exception.code, 1)
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started", "no pid", severity="critical"
+        )
+        self.cogmatrix.start.assert_not_called()
+        self.game.play.assert_not_called()
+        self.mocks["send_crash_report"].assert_not_called()
 
     def test_a_camera_that_cannot_record_ends_the_session_and_refuses(self) -> None:
         self.session.config.record_camera = True
