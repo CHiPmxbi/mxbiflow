@@ -1,6 +1,6 @@
-"""A local run: the wizard and the experiment's own files (#286, #301).
+"""A local run: the wizard and the experiment's own files (#286, #301, #309).
 
-The local launch adapter reads ``db.json``, ``config/session.json`` and
+A local run reads ``db.json``, ``config/session.json`` and
 ``config/mxbi.json`` through the wizard, and makes no request to cogmoteGO: no
 status, trials, summary, command proxy, CogMatrix, camera, report or
 notification. A completed run writes each animal's configuration, the stage,
@@ -10,14 +10,14 @@ shows the summary. An invalid file is logged and exits with status 1; a crash
 is logged and raised.
 """
 
-import signal
 import socket
 
-from .bootstrap import RunConfig, init_gameloop
-from .core.config_store import ConfigStore, InvalidConfigError
-from .core.context import get_mxbiflow
+from .bootstrap import RunConfig
+from .core.config_store import ConfigStore
+from .core.context import MXBIFlow
 from .core.path import get_config_session_path
-from .infra.hardware_config import HardwareConfigError, local_hardware_config
+from .errors import RunRefused
+from .infra.hardware_config import local_hardware_config
 from .infra.post_processing import run_summary
 from .models.session import SessionConfig
 from .scene import SceneManager
@@ -44,22 +44,28 @@ def local_run_config(*, uploads_results: bool = False) -> RunConfig:
     )
 
 
-def run_locally(
-    scene_manager: SceneManager, *, max_fps: int, uploads_results: bool
-) -> None:
-    """Configure the run through the wizard, play it and show its summary.
+class LocalRun:
+    """A run started by hand: the wizard and the experiment's own files.
 
     ``uploads_results`` lets the experiment name files to upload, as a run from
     cogmote would; a local run uploads nothing.
     """
-    try:
-        if not run_wizard(scene_manager):
-            return
-        config = local_run_config(uploads_results=uploads_results)
-        game = init_gameloop(scene_manager, config, max_fps)
-        signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
-        game.play()
-        mxbiflow = get_mxbiflow()
+
+    def __init__(self, scene_manager: SceneManager, *, uploads_results: bool) -> None:
+        self._scene_manager = scene_manager
+        self._uploads_results = uploads_results
+
+    def configure(self) -> RunConfig | None:
+        """Return the configuration chosen in the wizard; ``None`` when it is closed."""
+        if not run_wizard(self._scene_manager):
+            return None
+        return local_run_config(uploads_results=self._uploads_results)
+
+    def started(self, mxbiflow: MXBIFlow) -> None:
+        pass
+
+    def ended(self, mxbiflow: MXBIFlow) -> None:
+        """Keep the animals' configurations and show the run's summary."""
         mxbiflow.session.save_animal_configs()
         screen = mxbiflow.mxbi.screen_size
         show_run_end(
@@ -68,9 +74,9 @@ def run_locally(
             size=(screen.width, screen.height),
             fullscreen=mxbiflow.session.fullscreen,
         )
-    except (InvalidConfigError, HardwareConfigError) as error:
-        logger.error("run not started: %s", error)
-        raise SystemExit(1) from error
-    except Exception:
+
+    def refused(self, error: RunRefused) -> None:
+        pass
+
+    def crashed(self, error: Exception) -> None:
         logger.exception("the run crashed")
-        raise

@@ -1,24 +1,30 @@
-"""Run an experiment: dispatch to the launch adapter of the run's source (#286, #301).
+"""Run an experiment: every run goes through the same stages (#286, #301, #309).
 
-``--from-cogmote`` picks the configuration source once. The cogmote adapter
-(:mod:`mxbiflow.cogsoma.run`) and the local one (:mod:`mxbiflow.local_run`)
-each build the run's configuration and pass it to the same builder
-(:func:`mxbiflow.bootstrap.init_gameloop`).
+``--from-cogmote`` picks the run's source once: :class:`~mxbiflow.cogsoma.run.CogmoteRun`
+or :class:`~mxbiflow.local_run.LocalRun`, each a :class:`~mxbiflow.bootstrap.Run`.
+:func:`run_experiment` then configures, builds the game loop
+(:func:`~mxbiflow.bootstrap.init_gameloop`), starts, plays and ends the run,
+and hands a refusal or a crash to the source.
 """
 
 import json
+import signal
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from cyclopts import App, Parameter
 
+from .bootstrap import Run, init_gameloop
 from .cogsoma.archive.cogmatrix_sync import CogMatrixSync
 from .cogsoma.config.manifest import describe
 from .cogsoma.dto.cogmatrix import CogMatrixSession
-from .cogsoma.run import run_from_cogmote
+from .cogsoma.run import CogmoteRun
+from .core.context import get_mxbiflow
 from .core.path import get_base_path
-from .local_run import run_locally
+from .errors import RunRefused
+from .local_run import LocalRun
 from .scene import SceneManager
+from .utils.logger import logger
 
 
 @Parameter(name="*")
@@ -78,12 +84,12 @@ def run_experiment(
     - With ``--from-cogmote`` (in ``argv``, default ``sys.argv[1:]``) the
       experiment and the hardware come only from cogmoteGO, and the run is
       reported to cogmote and recorded in CogMatrix
-      (:func:`~mxbiflow.cogsoma.run.run_from_cogmote`). Each subject starts
+      (:class:`~mxbiflow.cogsoma.run.CogmoteRun`). Each subject starts
       from its configuration in cogmote, and a completed run writes it back
       (#307).
     - Without it the run is local: the wizard and the experiment's own files
       only, with no request to cogmoteGO
-      (:func:`~mxbiflow.local_run.run_locally`). A completed run writes each
+      (:class:`~mxbiflow.local_run.LocalRun`). A completed run writes each
       animal's configuration back to ``config/session.json``.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
@@ -92,6 +98,14 @@ def run_experiment(
     experiment names (``DataLogger(upload=True)``, ``MXBIFlow.upload_file``).
     Without it, the default, naming a file to upload raises, in either run.
     ``cogmatrix`` replaces the run's :class:`CogMatrixSync`, for tests.
+
+    Every run goes through the same stages, whatever its source:
+    :meth:`~mxbiflow.bootstrap.Run.configure`, the game loop is built,
+    :meth:`~mxbiflow.bootstrap.Run.started`, the game loop plays, and
+    :meth:`~mxbiflow.bootstrap.Run.ended`. SIGTERM, as from ``systemctl stop``,
+    quits the game loop like the quit command. A run that refuses to start
+    (:class:`~mxbiflow.errors.RunRefused`) is logged, reported by its source
+    and exits with status 1; a crash is reported by its source and raised.
 
     ``--describe`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.config.manifest`)
     and returns without a window, hardware or run.
@@ -102,16 +116,29 @@ def run_experiment(
     if flags.describe:
         print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
         return
-    if flags.from_cogmote:
-        run_from_cogmote(
+    run: Run = (
+        CogmoteRun(
             scene_manager,
-            max_fps=max_fps,
             cogmatrix=cogmatrix or CogMatrixSync(),
             cogmatrix_session=cogmatrix_session,
         )
-    else:
-        run_locally(
-            scene_manager,
-            max_fps=max_fps,
-            uploads_results=cogmatrix_session is not None,
-        )
+        if flags.from_cogmote
+        else LocalRun(scene_manager, uploads_results=cogmatrix_session is not None)
+    )
+    try:
+        config = run.configure()
+        if config is None:
+            return
+        game = init_gameloop(scene_manager, config, max_fps)
+        signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
+        mxbiflow = get_mxbiflow()
+        run.started(mxbiflow)
+        game.play()
+        run.ended(mxbiflow)
+    except RunRefused as error:
+        logger.error("run not started: %s", error)
+        run.refused(error)
+        raise SystemExit(1) from error
+    except Exception as error:
+        run.crashed(error)
+        raise

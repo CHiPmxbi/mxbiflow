@@ -163,7 +163,7 @@ class LocalRunTests(TemporaryHome):
         self.write(get_mxbi_config_path(), HARDWARE)
         with (
             patch.object(local_run, "run_wizard", return_value=True),
-            patch.object(local_run, "init_gameloop", side_effect=ValueError("boom")),
+            patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
             patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
         ):

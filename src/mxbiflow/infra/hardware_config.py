@@ -10,9 +10,10 @@ from pydantic import ValidationError
 from ..core.path import get_mxbi_config_path
 from ..driver import MXBIModel
 from ..driver.audioplayer.frequency_response_table import FrequencyResponseTable
+from ..errors import RunRefused
 
 
-class HardwareConfigError(Exception):
+class HardwareConfigError(RunRefused):
     """No usable hardware configuration; the message says why."""
 
 

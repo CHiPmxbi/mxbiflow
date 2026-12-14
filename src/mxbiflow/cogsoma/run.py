@@ -1,4 +1,4 @@
-"""A run from cogmote: the cogmote launch adapter (#286, #301).
+"""A run from cogmote: the cogmote source of a run (#286, #301, #309).
 
 The experiment and the hardware come only from cogmoteGO, without the wizard or
 a local configuration file, so the run works as a systemd user service that
@@ -31,16 +31,15 @@ step (:mod:`mxbiflow.cogsoma.report.run_end`). The report is sent when the sessi
 config's ``send_email`` asks for it, however the run ended.
 """
 
-import signal
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from threading import Thread
 from typing import Any
 
-from ..bootstrap import RunConfig, init_gameloop
+from ..bootstrap import RunConfig
 from ..core.context import MXBIFlow, get_mxbiflow
 from ..core.path import get_base_path
-from ..infra.hardware_config import HardwareConfigError
+from ..errors import RunRefused
 from ..infra.post_processing import run_summary
 from ..models.session import Session
 from ..scene import SceneManager
@@ -54,7 +53,6 @@ from .archive.camera_recording import (
 )
 from .archive.cogmatrix_sync import CogMatrixSync
 from .config.cogmote_config import (
-    CogmoteConfigError,
     experiment_config,
     read_cogmote_config,
     session_config_from_experiment,
@@ -111,55 +109,70 @@ def cogmote_run_config(
     return run, SubjectWriteBack.of(config, experiment)
 
 
-def run_from_cogmote(
-    scene_manager: SceneManager,
-    *,
-    max_fps: int,
-    cogmatrix: CogMatrixSync,
-    cogmatrix_session: CogMatrixSession | None,
-) -> None:
-    """Configure the run from cogmoteGO, play it and do the CogSoma work around it."""
-    session: Session | None = None
-    camera: CameraRecording | None = None
-    try:
-        config, write_back = cogmote_run_config(
-            list(scene_manager.scenes),
+class CogmoteRun:
+    """A run from cogmote: configured by cogmoteGO, reported to cogmote and CogMatrix.
+
+    ``cogmatrix_session`` is the experiment's declaration that the run is
+    recorded in CogMatrix; without it no session is created.
+    """
+
+    def __init__(
+        self,
+        scene_manager: SceneManager,
+        *,
+        cogmatrix: CogMatrixSync,
+        cogmatrix_session: CogMatrixSession | None,
+    ) -> None:
+        self._stages = list(scene_manager.scenes)
+        self._cogmatrix = cogmatrix
+        self._cogmatrix_session = cogmatrix_session
+        self._write_back: SubjectWriteBack | None = None
+        self._session: Session | None = None
+        self._camera: CameraRecording | None = None
+
+    def configure(self) -> RunConfig:
+        config, self._write_back = cogmote_run_config(
+            self._stages,
             read_cogmote_config(),
-            uploads_results=cogmatrix_session is not None,
+            uploads_results=self._cogmatrix_session is not None,
         )
-        game = init_gameloop(scene_manager, config, max_fps)
-        signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
-        mxbiflow = get_mxbiflow()
-        session = mxbiflow.session
+        return config
+
+    def started(self, mxbiflow: MXBIFlow) -> None:
+        """Report the run start, create its CogMatrix session and start recording."""
+        session = self._session = mxbiflow.session
         clear_trials()
         CogmoteStatus().run_started(session)
-        if cogmatrix_session is not None:
-            cogmatrix.start(session, cogmatrix_session)
+        if self._cogmatrix_session is not None:
+            self._cogmatrix.start(session, self._cogmatrix_session)
         # Earlier runs' uploads, recordings among them, must not delay this one.
         Thread(
-            target=cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
+            target=self._cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
         ).start()
         if session.config.record_camera:
             camera = CameraRecording()
             try:
                 camera.start()
             except CameraStartError:
-                camera = None
-                _abort_unstarted_run(cogmatrix, session)
+                _abort_unstarted_run(self._cogmatrix, session)
                 raise
-        game.play()
-        camera_video = _stop_camera(camera, mxbiflow)
-        camera = None
-        _end_run(mxbiflow, cogmatrix, camera_video, write_back)
-    except (CogmoteConfigError, HardwareConfigError, CameraStartError) as error:
-        logger.error("run not started: %s", error)
+            self._camera = camera
+
+    def ended(self, mxbiflow: MXBIFlow) -> None:
+        """Stop recording, write the subjects back and record the run."""
+        camera_video = _stop_camera(self._camera, mxbiflow)
+        self._camera = None
+        if self._write_back is None:
+            raise RuntimeError("the run ended before it was configured")
+        _end_run(mxbiflow, self._cogmatrix, camera_video, self._write_back)
+
+    def refused(self, error: RunRefused) -> None:
         _report_not_started(str(error))
-        raise SystemExit(1) from error
-    except Exception as exc:
-        send_crash_report(exc, session)
-        if session is not None:
-            _end_crashed_run(cogmatrix, session, camera)
-        raise
+
+    def crashed(self, error: Exception) -> None:
+        send_crash_report(error, self._session)
+        if self._session is not None:
+            _end_crashed_run(self._cogmatrix, self._session, self._camera)
 
 
 def _end_run(
