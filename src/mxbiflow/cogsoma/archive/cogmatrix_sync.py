@@ -90,7 +90,7 @@ def session_url(endpoint: str, session_id: str) -> str:
     return urljoin(endpoint, f"/sessions?session={session_id}")
 
 
-class PendingRun(BaseModel):
+class UploadRecord(BaseModel):
     """What CogMatrix still lacks of one run."""
 
     endpoint: str
@@ -127,31 +127,31 @@ class CogMatrixSync:
     def __init__(
         self,
         *,
-        state_dir: Path | None = None,
+        records_dir: Path | None = None,
         client_factory: ClientFactory = cogmote_client,
         read_config: Callable[[], dict[str, JsonValue]] = lambda: Client().get_config(),
     ) -> None:
-        self._state_dir = state_dir or get_cogmatrix_state_path()
+        self._records_dir = records_dir or get_cogmatrix_state_path()
         self._client_factory = client_factory
         self._read_config = read_config
-        self._current: Path | None = None
+        self._current_record_dir: Path | None = None
 
     @property
     def has_session(self) -> bool:
         """The current run is in CogMatrix, so :meth:`finish` has steps to report."""
-        return self._current is not None
+        return self._current_record_dir is not None
 
     def retry_pending(self) -> None:
         """Complete the runs that earlier starts left unfinished.
 
         Runs that never ended are ended as aborted first (#193).
         """
-        if not self._state_dir.is_dir():
+        if not self._records_dir.is_dir():
             return
-        for run_dir in sorted(self._state_dir.iterdir()):
-            if run_dir.is_dir() and run_dir != self._current:
-                _end_abandoned(run_dir)
-                self._sync(run_dir)
+        for record_dir in sorted(self._records_dir.iterdir()):
+            if record_dir.is_dir() and record_dir != self._current_record_dir:
+                _end_abandoned(record_dir)
+                self._sync(record_dir)
 
     def start(self, session: Session, cogmatrix_session: CogMatrixSession) -> None:
         """Record the started run and create its CogMatrix session.
@@ -194,7 +194,7 @@ class CogMatrixSync:
                 f"experiment: {', '.join(ids)}"
             )
 
-        run = PendingRun(
+        record = UploadRecord(
             endpoint=str(cogmatrix["url"]),
             config=config,
             code=code,
@@ -207,19 +207,19 @@ class CogMatrixSync:
             data_root=str(session.data_root) if session.data_root else None,
             data_path=str(session.data_path) if session.data_path else None,
         )
-        run_dir = self._state_dir / str(session.data_path).replace("/", "-")
-        _save(run_dir, run)
-        self._current = run_dir
+        record_dir = self._records_dir / str(session.data_path).replace("/", "-")
+        _save(record_dir, record)
+        self._current_record_dir = record_dir
         session.on_upload(self._keep_named_file)
-        self._sync(run_dir)
+        self._sync(record_dir)
 
     def _keep_named_file(self, name: str, path: Path) -> None:
-        if self._current is None:
+        if self._current_record_dir is None:
             logger.warning("%s named after the run ended; not uploaded", path)
             return
-        run = _load(self._current)
-        run.named_files[name] = str(path)
-        _save(self._current, run)
+        record = _load(self._current_record_dir)
+        record.named_files[name] = str(path)
+        _save(self._current_record_dir, record)
 
     def finish(
         self,
@@ -236,40 +236,40 @@ class CogMatrixSync:
         subject ID, upload as ``subject-configs.json``. The camera video's
         segments are deleted once uploaded. ``steps`` receives the progress.
         """
-        run_dir = self._current
-        if run_dir is None:
+        record_dir = self._current_record_dir
+        if record_dir is None:
             return
-        run = _load(run_dir)
-        snapshot = run_dir / "session.json"
+        record = _load(record_dir)
+        snapshot = record_dir / "session.json"
         snapshot.write_text(
             json.dumps(session.snapshot(), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        run.ended_at = _milliseconds(session.end_at or datetime.now(UTC))
-        run.status = (
+        record.ended_at = _milliseconds(session.end_at or datetime.now(UTC))
+        record.status = (
             ExperimentSessionStatus.aborted
             if aborted
             else ExperimentSessionStatus.completed
         )
-        run.files = [str(snapshot)]
+        record.files = [str(snapshot)]
         if subject_configs is not None:
-            configs = run_dir / SUBJECT_CONFIGS_ASSET
+            configs = record_dir / SUBJECT_CONFIGS_ASSET
             configs.write_text(
                 json.dumps(subject_configs, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            run.subject_configs = str(configs)
-        run.camera_video = camera_video
-        _save(run_dir, run)
-        self._sync(run_dir, steps)
-        self._current = None
+            record.subject_configs = str(configs)
+        record.camera_video = camera_video
+        _save(record_dir, record)
+        self._sync(record_dir, steps)
+        self._current_record_dir = None
 
-    def _sync(self, run_dir: Path, steps: RunEnd | None = None) -> bool:
+    def _sync(self, record_dir: Path, steps: RunEnd | None = None) -> bool:
         """Push what CogMatrix lacks; True when the run is complete and forgotten."""
         try:
-            run = _load(run_dir)
+            record = _load(record_dir)
         except (OSError, ValueError) as error:
-            logger.warning("unreadable CogMatrix record %s: %s", run_dir, error)
+            logger.warning("unreadable CogMatrix record %s: %s", record_dir, error)
             return False
         sent: int | None = None  # camera video bytes, counted once their upload starts
 
@@ -286,51 +286,52 @@ class CogMatrixSync:
                 httpx.Client(
                     timeout=STORAGE_TIMEOUT, event_hooks={"response": [count_sent]}
                 ) as storage,
-                self._client_factory(run.endpoint, storage) as client,
+                self._client_factory(record.endpoint, storage) as client,
             ):
                 if steps is not None:
                     steps.start(RunEndStep.END_SESSION)
-                if run.session_id is None:
+                if record.session_id is None:
                     created = client.sessions.create_from_device(
-                        run.config,
-                        protocol_id=_protocol_id(run.config),
-                        code=run.code,
-                        started_at=run.started_at,
-                        title=run.title,
-                        notes=run.notes,
+                        record.config,
+                        protocol_id=_protocol_id(record.config),
+                        code=record.code,
+                        started_at=record.started_at,
+                        title=record.title,
+                        notes=record.notes,
                     )
-                    run.session_id = str(created.id)
-                    _save(run_dir, run)
-                    logger.info("CogMatrix session %s created", run.session_id)
-                session_id = UUID(run.session_id)
-                if not run.registered:
+                    record.session_id = str(created.id)
+                    _save(record_dir, record)
+                    logger.info("CogMatrix session %s created", record.session_id)
+                session_id = UUID(record.session_id)
+                if not record.registered:
                     client.sessions.upload_data(session_id, [], complete=False)
-                    run.registered = True
-                    _save(run_dir, run)
-                if run.ended_at is None:
+                    record.registered = True
+                    _save(record_dir, record)
+                if record.ended_at is None:
                     return False
-                if not run.ended:
+                if not record.ended:
                     end = EndExperimentSessionInput(
                         id=session_id,
-                        status=run.status,
+                        status=record.status,
                         # CogMatrix needs the end strictly after the start; a run
                         # that died before writing anything ends at its start.
                         ended_at=max(
-                            run.ended_at, run.started_at + timedelta(milliseconds=1)
+                            record.ended_at,
+                            record.started_at + timedelta(milliseconds=1),
                         ),
                     )
                     client.sessions.end(end)
-                    run.ended = True
-                    _save(run_dir, run)
+                    record.ended = True
+                    _save(record_dir, record)
                 if steps is not None:
                     steps.done(
                         RunEndStep.END_SESSION,
-                        url=session_url(run.endpoint, run.session_id),
+                        url=session_url(record.endpoint, record.session_id),
                     )
-                files = _result_files(run)
+                files = _result_files(record)
                 if steps is not None:
                     steps.start(RunEndStep.UPLOAD_RESULTS, done=0, total=len(files))
-                repository_id = _repository_id(run.config)
+                repository_id = _repository_id(record.config)
                 client.sessions.upload_data(
                     session_id,
                     files,
@@ -340,11 +341,11 @@ class CogMatrixSync:
                 if steps is not None:
                     steps.progress(RunEndStep.UPLOAD_RESULTS, len(files))
                     steps.done(RunEndStep.UPLOAD_RESULTS)
-                exports = run_dir / "camera"
-                if run.camera_video is not None and not run.exported:
-                    _export(run.camera_video, exports, steps)
-                    run.exported = True
-                    _save(run_dir, run)
+                exports = record_dir / "camera"
+                if record.camera_video is not None and not record.exported:
+                    _export(record.camera_video, exports, steps)
+                    record.exported = True
+                    _save(record_dir, record)
                 if steps is not None:
                     steps.done(RunEndStep.EXPORT_RECORDING)
                 recordings = sorted(exports.iterdir()) if exports.is_dir() else []
@@ -359,8 +360,8 @@ class CogMatrixSync:
                     {f"camera-{f.name}": f for f in recordings},
                     repository_id=repository_id,
                 )
-                if run.camera_video is not None:
-                    for segment in run.camera_video.segments:
+                if record.camera_video is not None:
+                    for segment in record.camera_video.segments:
                         segment.unlink(missing_ok=True)
                 if steps is not None:
                     steps.done(RunEndStep.UPLOAD_RECORDING)
@@ -369,16 +370,18 @@ class CogMatrixSync:
                 logger.error(
                     "CogMatrix sync of %s deferred: an administrator must create "
                     "this rig's device in CogMatrix: %s",
-                    run_dir.name,
+                    record_dir.name,
                     error,
                 )
             else:
-                logger.warning("CogMatrix sync of %s deferred: %s", run_dir.name, error)
+                logger.warning(
+                    "CogMatrix sync of %s deferred: %s", record_dir.name, error
+                )
             if steps is not None:
                 steps.fail(COGMATRIX_STEPS, _reason(error), retry=True)
             return False
-        shutil.rmtree(run_dir)
-        logger.info("CogMatrix session %s complete", run.session_id)
+        shutil.rmtree(record_dir)
+        logger.info("CogMatrix session %s complete", record.session_id)
         return True
 
 
@@ -398,35 +401,37 @@ def _export(camera_video: CameraVideo, exports: Path, steps: RunEnd | None) -> N
     export_recording(camera_video, exports, on_bytes=count_written)
 
 
-def _end_abandoned(run_dir: Path) -> None:
+def _end_abandoned(record_dir: Path) -> None:
     """End a run that no process ended as aborted, with the files it named."""
     try:
-        run = _load(run_dir)
+        record = _load(record_dir)
     except (OSError, ValueError) as error:
-        logger.warning("unreadable CogMatrix record %s: %s", run_dir, error)
+        logger.warning("unreadable CogMatrix record %s: %s", record_dir, error)
         return
-    if run.ended_at is not None:
+    if record.ended_at is not None:
         return
     results: list[Path] = []
-    if run.data_root is not None and run.data_path is not None:
+    if record.data_root is not None and record.data_path is not None:
         # <data root>/<animal>/<data path>/<stage>/result.jsonl
-        results = sorted(Path(run.data_root).glob(f"*/{run.data_path}/*/result.jsonl"))
-    named = [p for p in map(Path, run.named_files.values()) if p.is_file()]
+        results = sorted(
+            Path(record.data_root).glob(f"*/{record.data_path}/*/result.jsonl")
+        )
+    named = [p for p in map(Path, record.named_files.values()) if p.is_file()]
     last = max((p.stat().st_mtime for p in [*results, *named]), default=None)
-    ended = datetime.fromtimestamp(last, UTC) if last else run.started_at
-    run.ended_at = _milliseconds(max(ended, run.started_at))
-    run.status = ExperimentSessionStatus.aborted
-    _save(run_dir, run)
-    logger.info("run %s never ended; ending it as aborted", run_dir.name)
+    ended = datetime.fromtimestamp(last, UTC) if last else record.started_at
+    record.ended_at = _milliseconds(max(ended, record.started_at))
+    record.status = ExperimentSessionStatus.aborted
+    _save(record_dir, record)
+    logger.info("run %s never ended; ending it as aborted", record_dir.name)
 
 
-def _result_files(run: PendingRun) -> dict[str, Path]:
+def _result_files(record: UploadRecord) -> dict[str, Path]:
     """The files that upload with the results, by asset name; gone ones are skipped."""
-    files = {name: Path(file) for name, file in run.named_files.items()}
-    for snapshot in run.files:
+    files = {name: Path(file) for name, file in record.named_files.items()}
+    for snapshot in record.files:
         files[SNAPSHOT_ASSET] = Path(snapshot)
-    if run.subject_configs is not None:
-        files[SUBJECT_CONFIGS_ASSET] = Path(run.subject_configs)
+    if record.subject_configs is not None:
+        files[SUBJECT_CONFIGS_ASSET] = Path(record.subject_configs)
     for name, path in list(files.items()):
         if not path.is_file():
             logger.warning("%s named for upload is gone: %s", name, path)
@@ -464,14 +469,14 @@ def _repository_id(config: dict[str, JsonValue]) -> UUID:
     return UUID(str(_experiment(config)["repository"]["id"]))
 
 
-def _save(run_dir: Path, run: PendingRun) -> None:
-    run_dir.mkdir(parents=True, exist_ok=True)
-    tmp = run_dir / "run.json.tmp"
-    tmp.write_text(run.model_dump_json(indent=2), encoding="utf-8")
-    tmp.replace(run_dir / "run.json")
+def _save(record_dir: Path, record: UploadRecord) -> None:
+    record_dir.mkdir(parents=True, exist_ok=True)
+    tmp = record_dir / "run.json.tmp"
+    tmp.write_text(record.model_dump_json(indent=2), encoding="utf-8")
+    tmp.replace(record_dir / "run.json")
 
 
-def _load(run_dir: Path) -> PendingRun:
-    return PendingRun.model_validate_json(
-        (run_dir / "run.json").read_text(encoding="utf-8")
+def _load(record_dir: Path) -> UploadRecord:
+    return UploadRecord.model_validate_json(
+        (record_dir / "run.json").read_text(encoding="utf-8")
     )
