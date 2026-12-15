@@ -14,6 +14,8 @@ experiment, so fields carry these ``x-`` keywords for cogmote to act on:
   offers a subject picker.
 - :data:`COGMATRIX_MARKER` marks a CogMatrix ID and names its type; cogmote
   offers a picker and checks it.
+- :data:`MAPPING_COLUMNS_MARKER` names the two columns of a mapping, its keys and
+  its values; cogmote edits the mapping as a table.
 - :data:`COLUMN_MARKER` marks a trial record field as a default column of
   cogmote's live data table (:mod:`mxbiflow.models.trial`).
 - :data:`ORDER_MARKER` lists an object's properties in declaration order, since
@@ -33,6 +35,7 @@ STAGES_MARKER = "x-mxbi-stages"
 LEVELS_MARKER = "x-mxbi-levels"
 SUBJECT_MARKER = "x-mxbi-subject"
 COGMATRIX_MARKER = "x-cogmatrix"
+MAPPING_COLUMNS_MARKER = "x-mxbi-mapping-columns"
 COLUMN_MARKER = "x-mxbi-column"
 ORDER_MARKER = "x-mxbi-order"
 
