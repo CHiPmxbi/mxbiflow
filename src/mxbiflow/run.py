@@ -76,7 +76,6 @@ def run_experiment(
     *,
     argv: Sequence[str] | None = None,
     max_fps: int = 60,
-    cogmatrix: CogMatrixSync | None = None,
     cogmatrix_session: CogMatrixSession | None = None,
 ) -> None:
     """Configure, play and report one run; one process run is one session.
@@ -103,7 +102,6 @@ def run_experiment(
     a run from cogmote creates a CogMatrix session and uploads the files the
     experiment names (``DataLogger(upload=True)``, ``MXBIFlow.upload_file``).
     Without it, the default, naming a file to upload raises, in either run.
-    ``cogmatrix`` replaces the run's :class:`CogMatrixSync`, for tests.
 
     Every run goes through the same stages, whatever its source:
     :meth:`~mxbiflow.bootstrap.Run.configure`, the game loop is built,
@@ -130,7 +128,7 @@ def run_experiment(
         run = (
             CogmoteRun(
                 scene_manager,
-                cogmatrix=cogmatrix or CogMatrixSync(),
+                cogmatrix=CogMatrixSync(),
                 cogmatrix_session=cogmatrix_session,
             )
             if source is Source.COGMOTE
