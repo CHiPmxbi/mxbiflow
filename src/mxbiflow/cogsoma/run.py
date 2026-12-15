@@ -59,10 +59,10 @@ from .config.cogmote_config import (
     DeviceConfig,
     cogmote_operator_name,
     experiment_config,
-    session_config_from_experiment,
 )
 from .config.hardware_config import cogmote_device_name, cogmote_hardware_config
 from .config.manifest import experiment_name
+from .config.session_conversion import session_config_from_experiment
 from .config.subject_configs import SubjectWriteBack
 from .dto.cogmatrix import CogMatrixSession
 from .live.remote_control import RemoteControl
@@ -98,10 +98,11 @@ def cogmote_run_config(
     hardware = cogmote_hardware_config(config)
     device_name = cogmote_device_name(config)
     experiment = experiment_config(config)
-    session = session_config_from_experiment(experiment, stages=stages)
-    experimenter = cogmote_operator_name(config)
-    if experimenter is not None:
-        session = session.model_copy(update={"experimenter": experimenter})
+    session = session_config_from_experiment(
+        experiment,
+        experimenter=cogmote_operator_name(config) or "auto",
+        stages=stages,
+    )
     run = RunConfig(
         session=session,
         hardware=hardware,
