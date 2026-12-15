@@ -14,9 +14,9 @@ from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
 from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.cogsoma.report.run_end import CogmoteStatusError
+from mxbiflow.cogsoma.rig import Source
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager
-from mxbiflow.ui.source_panel import Source
 
 COGMATRIX_SESSION = CogMatrixSession()
 
@@ -43,8 +43,7 @@ class RunExperimentTests(unittest.TestCase):
             for name, kwargs in {
                 "init_gameloop": {"side_effect": init_gameloop},
                 "get_mxbiflow": {"side_effect": get_mxbiflow},
-                "run_wizard": {"return_value": True},
-                "choose_source": {"return_value": Source.OFFLINE},
+                "run_rig_wizard": {"return_value": Source.OFFLINE},
                 "cogmote_run_config": {},
                 "read_cogmote_config": {"return_value": {}},
                 "local_run_config": {},
@@ -208,7 +207,7 @@ class RunExperimentTests(unittest.TestCase):
 
         run.run_experiment(SceneManager(), argv=[], cogmatrix=self.cogmatrix)
 
-        self.mocks["run_wizard"].assert_called_once()
+        self.mocks["run_rig_wizard"].assert_called_once()
         self.assertIs(
             self.mocks["init_gameloop"].call_args.args[1],
             self.mocks["local_run_config"].return_value,
@@ -237,45 +236,25 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["notify"].assert_not_called()
         self.mocks["init_gameloop"].assert_not_called()
 
-    def test_closing_the_source_panel_starts_nothing(self) -> None:
-        self.mocks["choose_source"].return_value = None
+    def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
+        self.mocks["run_rig_wizard"].return_value = Source.COGMOTE
+        run.run_experiment(SceneManager(), argv=[], cogmatrix_session=COGMATRIX_SESSION)
 
-        run.run_experiment(SceneManager(), argv=[])
-
-        self.mocks["run_wizard"].assert_not_called()
-        self.mocks["init_gameloop"].assert_not_called()
-
-    def test_a_connected_run_at_the_rig_is_a_run_from_cogmote(self) -> None:
-        self.mocks["choose_source"].return_value = Source.COGMOTE
-        with patch.object(
-            cogsoma_run, "run_operator_panel", return_value=True
-        ) as panel:
-            run.run_experiment(
-                SceneManager(), argv=[], cogmatrix_session=COGMATRIX_SESSION
-            )
-
-        panel.assert_called_once()
-        self.mocks["run_wizard"].assert_not_called()
+        self.mocks["run_rig_wizard"].assert_called_once()
+        self.mocks["local_run_config"].assert_not_called()
         self.mocks["cogmote_run_config"].assert_called_once()
         self.mocks["CogmoteStatus"].return_value.run_started.assert_called_once_with(
             self.session
         )
         self.game.play.assert_called_once_with()
 
-    def test_closing_the_operator_panel_starts_nothing(self) -> None:
-        self.mocks["choose_source"].return_value = Source.COGMOTE
-        with patch.object(cogsoma_run, "run_operator_panel", return_value=False):
-            run.run_experiment(SceneManager(), argv=[])
-
-        self.mocks["read_cogmote_config"].assert_not_called()
-        self.mocks["init_gameloop"].assert_not_called()
-
     def test_rejected_wizard_starts_nothing(self) -> None:
-        self.mocks["run_wizard"].return_value = False
+        self.mocks["run_rig_wizard"].return_value = None
 
         run.run_experiment(SceneManager(), argv=[])
 
         self.mocks["local_run_config"].assert_not_called()
+        self.mocks["read_cogmote_config"].assert_not_called()
         self.mocks["init_gameloop"].assert_not_called()
 
     def test_headless_run_skips_the_wizard_and_dialogs(self) -> None:
@@ -283,7 +262,7 @@ class RunExperimentTests(unittest.TestCase):
             SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
         )
 
-        self.mocks["run_wizard"].assert_not_called()
+        self.mocks["run_rig_wizard"].assert_not_called()
         stages = self.mocks["cogmote_run_config"].call_args.args[0]
         self.assertEqual(set(stages), {"idle"})
         self.game.play.assert_called_once_with()
@@ -466,7 +445,7 @@ class RunExperimentTests(unittest.TestCase):
 
         self.assertIn("--from-cogmote", out.getvalue())
         self.assertIn("--describe", out.getvalue())
-        self.mocks["run_wizard"].assert_not_called()
+        self.mocks["run_rig_wizard"].assert_not_called()
         self.mocks["cogmote_run_config"].assert_not_called()
 
     def test_argv_defaults_to_the_command_line(self) -> None:
@@ -474,14 +453,14 @@ class RunExperimentTests(unittest.TestCase):
             run.run_experiment(SceneManager())
 
         self.mocks["cogmote_run_config"].assert_called_once()
-        self.mocks["run_wizard"].assert_not_called()
+        self.mocks["run_rig_wizard"].assert_not_called()
 
     def test_an_unknown_flag_exits_without_a_run(self) -> None:
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as raised:
             run.run_experiment(SceneManager(), argv=["--no-describe"])
 
         self.assertEqual(raised.exception.code, 2)
-        self.mocks["run_wizard"].assert_not_called()
+        self.mocks["run_rig_wizard"].assert_not_called()
 
 
 class CliTests(unittest.TestCase):

@@ -1,7 +1,7 @@
-"""A local run: the wizard and the experiment's own files (#286, #301, #309).
+"""A local run: the experiment's own files (#286, #301, #309).
 
-A local run reads ``db.json``, ``config/session.json`` and
-``config/mxbi.json`` through the wizard, and makes no request to cogmoteGO: no
+A local run reads ``config/session.json`` and ``config/mxbi.json``, which the
+wizard's panels edit offline (#318), and makes no request to cogmoteGO: no
 status, trials, summary, command proxy, CogMatrix, camera, report or
 notification. A completed run writes each animal's configuration, the stage,
 level and own defaults its next run starts from, back to
@@ -20,8 +20,6 @@ from .errors import RunRefused
 from .infra.hardware_config import local_hardware_config
 from .infra.post_processing import run_summary
 from .models.session import SessionConfig
-from .scene import SceneManager
-from .ui import run_wizard
 from .ui.run_end_screen import show_run_end
 from .utils.logger import logger
 
@@ -45,20 +43,17 @@ def local_run_config(*, uploads_results: bool = False) -> RunConfig:
 
 
 class LocalRun:
-    """A run started by hand: the wizard and the experiment's own files.
+    """A run started by hand and offline: the experiment's own files.
 
     ``uploads_results`` lets the experiment name files to upload, as a run from
     cogmote would; a local run uploads nothing.
     """
 
-    def __init__(self, scene_manager: SceneManager, *, uploads_results: bool) -> None:
-        self._scene_manager = scene_manager
+    def __init__(self, *, uploads_results: bool) -> None:
         self._uploads_results = uploads_results
 
-    def configure(self) -> RunConfig | None:
-        """Return the configuration chosen in the wizard; ``None`` when it is closed."""
-        if not run_wizard(self._scene_manager):
-            return None
+    def configure(self) -> RunConfig:
+        """Return the configuration the panels saved."""
         return local_run_config(uploads_results=self._uploads_results)
 
     def started(self, mxbiflow: MXBIFlow) -> None:

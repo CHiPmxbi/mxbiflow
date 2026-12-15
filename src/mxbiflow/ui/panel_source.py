@@ -1,0 +1,135 @@
+"""Where the wizard's panels read and save their configuration (#318).
+
+A run started by hand goes through the same two panels whether it is offline or
+connected to cogmote. Offline they use the experiment's own files
+(:class:`LocalPanelSource`). Once the operator signs in at the rig, a
+:class:`Rig` hands them cogmote instead
+(:class:`mxbiflow.cogsoma.rig.CogmotePanelSource`); the core never imports it.
+"""
+
+from typing import Protocol
+
+from PySide6.QtWidgets import QWidget
+
+from ..core.config_store import ConfigStore
+from ..core.path import get_config_session_path, get_database_path, get_mxbi_config_path
+from ..driver import MXBIModel
+from ..models.database import MXBIDatabase
+from ..models.session import SessionConfig
+from .components.animal import AnimalOption
+
+
+class PanelError(Exception):
+    """A panel cannot load or save; the message says why, for the operator.
+
+    ``reloaded`` means the source loaded its configuration again, so the panel
+    shows it again before the operator retries.
+    """
+
+    def __init__(self, message: str, *, reloaded: bool = False) -> None:
+        super().__init__(message)
+        self.reloaded = reloaded
+
+
+class PanelSource(Protocol):
+    """The configuration the panels show and save.
+
+    Loading and saving raise :class:`PanelError`. A save keeps everything
+    given or nothing.
+    """
+
+    @property
+    def animals_origin(self) -> str:
+        """Where the animals come from, for messages: ``the animals in ...``."""
+        ...
+
+    @property
+    def read_only(self) -> str:
+        """Why nothing can be saved or run from here; empty when it can."""
+        ...
+
+    @property
+    def notice(self) -> str:
+        """Something the operator should know about the loaded data; may be empty."""
+        ...
+
+    def hardware(self) -> MXBIModel: ...
+
+    def save_hardware(self, hardware: MXBIModel) -> None: ...
+
+    def experimenters(self) -> list[str]: ...
+
+    def animals(self) -> tuple[AnimalOption, ...]:
+        """The animals that may take part."""
+        ...
+
+    def session(self) -> SessionConfig: ...
+
+    def save_session(self, config: SessionConfig) -> None: ...
+
+
+class Rig(Protocol):
+    """The operator's sign-in at the rig, which picks the panels' source."""
+
+    @property
+    def source(self) -> PanelSource: ...
+
+    @property
+    def signed_in(self) -> bool: ...
+
+    def status(self) -> str:
+        """Who is signed in, or that the panels are offline."""
+        ...
+
+    def sign_in(self, parent: QWidget) -> None:
+        """Let the operator sign in; the source changes when they do."""
+        ...
+
+    def sign_out(self) -> None:
+        """Sign the operator out; raises :class:`PanelError` when that fails."""
+        ...
+
+
+class LocalPanelSource:
+    """The experiment's own files: ``config/mxbi.json``, ``config/session.json``, ``db.json``.
+
+    Raises :class:`~mxbiflow.core.config_store.InvalidConfigError` for a file
+    that exists but cannot be read.
+    """
+
+    def __init__(self) -> None:
+        self._hardware = ConfigStore(get_mxbi_config_path(), MXBIModel)
+        self._session = ConfigStore(get_config_session_path(), SessionConfig)
+        self._database = ConfigStore(get_database_path(), MXBIDatabase).value
+
+    @property
+    def animals_origin(self) -> str:
+        return f"the animals in {get_database_path()}"
+
+    @property
+    def read_only(self) -> str:
+        return ""
+
+    @property
+    def notice(self) -> str:
+        return ""
+
+    def hardware(self) -> MXBIModel:
+        return self._hardware.value
+
+    def save_hardware(self, hardware: MXBIModel) -> None:
+        self._hardware.save(hardware)
+
+    def experimenters(self) -> list[str]:
+        return list(self._database.experimenter)
+
+    def animals(self) -> tuple[AnimalOption, ...]:
+        return tuple(
+            AnimalOption(name, tag) for tag, name in self._database.animals.items()
+        )
+
+    def session(self) -> SessionConfig:
+        return self._session.value
+
+    def save_session(self, config: SessionConfig) -> None:
+        self._session.save(config)

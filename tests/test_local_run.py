@@ -11,12 +11,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
+import httpx
 import pygame
 from pygame import Event, Surface
+from pymotego import Client
 from PySide6.QtWidgets import QApplication
 
 from mxbiflow import core, local_run, run
+from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma import run as cogsoma_run
+from mxbiflow.cogsoma.rig import Source
 from mxbiflow.core.config_store import ConfigStore, InvalidConfigError
 from mxbiflow.core.context import get_mxbiflow
 from mxbiflow.core.path import (
@@ -33,7 +37,6 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
-from mxbiflow.ui.source_panel import Source
 
 MIRA = AnimalConfig(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
@@ -44,11 +47,22 @@ HARDWARE: dict[str, Any] = {
 }
 
 
+def signed_out_cogmote(request: httpx.Request) -> httpx.Response:
+    """cogmoteGO with nobody signed in."""
+    assert request.url.path == "/api/operator", request.url.path
+    return httpx.Response(200, json={"state": "signed_out"})
+
+
 class TemporaryHome(unittest.TestCase):
     def setUp(self) -> None:
-        offline = patch.object(run, "choose_source", return_value=Source.OFFLINE)
-        offline.start()
-        self.addCleanup(offline.stop)
+        # cogmoteGO says nobody is signed in: the panels are offline.
+        signed_out = patch.object(
+            rig,
+            "Client",
+            lambda: Client(transport=httpx.MockTransport(signed_out_cogmote)),
+        )
+        signed_out.start()
+        self.addCleanup(signed_out.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         home = patch.dict(os.environ, {"HOME": directory.name})
@@ -142,7 +156,7 @@ class LocalRunTests(TemporaryHome):
 
         cogmatrix = Mock()
         with (
-            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
             patch.object(local_run, "show_run_end", show),
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
@@ -166,7 +180,7 @@ class LocalRunTests(TemporaryHome):
     def test_a_crash_is_raised_without_a_notification(self) -> None:
         self.write(get_mxbi_config_path(), HARDWARE)
         with (
-            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
             patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
             patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
@@ -177,7 +191,7 @@ class LocalRunTests(TemporaryHome):
 
     def test_a_missing_hardware_file_exits_1_without_a_notification(self) -> None:
         with (
-            patch.object(local_run, "run_wizard", return_value=True),
+            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
             patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
