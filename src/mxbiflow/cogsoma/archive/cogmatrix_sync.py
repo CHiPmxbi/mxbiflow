@@ -59,7 +59,7 @@ from cogmatrix import (
 from cogmatrix.auth import CogmoteTokenAuth
 from cogmatrix.git import code_version
 from cogmatrix.transfer import STORAGE_TIMEOUT
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pymotego import Client
 
 from ...core.path import get_base_path, get_internal_state_path
@@ -91,7 +91,13 @@ def session_url(endpoint: str, session_id: str) -> str:
 
 
 class UploadRecord(BaseModel):
-    """What CogMatrix still lacks of one run."""
+    """What CogMatrix still lacks of one run.
+
+    Unknown fields are refused: a record in another format is kept, rather than
+    completed without the files it names.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     endpoint: str
     config: dict[str, JsonValue]
@@ -107,11 +113,9 @@ class UploadRecord(BaseModel):
     ended: bool = False
     registered: bool = False
     """The node is an uploader of the session, so CogMatrix waits for its files."""
-    files: list[str] = Field(default_factory=list)
-    named_files: dict[str, str] = Field(default_factory=dict)
-    """Files the experiment named, by asset name."""
-    subject_configs: str | None = None
-    """The file of the configurations a completed run wrote back."""
+    uploads: dict[str, str] = Field(default_factory=dict)
+    """The files to upload by asset name, except the camera video's: those the
+    experiment named, then at the end the ones the run itself adds."""
     camera_video: CameraVideo | None = None
     exported: bool = False
     """The exports of ``camera_video`` are complete in the record's directory."""
@@ -218,7 +222,7 @@ class CogMatrixSync:
             logger.warning("%s named after the run ended; not uploaded", path)
             return
         record = _load(self._current_record_dir)
-        record.named_files[name] = str(path)
+        record.uploads[name] = str(path)
         _save(self._current_record_dir, record)
 
     def finish(
@@ -240,25 +244,15 @@ class CogMatrixSync:
         if record_dir is None:
             return
         record = _load(record_dir)
-        snapshot = record_dir / "session.json"
-        snapshot.write_text(
-            json.dumps(session.snapshot(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
         record.ended_at = _milliseconds(session.end_at or datetime.now(UTC))
         record.status = (
             ExperimentSessionStatus.aborted
             if aborted
             else ExperimentSessionStatus.completed
         )
-        record.files = [str(snapshot)]
+        _add_json(record_dir, record, SNAPSHOT_ASSET, session.snapshot())
         if subject_configs is not None:
-            configs = record_dir / SUBJECT_CONFIGS_ASSET
-            configs.write_text(
-                json.dumps(subject_configs, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            record.subject_configs = str(configs)
+            _add_json(record_dir, record, SUBJECT_CONFIGS_ASSET, subject_configs)
         record.camera_video = camera_video
         _save(record_dir, record)
         self._sync(record_dir, steps)
@@ -416,7 +410,7 @@ def _end_abandoned(record_dir: Path) -> None:
         results = sorted(
             Path(record.data_root).glob(f"*/{record.data_path}/*/result.jsonl")
         )
-    named = [p for p in map(Path, record.named_files.values()) if p.is_file()]
+    named = [p for p in map(Path, record.uploads.values()) if p.is_file()]
     last = max((p.stat().st_mtime for p in [*results, *named]), default=None)
     ended = datetime.fromtimestamp(last, UTC) if last else record.started_at
     record.ended_at = _milliseconds(max(ended, record.started_at))
@@ -425,13 +419,18 @@ def _end_abandoned(record_dir: Path) -> None:
     logger.info("run %s never ended; ending it as aborted", record_dir.name)
 
 
+def _add_json(
+    record_dir: Path, record: UploadRecord, name: str, data: dict[str, Any]
+) -> None:
+    """Write ``data`` into the record's directory, to upload as ``name``."""
+    path = record_dir / name
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    record.uploads[name] = str(path)
+
+
 def _result_files(record: UploadRecord) -> dict[str, Path]:
     """The files that upload with the results, by asset name; gone ones are skipped."""
-    files = {name: Path(file) for name, file in record.named_files.items()}
-    for snapshot in record.files:
-        files[SNAPSHOT_ASSET] = Path(snapshot)
-    if record.subject_configs is not None:
-        files[SUBJECT_CONFIGS_ASSET] = Path(record.subject_configs)
+    files = {name: Path(file) for name, file in record.uploads.items()}
     for name, path in list(files.items()):
         if not path.is_file():
             logger.warning("%s named for upload is gone: %s", name, path)

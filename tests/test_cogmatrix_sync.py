@@ -652,8 +652,26 @@ class CogMatrixSyncTests(unittest.TestCase):
         [record_dir] = list(self.state.iterdir())
         self.assertIn(
             "animal-1-s-fit.csv",
-            json.loads((record_dir / "run.json").read_text())["named_files"],
+            json.loads((record_dir / "run.json").read_text())["uploads"],
         )
+
+    def test_a_record_in_another_format_is_kept_and_not_completed(self) -> None:
+        self.fake.fail = {"upload"}
+        self.run_named(self.cogmatrix())
+        [record_dir] = list(self.state.iterdir())
+        path = record_dir / "run.json"
+        record = json.loads(path.read_text())
+        record["named_files"] = record.pop("uploads")
+        path.write_text(json.dumps(record))
+        self.fake.fail = set()
+        calls = len(self.fake.calls)
+
+        with self.assertLogs("mxbiflow", "WARNING") as logs:
+            self.cogmatrix().retry_pending()
+
+        self.assertIn("unreadable CogMatrix record", "".join(logs.output))
+        self.assertEqual(len(self.fake.calls), calls)
+        self.assertTrue(path.is_file())
 
     def test_a_retry_uploads_the_named_file(self) -> None:
         self.fake.fail = {"upload"}
