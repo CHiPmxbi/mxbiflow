@@ -1,21 +1,27 @@
-"""The experiment configuration that cogmote sends to the rig.
+"""The device configuration that cogmote composes for a run (#334).
 
-cogmoteGO caches the device configuration from its heartbeat; the
+A run starts from one complete object: the file cogmoteGO writes before it
+starts the experiment, or cogmote's answer to the panels' last save. Its
 ``experiment`` key holds :class:`~mxbiflow.cogsoma.dto.cogmote.ExperimentConfig`
 with the configuration's subjects, each with its RFID tag and its configuration
 (cagelab/cogmote#344, #615). The rig never queries CogMatrix for them.
 """
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
-from pydantic import ValidationError
-from pymotego import Client
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from ...errors import RunRefused
 from ...models.animal import AnimalConfig
 from ...models.session import SessionConfig
 from ...models.stage_config import DEFAULT_KEY
 from ..dto.cogmote import ExperimentConfig, ExperimentSubject
+
+type DeviceConfig = dict[str, JsonValue]
+"""The complete configuration of one device, as cogmote composed it."""
+
+_DEVICE_CONFIG: TypeAdapter[DeviceConfig] = TypeAdapter(dict[str, JsonValue])
 
 
 class CogmoteConfigError(RunRefused):
@@ -27,16 +33,21 @@ def subject_ids(subjects: Sequence[ExperimentSubject]) -> dict[str, str]:
     return {subject.name: subject.id for subject in subjects}
 
 
-def read_cogmote_config(client: Client | None = None) -> Mapping[str, object]:
-    """Return the device configuration that cogmoteGO caches.
+def read_device_config(path: Path) -> DeviceConfig:
+    """Return the device configuration in the file ``path``.
 
-    Raises :class:`CogmoteConfigError` when cogmoteGO is unreachable.
+    Raises :class:`CogmoteConfigError` when there is none or it is not a JSON
+    object.
     """
     try:
-        return (client if client is not None else Client()).get_config()
-    except Exception as error:
+        return _DEVICE_CONFIG.validate_json(path.read_bytes())
+    except OSError as error:
         raise CogmoteConfigError(
-            f"cannot read the cogmote configuration: {error}"
+            f"cannot read the configuration file {path}: {error.strerror}"
+        ) from error
+    except ValidationError as error:
+        raise CogmoteConfigError(
+            f"the configuration file {path} is invalid: {error}"
         ) from error
 
 

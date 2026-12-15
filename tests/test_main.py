@@ -11,14 +11,21 @@ from mxbiflow import __main__ as cli
 from mxbiflow import local_run, run
 from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
-from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.config.cogmote_config import (
+    CogmoteConfigError,
+    DeviceConfig,
+    read_device_config,
+)
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.cogsoma.report.run_end import CogmoteStatusError, RunEndStep
-from mxbiflow.cogsoma.rig import Source
+from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager
 
 COGMATRIX_SESSION = CogMatrixSession()
+FROM_FILE = ["--config", "config.json"]
+DEVICE_CONFIG: DeviceConfig = {"revision": "from the file"}
+SAVED_CONFIG: DeviceConfig = {"revision": "from the panels"}
 
 
 class RunExperimentTests(unittest.TestCase):
@@ -43,9 +50,9 @@ class RunExperimentTests(unittest.TestCase):
             for name, kwargs in {
                 "init_gameloop": {"side_effect": init_gameloop},
                 "get_mxbiflow": {"side_effect": get_mxbiflow},
-                "run_rig_wizard": {"return_value": Source.OFFLINE},
+                "run_rig_wizard": {"return_value": SavedLocally()},
                 "cogmote_run_config": {},
-                "read_cogmote_config": {"return_value": {}},
+                "read_device_config": {"return_value": DEVICE_CONFIG},
                 "local_run_config": {},
                 "deliver_session_report": {"return_value": "https://mote/r/1"},
                 "build_session_report": {},
@@ -91,7 +98,7 @@ class RunExperimentTests(unittest.TestCase):
 
     def test_a_run_from_cogmote_reports_everywhere(self) -> None:
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.assertIs(self.mocks["init_gameloop"].call_args.args[1], self.run_config)
@@ -100,7 +107,9 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["Thread"].assert_called_once_with(
             target=self.cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
         )
-        self.cogmatrix.start.assert_called_once_with(self.session, COGMATRIX_SESSION)
+        self.cogmatrix.start.assert_called_once_with(
+            self.session, COGMATRIX_SESSION, device_config=DEVICE_CONFIG
+        )
         self.cogmote.run_started.assert_called_once_with(self.session)
         # The configurations go back to cogmote first, then to CogMatrix (#307).
         self.write_back.configs.assert_called_once_with(self.session)
@@ -121,7 +130,7 @@ class RunExperimentTests(unittest.TestCase):
         self.steps.close.assert_called_once_with()
 
     def test_without_a_cogmatrix_session_none_is_created(self) -> None:
-        run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+        run.run_experiment(SceneManager(), argv=FROM_FILE)
 
         self.assertFalse(
             self.mocks["cogmote_run_config"].call_args.kwargs["uploads_results"]
@@ -139,7 +148,7 @@ class RunExperimentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.session.absolute_data_path = Path(tmp)
             with patch.object(cogsoma_run, "export_recording") as export:
-                run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+                run.run_experiment(SceneManager(), argv=FROM_FILE)
 
         self.camera.start.assert_called_once_with()
         self.cogmatrix.finish.assert_not_called()
@@ -157,7 +166,7 @@ class RunExperimentTests(unittest.TestCase):
         with patch.object(
             cogsoma_run, "export_recording", side_effect=OSError("disk full")
         ):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(SceneManager(), argv=FROM_FILE)
 
         self.steps.fail.assert_called_once_with(
             [RunEndStep.EXPORT_RECORDING], "disk full", retry=False
@@ -169,7 +178,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -188,7 +197,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -211,7 +220,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -265,12 +274,16 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["init_gameloop"].assert_not_called()
 
     def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
-        self.mocks["run_rig_wizard"].return_value = Source.COGMOTE
+        self.mocks["run_rig_wizard"].return_value = SavedToCogmote(SAVED_CONFIG)
         run.run_experiment(SceneManager(), argv=[], cogmatrix_session=COGMATRIX_SESSION)
 
         self.mocks["run_rig_wizard"].assert_called_once()
         self.mocks["local_run_config"].assert_not_called()
-        self.mocks["cogmote_run_config"].assert_called_once()
+        self.mocks["read_device_config"].assert_not_called()
+        self.assertIs(self.mocks["cogmote_run_config"].call_args.args[1], SAVED_CONFIG)
+        self.assertIs(
+            self.cogmatrix.start.call_args.kwargs["device_config"], SAVED_CONFIG
+        )
         self.mocks["CogmoteStatus"].return_value.run_started.assert_called_once_with(
             self.session
         )
@@ -282,12 +295,12 @@ class RunExperimentTests(unittest.TestCase):
         run.run_experiment(SceneManager(), argv=[])
 
         self.mocks["local_run_config"].assert_not_called()
-        self.mocks["read_cogmote_config"].assert_not_called()
+        self.mocks["read_device_config"].assert_not_called()
         self.mocks["init_gameloop"].assert_not_called()
 
     def test_headless_run_skips_the_wizard_and_dialogs(self) -> None:
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.mocks["run_rig_wizard"].assert_not_called()
@@ -309,7 +322,7 @@ class RunExperimentTests(unittest.TestCase):
         self.session.send_email = False
 
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.mocks["deliver_session_report"].assert_not_called()
@@ -324,13 +337,40 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["deliver_session_report"].side_effect = ConnectionError("offline")
 
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.steps.fail.assert_called_once_with(
             [RunEndStep.SEND_REPORT], "offline", retry=False
         )
         self.steps.close.assert_called_once_with()
+
+    def test_a_missing_config_file_is_notified_and_exits_1(self) -> None:
+        with (
+            patch.object(run, "read_device_config", read_device_config),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            run.run_experiment(SceneManager(), argv=["--config", "/nowhere/c.json"])
+
+        self.assertEqual(raised.exception.code, 1)
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started",
+            "cannot read the configuration file /nowhere/c.json: "
+            "No such file or directory",
+            severity="critical",
+        )
+        self.mocks["run_rig_wizard"].assert_not_called()
+        self.mocks["init_gameloop"].assert_not_called()
+
+    def test_a_crash_before_the_run_exists_is_reported(self) -> None:
+        self.mocks["cogmote_run_config"].side_effect = RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            run.run_experiment(SceneManager(), argv=FROM_FILE)
+
+        error, session = self.mocks["send_crash_report"].call_args.args
+        self.assertIsInstance(error, RuntimeError)
+        self.assertIsNone(session)
 
     def test_unusable_config_is_notified_and_exits_1(self) -> None:
         self.mocks["cogmote_run_config"].side_effect = CogmoteConfigError(
@@ -340,7 +380,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -355,7 +395,7 @@ class RunExperimentTests(unittest.TestCase):
         self.write_back.send.side_effect = RuntimeError("not current")
 
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.steps.fail.assert_any_call(
@@ -369,7 +409,7 @@ class RunExperimentTests(unittest.TestCase):
         self.game.play.side_effect = KeyboardInterrupt
 
         with self.assertRaises(KeyboardInterrupt):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(SceneManager(), argv=FROM_FILE)
 
         self.mocks["send_crash_report"].assert_called_once()
         self.steps.close.assert_called_once_with()
@@ -379,7 +419,7 @@ class RunExperimentTests(unittest.TestCase):
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
-            run.run_experiment(SceneManager(), argv=["--from-cogmote"])
+            run.run_experiment(SceneManager(), argv=FROM_FILE)
 
         self.write_back.send.assert_not_called()
 
@@ -391,7 +431,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -409,7 +449,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -428,7 +468,7 @@ class RunExperimentTests(unittest.TestCase):
         self.camera.stop.return_value = "recorded"
 
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         self.camera.start.assert_called_once_with()
@@ -454,7 +494,7 @@ class RunExperimentTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run.run_experiment(
                 SceneManager(),
-                argv=["--from-cogmote"],
+                argv=FROM_FILE,
                 cogmatrix_session=COGMATRIX_SESSION,
             )
 
@@ -467,7 +507,7 @@ class RunExperimentTests(unittest.TestCase):
 
     def test_sigterm_ends_the_game_loop(self) -> None:
         run.run_experiment(
-            SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
+            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
         )
 
         signum, handler = self.mocks["signal"].signal.call_args.args
@@ -480,13 +520,13 @@ class RunExperimentTests(unittest.TestCase):
         with redirect_stdout(out):
             run.run_experiment(SceneManager(), argv=["--help"])
 
-        self.assertIn("--from-cogmote", out.getvalue())
+        self.assertIn("--config", out.getvalue())
         self.assertIn("--describe", out.getvalue())
         self.mocks["run_rig_wizard"].assert_not_called()
         self.mocks["cogmote_run_config"].assert_not_called()
 
     def test_argv_defaults_to_the_command_line(self) -> None:
-        with patch("sys.argv", ["main.py", "--from-cogmote"]):
+        with patch("sys.argv", ["main.py", "--config", "c.json"]):
             run.run_experiment(SceneManager())
 
         self.mocks["cogmote_run_config"].assert_called_once()
@@ -507,15 +547,15 @@ class CliTests(unittest.TestCase):
     def test_run_passes_its_arguments(
         self, run_experiment: Mock, _set_base_path: Mock, _setup_logging: Mock
     ) -> None:
-        cli.main(["run", "--from-cogmote"])
+        cli.main(["run", "--config", "c.json"])
         cli.main(["run", "--describe"])
-        cli.main(["--from-cogmote"])
+        cli.main(["--config", "c.json"])
         cli.main(["run"])
         cli.main([])
 
         self.assertEqual(
             [call.kwargs["argv"] for call in run_experiment.call_args_list],
-            [["--from-cogmote"], ["--describe"], ["--from-cogmote"], [], []],
+            [["--config", "c.json"], ["--describe"], ["--config", "c.json"], [], []],
         )
 
     @patch.object(cli, "run_experiment")
@@ -533,7 +573,7 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(out):
             cli.main(["--help"])
 
-        for name in ("run", "schema", "--from-cogmote", "--describe"):
+        for name in ("run", "schema", "--config", "--describe"):
             self.assertIn(name, out.getvalue())
         run_experiment.assert_not_called()
 

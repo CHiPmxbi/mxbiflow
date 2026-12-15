@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from mxbiflow.cogsoma.config.cogmote_config import (
     CogmoteConfigError,
     configuration_id,
     experiment_config,
-    read_cogmote_config,
+    read_device_config,
     session_config_from_experiment,
 )
 from mxbiflow.cogsoma.config.subject_configs import SubjectWriteBack
@@ -34,27 +35,37 @@ EXPERIMENT = {
 }
 
 
-def client(config: dict[str, object]) -> Mock:
-    fake = Mock()
-    fake.get_config.return_value = config
-    return fake
+class ReadDeviceConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "config.json"
 
-
-class ReadExperimentConfigTests(unittest.TestCase):
-    def test_reads_the_experiment_from_the_device_config(self) -> None:
-        experiment = experiment_config(
-            read_cogmote_config(
-                client(
-                    {
-                        "device": {"code": "mxbi3", "name": "mxbi3"},
-                        "experiment": EXPERIMENT,
-                    }
-                )
-            )
+    def test_reads_the_experiment_from_the_file(self) -> None:
+        self.path.write_text(
+            json.dumps({"device": {"name": "mxbi3"}, "experiment": EXPERIMENT}),
+            encoding="utf-8",
         )
+
+        experiment = experiment_config(read_device_config(self.path))
 
         self.assertEqual(experiment.subjects[0].rfid_tags, ("t1",))
 
+    def test_a_missing_file_is_an_error(self) -> None:
+        with self.assertRaisesRegex(CogmoteConfigError, "cannot read.*config.json"):
+            read_device_config(self.path)
+
+    def test_a_file_that_is_not_a_json_object_is_an_error(self) -> None:
+        for text in ("", "{", "[]"):
+            self.path.write_text(text, encoding="utf-8")
+            with (
+                self.subTest(text),
+                self.assertRaisesRegex(CogmoteConfigError, "config.json is invalid"),
+            ):
+                read_device_config(self.path)
+
+
+class ReadExperimentConfigTests(unittest.TestCase):
     def test_no_experiment_is_an_error(self) -> None:
         for config in ({}, {"experiment": None}):
             with self.assertRaisesRegex(CogmoteConfigError, "no experiment"):
@@ -63,12 +74,6 @@ class ReadExperimentConfigTests(unittest.TestCase):
     def test_an_unreadable_experiment_is_an_error(self) -> None:
         with self.assertRaisesRegex(CogmoteConfigError, "invalid"):
             experiment_config({"experiment": {**EXPERIMENT, "subjects": []}})
-
-    def test_unreachable_cogmote_is_an_error(self) -> None:
-        broken = Mock()
-        broken.get_config.side_effect = ConnectionError("refused")
-        with self.assertRaisesRegex(CogmoteConfigError, "refused"):
-            read_cogmote_config(broken)
 
 
 def experiment(

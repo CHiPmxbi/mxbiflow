@@ -27,6 +27,9 @@ from .utils.logger import logger
 def local_run_config(*, uploads_results: bool = False) -> RunConfig:
     """Return the configuration of a local run: the experiment's own files.
 
+    ``uploads_results`` lets the experiment name files to upload, as a run from
+    cogmote would; a local run uploads nothing.
+
     Raises :class:`~mxbiflow.infra.hardware_config.HardwareConfigError`
     without a usable ``config/mxbi.json``, and
     :class:`~mxbiflow.core.config_store.InvalidConfigError` for an invalid
@@ -43,18 +46,10 @@ def local_run_config(*, uploads_results: bool = False) -> RunConfig:
 
 
 class LocalRun:
-    """A run started by hand and offline: the experiment's own files.
+    """A run started by hand and offline, with the configuration the panels saved."""
 
-    ``uploads_results`` lets the experiment name files to upload, as a run from
-    cogmote would; a local run uploads nothing.
-    """
-
-    def __init__(self, *, uploads_results: bool) -> None:
-        self._uploads_results = uploads_results
-
-    def configure(self) -> RunConfig:
-        """Return the configuration the panels saved."""
-        return local_run_config(uploads_results=self._uploads_results)
+    def __init__(self, *, config: RunConfig) -> None:
+        self.config = config
 
     def started(self, mxbiflow: MXBIFlow) -> None:
         pass

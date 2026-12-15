@@ -60,12 +60,11 @@ from cogmatrix.auth import CogmoteTokenAuth
 from cogmatrix.git import code_version
 from cogmatrix.transfer import STORAGE_TIMEOUT
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from pymotego import Client
 
 from ...core.path import get_base_path, get_internal_state_path
 from ...models.session import SNAPSHOT_ASSET, SUBJECT_CONFIGS_ASSET, Session
 from ...utils.logger import logger
-from ..config.cogmote_config import CogmoteConfigError
+from ..config.cogmote_config import CogmoteConfigError, DeviceConfig
 from ..dto.cogmatrix import CogMatrixSession
 from ..dto.cogmote import ExperimentSubject
 from ..report.run_end import (
@@ -100,7 +99,7 @@ class UploadRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     endpoint: str
-    config: dict[str, JsonValue]
+    config: DeviceConfig
     code: CodeVersion
     started_at: datetime
     title: str
@@ -133,11 +132,9 @@ class CogMatrixSync:
         *,
         records_dir: Path | None = None,
         client_factory: ClientFactory = cogmote_client,
-        read_config: Callable[[], dict[str, JsonValue]] = lambda: Client().get_config(),
     ) -> None:
         self._records_dir = records_dir or get_cogmatrix_state_path()
         self._client_factory = client_factory
-        self._read_config = read_config
         self._current_record_dir: Path | None = None
 
     @property
@@ -157,25 +154,24 @@ class CogMatrixSync:
                 _end_abandoned(record_dir)
                 self._sync(record_dir)
 
-    def start(self, session: Session, cogmatrix_session: CogMatrixSession) -> None:
+    def start(
+        self,
+        session: Session,
+        cogmatrix_session: CogMatrixSession,
+        *,
+        device_config: DeviceConfig,
+    ) -> None:
         """Record the started run and create its CogMatrix session.
 
         ``cogmatrix_session`` is the experiment's declaration, so a run that
-        cannot be recorded does not start. Raises
+        cannot be recorded does not start; ``device_config`` is the run's
+        configuration from cogmote. Raises
         :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when
-        the cogmote config cannot be read or has no experiment or CogMatrix
-        section, when the experiment has no git version, or when an animal of
+        the configuration has no experiment or CogMatrix section, when the experiment has no git version, or when an animal of
         the run is not a subject of the cogmote experiment.
         """
-        try:
-            config = self._read_config()
-        except Exception as error:
-            raise CogmoteConfigError(
-                f"cannot record the run in CogMatrix: cannot read the cogmote "
-                f"config: {error}"
-            ) from error
-        experiment = config.get("experiment")
-        cogmatrix = config.get("cogmatrix")
+        experiment = device_config.get("experiment")
+        cogmatrix = device_config.get("cogmatrix")
         if not isinstance(experiment, dict) or not isinstance(cogmatrix, dict):
             raise CogmoteConfigError(
                 "cannot record the run in CogMatrix: the cogmote config has no "
@@ -190,7 +186,7 @@ class CogMatrixSync:
             ) from error
         if session.start_at is None or session.data_path is None:
             raise RuntimeError("Session is not started")
-        ids = [subject.name for subject in _subjects(config)]
+        ids = [subject.name for subject in _subjects(device_config)]
         strangers = sorted(set(session.animals) - set(ids))
         if strangers:
             raise CogmoteConfigError(
@@ -200,7 +196,7 @@ class CogMatrixSync:
 
         record = UploadRecord(
             endpoint=str(cogmatrix["url"]),
-            config=config,
+            config=device_config,
             code=code,
             started_at=_milliseconds(session.start_at),
             title=(

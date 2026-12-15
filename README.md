@@ -57,9 +57,11 @@ run_experiment(scene_manager, max_fps=120)
 [Run end](#run-end)) and reports crashes. A run has one source of
 configuration, picked once when it starts:
 
-- **Run from cogmote**: `uv run main.py --from-cogmote` (or
-  `mxbiflow run --from-cogmote`) takes the experiment and the hardware only from
-  cogmoteGO, without any dialog or local configuration file (see
+- **Run from cogmote**: `uv run main.py --config <path>` (or
+  `mxbiflow run --config <path>`) takes the experiment and the hardware only from
+  that file, the complete device configuration cogmote composed, without any
+  dialog. cogmoteGO writes the file when cogmote starts the run; a copy of it
+  starts the same configuration again (see
   [Experiment configuration in cogmote](#experiment-configuration-in-cogmote)).
 - **Started by hand**: `uv run main.py` opens the wizard: the device panel, then
   the experiment panel.
@@ -252,9 +254,8 @@ animal's configuration back: a run from cogmote to cogmote through cogmoteGO
 nothing back, so the next run starts where it did.
 
 The rig never queries CogMatrix for animals: a run from cogmote takes the
-animals of this configuration, read from cogmoteGO with `get_config()`, with
-their RFID tag (`mxbiflow.cogsoma.config.cogmote_config`). CogMatrix allows a subject
-several `rfid` identifiers, but an MXBI animal carries exactly one: a subject
+animals of this configuration, with their RFID tag
+(`mxbiflow.cogsoma.config.cogmote_config`). CogMatrix allows a subject several `rfid` identifiers, but an MXBI animal carries exactly one: a subject
 with none or more than one refuses the run, naming the subject and its tags.
 
 RFID isn't reliable, and every animal at the device gets a task: a failed read
@@ -263,12 +264,14 @@ parameter that names one of the configured animals. Trials during the fallback
 are recorded under that animal and `rfid.log` keeps the reads. When a later read
 gives a configured animal, the run moves to it at the end of the running trial.
 
-A run from cogmote (`--from-cogmote`) is one session: it builds the session
-and hardware configurations from cogmote in memory and starts the game loop.
+A run from cogmote is one session: it takes the device configuration once, from
+the `--config` file or from the panels' last save, builds the session and
+hardware configurations in memory and starts the game loop. It never asks
+cogmoteGO for the configuration afterwards.
 Each subject starts from the configuration cogmote sent; nothing is kept or
-merged locally. When cogmoteGO is unreachable, has no experiment, configuration
-ID, hardware preset or device name, or cogmote sends a configuration that
-cannot start, for example a stage the experiment does not register or
+merged locally. When the file is missing or is not a JSON object, or the
+configuration has no experiment, configuration ID, hardware preset or device
+name or cannot start, for example a stage the experiment does not register or
 per-subject entries in a stage configuration, the run does not start: it is sent as a critical notification and
 the process exits with status 1. Nothing falls back to a local file. Run it as a systemd user service that cogmoteGO
 allows (`services` in its config), so Start and Stop in cogmote control it;
@@ -313,13 +316,16 @@ An experiment written with mxbiflow declares nothing to be deployed and started
 | --- | --- |
 | install | `uv sync --locked` |
 | describe | `uv run --locked main.py --describe` |
-| run | `uv run main.py --from-cogmote` |
+| run | `uv run main.py --config {config}` |
+
+Deploying replaces `{config}` with the path of the file cogmoteGO writes before
+it starts the run; a run command without it fails the deploy.
 
 To change one, put a `cogmote.yaml` in the repository's root. It overrides what it
 names, as an argument list that doesn't go through a shell:
 
 ```yaml
-run: [uv, run, --locked, main.py, --from-cogmote]
+run: [uv, run, --locked, main.py, --config, "{config}"]
 ```
 
 Changing a command takes a commit and a deploy, so what runs is always a commit.
@@ -408,8 +414,8 @@ CogMatrix does not interpret it, and new protocols need no `tracks_progress`.
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in
 the background of the next run. A run that cannot be recorded does not start:
-an unreadable cogmote config, one without an experiment or CogMatrix section,
-or an experiment without a git version refuses the run.
+a configuration without an experiment or CogMatrix section, or an experiment
+without a git version refuses the run.
 
 The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each

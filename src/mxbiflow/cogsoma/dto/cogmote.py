@@ -1,8 +1,8 @@
 """Experiment configuration that operators edit in cogmote (cagelab/cogmote#344).
 
 cogmote generates its form from :func:`experiment_config_schema` and sends the
-result to the rig in the device configuration, where mxbiflow reads it with
-``pymotego.Client().get_config()``. Operators edit the subjects apart from the
+result to the rig in the device configuration a run starts from
+(:mod:`mxbiflow.cogsoma.config.cogmote_config`). Operators edit the subjects apart from the
 rest: each has its configuration (:class:`SubjectConfig`), the stage and level
 its next run starts at and its own defaults per stage, which only cogmote
 stores and a completed run writes back (cagelab/cogmote#615, #307).
