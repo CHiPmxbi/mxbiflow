@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..core.config_store import ConfigStore
@@ -21,6 +22,7 @@ from .components.experiment_groups import (
     ExperimentConfigGroup,
     ExperimentSceneGroup,
 )
+from .components.fit_screen import ContentScrollArea, fit_to_screen
 from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
 
 ERROR_STYLE = "color: #F44336;"
@@ -50,8 +52,11 @@ class ExperimentPanel(QDialog):
         self.label_operator.setVisible(rig is not None)
         self._layout_main.addWidget(self.label_operator)
 
-        self._layout_groups = QVBoxLayout()
-        self._layout_main.addLayout(self._layout_groups)
+        # The groups scroll when the rig's screen is too small for them (#320).
+        content = QWidget(self)
+        self._layout_groups = QVBoxLayout(content)
+        self._layout_groups.setContentsMargins(0, 0, 0, 0)
+        self._layout_main.addWidget(ContentScrollArea(content, self), 1)
 
         self.label_notice = QLabel("", self, wordWrap=True)
         self._layout_main.addWidget(self.label_notice)
@@ -190,6 +195,7 @@ class ExperimentPanel(QDialog):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        fit_to_screen(self)
         # A panel that cannot continue does not count down to it.
         if self.button_continue.isEnabled():
             self._start_auto_accept_countdown()

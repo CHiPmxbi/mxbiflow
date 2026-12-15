@@ -345,10 +345,8 @@ class CogmoteRig:
 
     def status(self) -> str:
         if self._operator is not None:
-            return (
-                f"Signed in: {operator_name(self._operator)}. Connected to cogmote; "
-                "the run is recorded under this name."
-            )
+            name = operator_name(self._operator)
+            return f"Signed in: {name}, connected to cogmote"
         return " ".join(
             part
             for part in ("Offline: the experiment's own files.", self._note)

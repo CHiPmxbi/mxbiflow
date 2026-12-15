@@ -5,7 +5,6 @@ from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -31,6 +30,7 @@ from .components.device_card import (
     RPIGpioPumpCard,
 )
 from .components.devices import Devices
+from .components.fit_screen import ContentScrollArea, fit_to_screen
 from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
 
 ERROR_STYLE = "color: #F44336;"
@@ -81,8 +81,10 @@ class MXBIPanel(QDialog):
 
         self._layout_main = QVBoxLayout(self)
 
-        self.group_operator = QGroupBox("Operator", self)
+        # One line, so the panel fits the rig's 1024x600 screen (#320).
+        self.group_operator = QWidget(self)
         operator_layout = QHBoxLayout(self.group_operator)
+        operator_layout.setContentsMargins(0, 0, 0, 0)
         self.label_operator = QLabel(self.group_operator, wordWrap=True)
         operator_layout.addWidget(self.label_operator, 1)
         self.button_sign_in = QPushButton("Sign in", self.group_operator)
@@ -92,9 +94,15 @@ class MXBIPanel(QDialog):
         self._layout_main.addWidget(self.group_operator)
         self.group_operator.setVisible(self._rig is not None)
 
-        self.base_config = BaseConfig(self)
-        self._layout_main.addWidget(self.base_config)
+        # The groups scroll when the screen is too small for them.
+        content = QWidget(self)
+        self._layout_content = QVBoxLayout(content)
+        self._layout_content.setContentsMargins(0, 0, 0, 0)
+        self.base_config = BaseConfig(content)
+        self._layout_content.addWidget(self.base_config)
         self._build_device_groups()
+        self._layout_content.addStretch(1)
+        self._layout_main.addWidget(ContentScrollArea(content, self), 1)
         self.label_error = QLabel(self, wordWrap=True)
         self.label_error.setStyleSheet(ERROR_STYLE)
         self._layout_main.addWidget(self.label_error)
@@ -111,7 +119,7 @@ class MXBIPanel(QDialog):
             card_factories=self._REWARDER_CARD_FACTORIES,
             columns=4,
         )
-        self._layout_main.addWidget(self.rewarders_group)
+        self._layout_content.addWidget(self.rewarders_group)
 
         self.detectors_group = Devices[DetectorModel](
             self,
@@ -123,7 +131,7 @@ class MXBIPanel(QDialog):
             card_factories=self._DETECTOR_CARD_FACTORIES,
             columns=4,
         )
-        self._layout_main.addWidget(self.detectors_group)
+        self._layout_content.addWidget(self.detectors_group)
 
     def _build_buttons_layout(self) -> QGridLayout:
         layout = QGridLayout()
@@ -233,6 +241,7 @@ class MXBIPanel(QDialog):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        fit_to_screen(self)
         # A panel that cannot continue does not count down to it.
         if self.continue_button.isEnabled():
             self._start_auto_accept_countdown()
