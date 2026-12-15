@@ -521,7 +521,7 @@ class RunExperimentTests(unittest.TestCase):
             run.run_experiment(SceneManager(), argv=["--help"])
 
         self.assertIn("--config", out.getvalue())
-        self.assertIn("--describe", out.getvalue())
+        self.assertIn("--manifest", out.getvalue())
         self.mocks["run_rig_wizard"].assert_not_called()
         self.mocks["cogmote_run_config"].assert_not_called()
 
@@ -534,7 +534,7 @@ class RunExperimentTests(unittest.TestCase):
 
     def test_an_unknown_flag_exits_without_a_run(self) -> None:
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as raised:
-            run.run_experiment(SceneManager(), argv=["--no-describe"])
+            run.run_experiment(SceneManager(), argv=["--no-manifest"])
 
         self.assertEqual(raised.exception.code, 2)
         self.mocks["run_rig_wizard"].assert_not_called()
@@ -548,14 +548,14 @@ class CliTests(unittest.TestCase):
         self, run_experiment: Mock, _set_base_path: Mock, _setup_logging: Mock
     ) -> None:
         cli.main(["run", "--config", "c.json"])
-        cli.main(["run", "--describe"])
+        cli.main(["run", "--manifest"])
         cli.main(["--config", "c.json"])
         cli.main(["run"])
         cli.main([])
 
         self.assertEqual(
             [call.kwargs["argv"] for call in run_experiment.call_args_list],
-            [["--config", "c.json"], ["--describe"], ["--config", "c.json"], [], []],
+            [["--config", "c.json"], ["--manifest"], ["--config", "c.json"], [], []],
         )
 
     @patch.object(cli, "run_experiment")
@@ -573,7 +573,7 @@ class CliTests(unittest.TestCase):
         with redirect_stdout(out):
             cli.main(["--help"])
 
-        for name in ("run", "schema", "--config", "--describe"):
+        for name in ("run", "schema", "--config", "--manifest"):
             self.assertIn(name, out.getvalue())
         run_experiment.assert_not_called()
 

@@ -1,10 +1,10 @@
-"""The experiment manifest that ``run_experiment --describe`` prints (CHiPmxbi/mxbiflow#201).
+"""The experiment manifest that ``run_experiment --manifest`` prints (CHiPmxbi/mxbiflow#201).
 
 It describes what cogmote needs of an installed experiment: its framework, its settings
 with their JSON Schemas (the rig hardware configuration per device, #210, and the
 experiment configuration per run), and its stages in registration order with titles,
 levels, configuration schema and ``config.json`` template. It is written at deploy
-time, so describing touches no window, hardware or run.
+time, so building it touches no window, hardware or run.
 """
 
 import json
@@ -22,7 +22,7 @@ from ..dto.schema import inlined_json_schema
 MANIFEST_VERSION = 2
 
 
-def describe(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
+def experiment_manifest(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
     """Return the manifest of the experiment at ``base_path`` with its registered stages.
 
     The run settings declare each subject's configuration with the stages'
@@ -30,7 +30,7 @@ def describe(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
     """
     project = _project(base_path)
     stages = [
-        describe_stage(scene)
+        stage_manifest(scene)
         for scene in scene_manager.scenes.values()
         if scene is not IDLE
     ]
@@ -71,7 +71,8 @@ def _project(base_path: Path) -> dict[str, Any]:
     return tomllib.loads(text)["project"]
 
 
-def describe_stage(scene: type[Scene]) -> dict[str, Any]:
+def stage_manifest(scene: type[Scene]) -> dict[str, Any]:
+    """Return the manifest's entry for the stage ``scene``."""
     template: dict[str, Any] | None = None
     if scene.config_template is not None:
         template = json.loads(scene.config_template.read_text(encoding="utf-8"))

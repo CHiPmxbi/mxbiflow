@@ -21,7 +21,7 @@ from cyclopts import App, Parameter
 from .bootstrap import Run, init_gameloop
 from .cogsoma.archive.cogmatrix_sync import CogMatrixSync
 from .cogsoma.config.cogmote_config import read_device_config
-from .cogsoma.config.manifest import describe
+from .cogsoma.config.manifest import experiment_manifest
 from .cogsoma.dto.cogmatrix import CogMatrixSession
 from .cogsoma.rig import SavedLocally, SavedToCogmote, run_rig_wizard
 from .cogsoma.run import CogmoteRun, reported_to_cogmote
@@ -41,12 +41,12 @@ class RunFlags:
     config: Path | None = None
     """Run from cogmote: take the whole configuration from this file, without the panels."""
 
-    describe: bool = False
+    manifest: bool = False
     """Print the experiment manifest as JSON and exit, without a run."""
 
     def argv(self) -> list[str]:
         config = [] if self.config is None else ["--config", str(self.config)]
-        return config + (["--describe"] if self.describe else [])
+        return config + (["--manifest"] if self.manifest else [])
 
 
 NO_FLAGS = RunFlags()
@@ -111,14 +111,14 @@ def run_experiment(
     (:class:`~mxbiflow.errors.RunRefused`) is logged, reported by its source
     and exits with status 1; a crash is reported by its source and raised.
 
-    ``--describe`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.config.manifest`)
+    ``--manifest`` prints the experiment manifest (:mod:`mxbiflow.cogsoma.config.manifest`)
     and returns without a window, hardware or run.
     """
     flags = _parse_flags(argv)
     if flags is None:
         return
-    if flags.describe:
-        print(json.dumps(describe(scene_manager, get_base_path()), indent=2))
+    if flags.manifest:
+        print(json.dumps(experiment_manifest(scene_manager, get_base_path()), indent=2))
         return
     run: Run | None = None
     try:

@@ -298,7 +298,7 @@ comes from `~/.config/mxbi/frequency_response_table.json` instead.
 
 ## Experiment manifest and stage configurations
 
-`--describe` (`uv run main.py --describe`) prints the experiment's manifest as
+`--manifest` (`uv run main.py --manifest`) prints the experiment's manifest as
 JSON and exits without a window, hardware or run. Deploying writes it to the
 experiment's entry, and cogmote reads it for the settings forms, stage and level
 choices, titles and the stage editor. It holds `manifest_version`,
@@ -315,7 +315,7 @@ An experiment written with mxbiflow declares nothing to be deployed and started
 | | Command |
 | --- | --- |
 | install | `uv sync --locked` |
-| describe | `uv run --locked main.py --describe` |
+| manifest | `uv run --locked main.py --manifest` |
 | run | `uv run main.py --config {config}` |
 
 Deploying replaces `{config}` with the path of the file cogmoteGO writes before
@@ -327,6 +327,8 @@ names, as an argument list that doesn't go through a shell:
 ```yaml
 run: [uv, run, --locked, main.py, --config, "{config}"]
 ```
+
+`manifest` may also be the path of a committed file instead of a command, as a string.
 
 Changing a command takes a commit and a deploy, so what runs is always a commit.
 
