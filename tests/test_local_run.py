@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, ClassVar
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -154,19 +154,18 @@ class LocalRunTests(TemporaryHome):
             summaries.append(summary)
             show_run_end(summary, work, **{**kwargs, "hold_s": 0.0})
 
-        cogmatrix = Mock()
         with (
             patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
             patch.object(local_run, "show_run_end", show),
+            patch.object(run, "CogMatrixSync") as cogmatrix_sync,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
             patch.object(core.context, "_current_mxbiflow", None),
         ):
-            run.run_experiment(manager, argv=[], cogmatrix=cogmatrix)
+            run.run_experiment(manager, argv=[])
 
         self.assertEqual(connections, [])
-        cogmatrix.start.assert_not_called()
-        cogmatrix.retry_pending.assert_not_called()
+        cogmatrix_sync.assert_not_called()
         self.assertEqual(
             [
                 json.loads(line)["trial"]
@@ -185,7 +184,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
         ):
-            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
+            run.run_experiment(SceneManager(), argv=[])
 
         send_crash_report.assert_not_called()
 
@@ -195,7 +194,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
+            run.run_experiment(SceneManager(), argv=[])
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
@@ -207,7 +206,7 @@ class LocalRunTests(TemporaryHome):
             patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[], cogmatrix=Mock())
+            run.run_experiment(SceneManager(), argv=[])
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()

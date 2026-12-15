@@ -233,7 +233,7 @@ class RunExperimentTests(unittest.TestCase):
         self.cogmatrix.has_session = False
         self.session.config.record_camera = True
 
-        run.run_experiment(SceneManager(), argv=[], cogmatrix=self.cogmatrix)
+        run.run_experiment(SceneManager(), argv=[])
 
         self.mocks["run_rig_wizard"].assert_called_once()
         self.assertIs(
@@ -249,7 +249,7 @@ class RunExperimentTests(unittest.TestCase):
             "deliver_session_report",
         ):
             self.mocks[name].assert_not_called()
-        self.cogmatrix.start.assert_not_called()
+        self.mocks["CogMatrixSync"].assert_not_called()
         self.mocks["RunEnd"].assert_not_called()
         self.session.save_animal_configs.assert_called_once_with()
 
