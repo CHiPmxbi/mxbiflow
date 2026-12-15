@@ -492,7 +492,7 @@ class SessionModelTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             StageSnapshot(stage_name="stage")  # type: ignore[call-arg]
 
-    def test_lifecycle_and_context_changes_are_checkpointed(self) -> None:
+    def test_lifecycle_changes_are_checkpointed_without_contexts(self) -> None:
         with TemporaryDirectory() as directory:
             session = make_session()
             store = RecordingSnapshotStore()
@@ -509,7 +509,8 @@ class SessionModelTests(unittest.TestCase):
             session.clear_current_animal()
             session.end()
 
-            self.assertEqual(len(store.snapshots), 10)
+            # Setting a context does not write the snapshot (#327).
+            self.assertEqual(len(store.snapshots), 7)
             self.assertIsNone(session.current_animal)
             self.assertIsNotNone(session.end_at)
 
@@ -533,14 +534,16 @@ class SessionModelTests(unittest.TestCase):
                 ExampleContext(value=3),
             )
 
-            stage_context = store.snapshots[-1]["state"]
-            assert isinstance(stage_context, dict)
-            self.assertEqual(
-                stage_context["animals"]["animal-1"]["stages"][
-                    "vocalization_discriminate"
-                ]["contexts"]["stage.result"],
-                {"value": 3},
+            state = store.snapshots[-1]["state"]
+            assert isinstance(state, dict)
+            animal_state = state["animals"]["animal-1"]
+            self.assertNotIn("contexts", state)
+            self.assertNotIn("contexts", animal_state)
+            self.assertNotIn(
+                "contexts", animal_state["stages"]["vocalization_discriminate"]
             )
+            self.assertNotIn("contexts", animal_state["final_stage"])
+            self.assertNotIn("contexts", animal_state["initial_stage"])
 
     def test_default_snapshot_store_writes_session_json(self) -> None:
         with TemporaryDirectory() as directory:

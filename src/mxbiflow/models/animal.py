@@ -20,7 +20,9 @@ def validate_context_key(key: str) -> None:
 
 
 class ContextState(BaseModel):
-    contexts: ContextMap = Field(default_factory=dict)
+    # Kept for the run only and left out of the session snapshot: experiments
+    # keep trial records here, which grew the snapshot with every trial (#327).
+    contexts: ContextMap = Field(default_factory=dict, exclude=True)
 
     def get_context[T: BaseModel](self, key: str, context_type: type[T]) -> T | None:
         validate_context_key(key)

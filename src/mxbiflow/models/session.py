@@ -650,7 +650,6 @@ class Session(BaseModel):
     def set_context(self, key: str, context: BaseModel) -> None:
         validate_context_key(key)
         self.state.contexts[key] = context
-        self.checkpoint()
 
     def _resolve_animal(self, animal: str | None) -> Animal:
         if animal is None:
@@ -669,7 +668,6 @@ class Session(BaseModel):
     ) -> None:
         validate_context_key(key)
         self._resolve_animal(animal).contexts[key] = context
-        self.checkpoint()
 
     def set_stage_context(
         self,
@@ -682,7 +680,6 @@ class Session(BaseModel):
         stage_state = self._resolve_stage(animal=animal, stage=stage)
         validate_context_key(key)
         stage_state.contexts[key] = context
-        self.checkpoint()
 
     def _start_animal_session(self, animal: Animal) -> None:
         if animal.current_animal_session is not None:
