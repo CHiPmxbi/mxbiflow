@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication
 from mxbiflow import core, local_run, run
 from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma import run as cogsoma_run
-from mxbiflow.cogsoma.rig import Source
+from mxbiflow.cogsoma.rig import SavedLocally
 from mxbiflow.core.config_store import ConfigStore, InvalidConfigError
 from mxbiflow.core.context import get_mxbiflow
 from mxbiflow.core.path import (
@@ -155,7 +155,7 @@ class LocalRunTests(TemporaryHome):
             show_run_end(summary, work, **{**kwargs, "hold_s": 0.0})
 
         with (
-            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
+            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(local_run, "show_run_end", show),
             patch.object(run, "CogMatrixSync") as cogmatrix_sync,
             patch.object(socket.socket, "connect", refuse),
@@ -179,7 +179,7 @@ class LocalRunTests(TemporaryHome):
     def test_a_crash_is_raised_without_a_notification(self) -> None:
         self.write(get_mxbi_config_path(), HARDWARE)
         with (
-            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
+            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
             patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
@@ -190,7 +190,7 @@ class LocalRunTests(TemporaryHome):
 
     def test_a_missing_hardware_file_exits_1_without_a_notification(self) -> None:
         with (
-            patch.object(run, "run_rig_wizard", return_value=Source.OFFLINE),
+            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(cogsoma_run, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):

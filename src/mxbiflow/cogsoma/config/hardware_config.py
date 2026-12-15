@@ -1,8 +1,7 @@
 """The rig hardware configuration of a run from cogmote (#210, #286).
 
-A run from cogmote takes cogmote's current hardware preset, which cogmoteGO
-caches under the ``hardware`` key of the device configuration
-(cagelab/cogmote#439), and never reads or writes a local file. A local run
+A run from cogmote takes cogmote's current hardware preset, the ``hardware``
+key of its device configuration (cagelab/cogmote#439), and never reads or writes a local file. A local run
 reads the experiment's own file instead
 (:mod:`mxbiflow.infra.hardware_config`).
 """

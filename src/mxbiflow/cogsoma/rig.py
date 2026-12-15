@@ -3,8 +3,8 @@
 The wizard's device and experiment panels open offline, on the experiment's own
 files. The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs
 the operator's CogID sign-in and keeps the tokens, and the dialog shows its
-code and URL, as text and as a QR code. Signed in, both panels read cogmoteGO's
-device configuration and save to cogmote as the operator
+code and URL, as text and as a QR code. Signed in, both panels read the device's
+configuration from cogmote and save it there as the operator
 (:class:`CogmotePanelSource`), and the run is a run from cogmote. A sign-in
 cogmoteGO already holds when the panels open counts: whoever does not want it
 signs out.
@@ -16,7 +16,7 @@ its operator and experimenter.
 
 import io
 from collections.abc import Mapping, Sequence
-from enum import Enum
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -38,6 +38,7 @@ from ..ui.wizard import run_wizard
 from ..utils.logger import logger
 from .config.cogmote_config import (
     CogmoteConfigError,
+    DeviceConfig,
     experiment_config,
     session_config_from_experiment,
 )
@@ -55,11 +56,16 @@ CONTROL_LEVELS = ("control", "manage")
 _REQUEST_ERRORS = (CogmoteError, httpx.HTTPError)
 
 
-class Source(Enum):
-    """Where a run's configuration comes from."""
+@dataclass(frozen=True)
+class SavedToCogmote:
+    """The panels were saved to cogmote; the run uses the configuration it answered with."""
 
-    COGMOTE = "cogmote"
-    OFFLINE = "offline"
+    device_config: DeviceConfig
+
+
+@dataclass(frozen=True)
+class SavedLocally:
+    """The panels were saved to the experiment's own files."""
 
 
 def operator_name(operator: Operator) -> str:
@@ -70,7 +76,7 @@ def operator_name(operator: Operator) -> str:
 class CogmotePanelSource:
     """The device configuration in cogmote, saved as the signed-in operator.
 
-    The panels load cogmoteGO's cached device configuration and save it whole
+    The panels load the current configuration (``GET /rig``) and save it whole
     with one request (``PUT /rig``): the hardware preset, the run settings and
     the subjects, or nothing. The experimenter is the operator. Animals that
     may take part are the configuration's subjects and CogMatrix's subjects
@@ -83,7 +89,8 @@ class CogmotePanelSource:
         self._client = client
         self._operator = operator
         self._stages = stages
-        self._config: Mapping[str, Any] | None = None
+        self._config: DeviceConfig | None = None
+        self._saved: DeviceConfig | None = None
         self._options: tuple[AnimalOption, ...] | None = None
         self._subject_ids: dict[str, str] = {}
         """Per offered animal name, its CogMatrix subject ID."""
@@ -108,10 +115,16 @@ class CogmotePanelSource:
     def notice(self) -> str:
         return self._notice
 
-    def _device_config(self) -> Mapping[str, Any]:
+    @property
+    def saved(self) -> DeviceConfig:
+        """The configuration after the last save, which the run starts from."""
+        assert self._saved is not None, "the panels continued without a save"
+        return self._saved
+
+    def _device_config(self) -> DeviceConfig:
         if self._config is None:
             try:
-                self._config = self._client.get_config()
+                self._config = self._client.get_rig()
             except _REQUEST_ERRORS as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
@@ -237,7 +250,7 @@ class CogmotePanelSource:
         if not isinstance(revision, str) or not revision:
             raise PanelError("not saved: the cogmote configuration carries no revision")
         try:
-            self._config = self._client.save_rig(
+            self._config = self._saved = self._client.save_rig(
                 revision=revision,
                 settings=settings,
                 subjects=subjects,
@@ -251,7 +264,7 @@ class CogmotePanelSource:
 
     def _refused(self, error: ProblemError) -> PanelError:
         """Why cogmote did not save, for the operator; the configuration reloads when stale."""
-        if error.code == "revision_stale" or error.status == 502:
+        if error.code == "revision_stale":
             self._config = None
             self._options = None
         match error.code, error.status:
@@ -277,11 +290,6 @@ class CogmotePanelSource:
             case _, 403:
                 return PanelError(
                     f"not saved: your account has no control of this device ({error})"
-                )
-            case _, 502:
-                return PanelError(
-                    f"saved, but cogmoteGO could not fetch the configuration again "
-                    f"({error}); save again before continuing"
                 )
             case _:
                 return PanelError(f"not saved: {error}")
@@ -342,6 +350,13 @@ class CogmoteRig:
     @property
     def signed_in(self) -> bool:
         return self._cogmote is not None
+
+    @property
+    def saved(self) -> SavedToCogmote | SavedLocally:
+        """Where the panels saved, once both of them continued."""
+        if self._cogmote is None:
+            return SavedLocally()
+        return SavedToCogmote(self._cogmote.saved)
 
     def status(self) -> str:
         if self._operator is not None:
@@ -467,14 +482,16 @@ def _qr_code(url: str) -> QPixmap:
     return pixmap
 
 
-def run_rig_wizard(scene_manager: SceneManager) -> Source | None:
+def run_rig_wizard(
+    scene_manager: SceneManager,
+) -> SavedToCogmote | SavedLocally | None:
     """Run the panels of a run started by hand; ``None`` when they are closed.
 
-    The source is :attr:`Source.COGMOTE` when the operator is signed in at the
-    end, else :attr:`Source.OFFLINE`.
+    The panels save to cogmote when the operator is signed in at the end, else
+    to the experiment's own files.
     """
     with Client() as client:
         rig = CogmoteRig(client, stages=list(scene_manager.scenes))
         if not run_wizard(scene_manager, rig):
             return None
-        return Source.COGMOTE if rig.signed_in else Source.OFFLINE
+        return rig.saved

@@ -1,8 +1,8 @@
 """Build a run from its configuration, whatever the configuration's source (#301, #309).
 
 A run's source, local (:class:`~mxbiflow.local_run.LocalRun`) or cogmote
-(:class:`~mxbiflow.cogsoma.run.CogmoteRun`), is a :class:`Run`: it supplies the
-:class:`RunConfig` and what happens around the game loop.
+(:class:`~mxbiflow.cogsoma.run.CogmoteRun`), is a :class:`Run`: it holds the
+:class:`RunConfig` and does what happens around the game loop.
 :func:`~mxbiflow.run.run_experiment` plays every run through the same stages
 and builds the game loop with :func:`init_gameloop`; the game loop never learns
 where its configuration came from.
@@ -53,17 +53,16 @@ class RunConfig:
 class Run(Protocol):
     """One run's source and what it does around the game loop (#309).
 
-    :func:`~mxbiflow.run.run_experiment` calls :meth:`configure`, builds the
-    game loop, then :meth:`started`, plays, and :meth:`ended`. A
+    :func:`~mxbiflow.run.run_experiment` builds the game loop from
+    :attr:`config`, then calls :meth:`started`, plays, and calls :meth:`ended`. A
     :class:`~mxbiflow.errors.RunRefused` raised by any of them goes to
     :meth:`refused` and exits with status 1; any other exception, Ctrl+C
     (:class:`KeyboardInterrupt`) among them, goes to :meth:`crashed` and is
     raised again.
     """
 
-    def configure(self) -> RunConfig | None:
-        """Return the run's configuration, or ``None`` when there is nothing to run."""
-        ...
+    @property
+    def config(self) -> RunConfig: ...
 
     def started(self, mxbiflow: MXBIFlow) -> None:
         """Do what the run needs before its game loop plays."""

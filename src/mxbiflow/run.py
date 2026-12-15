@@ -1,30 +1,34 @@
 """Run an experiment: every run goes through the same stages (#286, #301, #309).
 
-``--from-cogmote``, or the operator's sign-in in the panels of a run started
-by hand, picks the run's source once: :class:`~mxbiflow.cogsoma.run.CogmoteRun`
-or :class:`~mxbiflow.local_run.LocalRun`, each a :class:`~mxbiflow.bootstrap.Run`.
-:func:`run_experiment` then configures, builds the game loop
+A run gets its configuration once, in one of three ways (#334): from the file
+``--config`` names, from the panels saved to cogmote, or from the panels saved to
+the experiment's own files. The first two are a
+:class:`~mxbiflow.cogsoma.run.CogmoteRun`, the third a
+:class:`~mxbiflow.local_run.LocalRun`, each a :class:`~mxbiflow.bootstrap.Run`.
+:func:`run_experiment` then builds the game loop
 (:func:`~mxbiflow.bootstrap.init_gameloop`), starts, plays and ends the run,
-and hands a refusal or a crash to the source.
+and hands a refusal or a crash to it.
 """
 
 import json
 import signal
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from cyclopts import App, Parameter
 
 from .bootstrap import Run, init_gameloop
 from .cogsoma.archive.cogmatrix_sync import CogMatrixSync
+from .cogsoma.config.cogmote_config import read_device_config
 from .cogsoma.config.manifest import describe
 from .cogsoma.dto.cogmatrix import CogMatrixSession
-from .cogsoma.rig import Source, run_rig_wizard
-from .cogsoma.run import CogmoteRun
+from .cogsoma.rig import SavedLocally, SavedToCogmote, run_rig_wizard
+from .cogsoma.run import CogmoteRun, reported_to_cogmote
 from .core.context import get_mxbiflow
 from .core.path import get_base_path
 from .errors import RunRefused
-from .local_run import LocalRun
+from .local_run import LocalRun, local_run_config
 from .scene import SceneManager
 from .utils.logger import logger
 
@@ -34,21 +38,15 @@ from .utils.logger import logger
 class RunFlags:
     """The command-line flags of a run."""
 
-    from_cogmote: bool = False
-    """Run from cogmote: take the whole configuration from cogmoteGO, without the wizard."""
+    config: Path | None = None
+    """Run from cogmote: take the whole configuration from this file, without the panels."""
 
     describe: bool = False
     """Print the experiment manifest as JSON and exit, without a run."""
 
     def argv(self) -> list[str]:
-        return [
-            flag
-            for flag, on in (
-                ("--from-cogmote", self.from_cogmote),
-                ("--describe", self.describe),
-            )
-            if on
-        ]
+        config = [] if self.config is None else ["--config", str(self.config)]
+        return config + (["--describe"] if self.describe else [])
 
 
 NO_FLAGS = RunFlags()
@@ -80,11 +78,12 @@ def run_experiment(
 ) -> None:
     """Configure, play and report one run; one process run is one session.
 
-    A run has one source of configuration, picked here once (#286):
+    A run takes its configuration once, before it exists (#286, #334):
 
-    - With ``--from-cogmote`` (in ``argv``, default ``sys.argv[1:]``) the
-      experiment and the hardware come only from cogmoteGO, and the run is
-      reported to cogmote and recorded in CogMatrix
+    - With ``--config <path>`` (in ``argv``, default ``sys.argv[1:]``) the
+      experiment and the hardware come only from that file, the device
+      configuration cogmote composed, and the run is reported to cogmote and
+      recorded in CogMatrix
       (:class:`~mxbiflow.cogsoma.run.CogmoteRun`). Each subject starts
       from its configuration in cogmote, and a completed run writes it back
       (#307).
@@ -95,7 +94,8 @@ def run_experiment(
       (:class:`~mxbiflow.local_run.LocalRun`); a completed local run writes
       each animal's configuration back to ``config/session.json``. Once the
       operator signs in on the device panel, they read and save cogmote's
-      configuration and it is a run from cogmote.
+      configuration and it is a run from cogmote, with the configuration of the
+      last save.
 
     The experiment declares whether a run is recorded in CogMatrix (#290):
     with ``cogmatrix_session`` (a :class:`~mxbiflow.cogsoma.dto.cogmatrix.CogMatrixSession`)
@@ -103,8 +103,8 @@ def run_experiment(
     experiment names (``DataLogger(upload=True)``, ``MXBIFlow.upload_file``).
     Without it, the default, naming a file to upload raises, in either run.
 
-    Every run goes through the same stages, whatever its source:
-    :meth:`~mxbiflow.bootstrap.Run.configure`, the game loop is built,
+    Every run goes through the same stages, whatever its source: the game loop
+    is built from its configuration,
     :meth:`~mxbiflow.bootstrap.Run.started`, the game loop plays, and
     :meth:`~mxbiflow.bootstrap.Run.ended`. SIGTERM, as from ``systemctl stop``,
     quits the game loop like the quit command. A run that refuses to start
@@ -122,22 +122,10 @@ def run_experiment(
         return
     run: Run | None = None
     try:
-        source = Source.COGMOTE if flags.from_cogmote else run_rig_wizard(scene_manager)
-        if source is None:
+        run = _build_run(scene_manager, flags.config, cogmatrix_session)
+        if run is None:
             return
-        run = (
-            CogmoteRun(
-                scene_manager,
-                cogmatrix=CogMatrixSync(),
-                cogmatrix_session=cogmatrix_session,
-            )
-            if source is Source.COGMOTE
-            else LocalRun(uploads_results=cogmatrix_session is not None)
-        )
-        config = run.configure()
-        if config is None:
-            return
-        game = init_gameloop(scene_manager, config, max_fps)
+        game = init_gameloop(scene_manager, run.config, max_fps)
         signal.signal(signal.SIGTERM, lambda *_: game.request_quit())
         mxbiflow = get_mxbiflow()
         run.started(mxbiflow)
@@ -152,3 +140,33 @@ def run_experiment(
         if run is not None:
             run.crashed(error)
         raise
+
+
+def _build_run(
+    scene_manager: SceneManager,
+    config_file: Path | None,
+    cogmatrix_session: CogMatrixSession | None,
+) -> Run | None:
+    """Get the run's configuration and build the run; ``None`` when the panels are closed."""
+    if config_file is not None:
+        with reported_to_cogmote():
+            device_config = read_device_config(config_file)
+    else:
+        match run_rig_wizard(scene_manager):
+            case None:
+                return None
+            case SavedLocally():
+                return LocalRun(
+                    config=local_run_config(
+                        uploads_results=cogmatrix_session is not None
+                    )
+                )
+            case SavedToCogmote(device_config):
+                pass
+    with reported_to_cogmote():
+        return CogmoteRun(
+            scene_manager,
+            device_config=device_config,
+            cogmatrix=CogMatrixSync(),
+            cogmatrix_session=cogmatrix_session,
+        )

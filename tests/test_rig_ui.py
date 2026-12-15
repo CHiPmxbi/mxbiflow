@@ -16,7 +16,7 @@ from pymotego import Client
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mxbiflow.cogsoma import rig
-from mxbiflow.cogsoma.rig import CogmoteRig, SignInDialog
+from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.cogsoma.run import cogmote_run_config
 from mxbiflow.core.path import get_mxbi_config_path, set_base_path
 from mxbiflow.ui.components.animal import AnimalCard
@@ -80,7 +80,7 @@ def problem(status: int, code: str | None = None) -> httpx.Response:
 
 
 class FakeCogmoteGO:
-    """cogmoteGO's operator, configuration, rig and search routes, in memory."""
+    """cogmoteGO's operator, rig and search routes, in memory."""
 
     def __init__(self) -> None:
         self.operator: dict[str, Any] = {"state": "signed_out"}
@@ -109,7 +109,7 @@ class FakeCogmoteGO:
                 self.signed_out += 1
                 self.operator = {"state": "signed_out"}
                 return httpx.Response(204)
-            case "GET", "/config":
+            case "GET", "/rig":
                 return httpx.Response(200, json=self.config)
             case "GET", "/subjects/search":
                 if self.search_refusal is not None:
@@ -317,6 +317,21 @@ class ConnectedPanelTests(Panels):
         self.assertTrue(settings["recording"]["record_camera"])
         self.assertEqual(settings["stages"], {"train": {"default": {"x": 0}}})
         self.assertEqual(panel.result(), QDialog.DialogCode.Accepted)
+
+    def test_the_run_starts_from_the_configuration_of_the_last_save(self) -> None:
+        rig = self.rig()
+        device = MXBIPanel(rig)
+        device.continue_button.click()
+        experiment = self.experiment_panel(rig)
+        experiment.button_continue.click()
+
+        self.assertEqual(len(self.fake.saved), 2)
+        self.assertEqual(rig.saved, SavedToCogmote(self.fake.config))
+
+    def test_signed_out_the_run_starts_from_the_files(self) -> None:
+        self.fake.operator = {"state": "signed_out"}
+
+        self.assertEqual(self.rig().saved, SavedLocally())
 
     def test_an_animal_found_in_cogmatrix_can_take_part(self) -> None:
         panel = self.experiment_panel(self.rig())
