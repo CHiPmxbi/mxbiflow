@@ -14,14 +14,22 @@ from mxbiflow.cogsoma.config.cogmote_config import (
     configuration_id,
     experiment_config,
     read_device_config,
+)
+from mxbiflow.cogsoma.config.session_conversion import (
+    experiment_from_session_config,
     session_config_from_experiment,
 )
 from mxbiflow.cogsoma.config.subject_configs import SubjectWriteBack
-from mxbiflow.cogsoma.dto.cogmote import ExperimentConfig, RecordingConfig
+from mxbiflow.cogsoma.dto.cogmote import (
+    ExperimentConfig,
+    ExperimentParameters,
+    RecordingConfig,
+)
 from mxbiflow.cogsoma.run import cogmote_run_config
 from mxbiflow.core.path import get_config_session_path, set_base_path
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.models.animal import AnimalConfig
+from mxbiflow.models.session import SessionConfig
 
 START = {"stage": "detect", "level": 1}
 EXPERIMENT = {
@@ -103,11 +111,70 @@ def experiment(
     )
 
 
-class SessionConfigFromExperimentTests(unittest.TestCase):
-    stages = ("idle", "detect", "discriminate")
+def session_config(experiment: ExperimentConfig) -> SessionConfig:
+    return session_config_from_experiment(
+        experiment, experimenter="Ada", stages=("idle", "detect", "discriminate")
+    )
+
+
+class SessionConversionTests(unittest.TestCase):
+    def test_a_configuration_survives_the_way_there_and_back(self) -> None:
+        original = ExperimentConfig.model_validate(
+            {
+                "experiment_name": "task",
+                "protocol": {"id": "p1", "name": "P"},
+                "repository": {"id": "r1", "name": "R"},
+                "subjects": [
+                    {
+                        "id": "a1",
+                        "name": "Mira",
+                        "rfid_tags": ["t1"],
+                        "config": {
+                            "stage": "detect",
+                            "level": 3,
+                            "stages": {"detect": {"reward_ms": 5}},
+                        },
+                    },
+                    {"id": "b2", "name": "Kiwi", "rfid_tags": ["t2"], "config": START},
+                ],
+                "parameters": {
+                    "reward_type": "m_juice",
+                    "default_scene": "idle",
+                    "fault_fallback": "detect",
+                    "unknown_animal_as": "Kiwi",
+                    "fullscreen": False,
+                    "hide_cursor": False,
+                    "send_email": True,
+                    "note": "a note",
+                },
+                "recording": {"record_camera": True, "capture_latency_ms": 40},
+                "stages": {"detect": {"default": {"reward_ms": 1}}},
+            }
+        )
+        unset = {
+            name
+            for name, field in ExperimentParameters.model_fields.items()
+            if getattr(original.parameters, name) == field.default
+        }
+        self.assertEqual(unset, set(), "a setting at its default proves nothing")
+
+        config = session_config(original)
+        returned = experiment_from_session_config(
+            config,
+            experiment=original.model_copy(
+                update={
+                    "parameters": ExperimentParameters(unknown_animal_as="Mira"),
+                    "subjects": (),
+                }
+            ),
+            subject_ids={"Mira": "a1", "Kiwi": "b2"},
+        )
+
+        self.assertEqual(config.experimenter, "Ada")
+        self.assertEqual(returned, original)
 
     def test_maps_animals_and_parameters(self) -> None:
-        config = session_config_from_experiment(experiment(), stages=self.stages)
+        config = session_config(experiment())
 
         [animal] = config.animals
         self.assertEqual(
@@ -175,14 +242,14 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             }
         )
 
-        config = session_config_from_experiment(recorded, stages=self.stages)
+        config = session_config(recorded)
 
         self.assertTrue(config.record_camera)
         self.assertEqual(config.capture_latency_ms, 40)
         self.assertTrue(config.with_animals(()).record_camera)
 
     def test_the_fallback_animal_is_mapped(self) -> None:
-        config = session_config_from_experiment(experiment(), stages=self.stages)
+        config = session_config(experiment())
 
         self.assertEqual(config.unknown_animal_as, "Mira")
 
@@ -192,14 +259,11 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(CogmoteConfigError, "'Kiwi'.*Mira"):
-            session_config_from_experiment(
-                experiment().model_copy(update={"parameters": parameters}),
-                stages=self.stages,
-            )
+            session_config(experiment().model_copy(update={"parameters": parameters}))
 
     def test_unknown_stages_are_rejected(self) -> None:
         with self.assertRaisesRegex(CogmoteConfigError, "unknown stages typo"):
-            session_config_from_experiment(experiment("typo"), stages=self.stages)
+            session_config(experiment("typo"))
         bad_scene = experiment().model_copy(
             update={
                 "parameters": experiment().parameters.model_copy(
@@ -208,27 +272,23 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
             }
         )
         with self.assertRaisesRegex(CogmoteConfigError, "nope"):
-            session_config_from_experiment(bad_scene, stages=self.stages)
+            session_config(bad_scene)
         bad_config = experiment().model_copy(update={"stages": {"gone": {}}})
         with self.assertRaisesRegex(CogmoteConfigError, "gone"):
-            session_config_from_experiment(bad_config, stages=self.stages)
+            session_config(bad_config)
         with self.assertRaisesRegex(CogmoteConfigError, "unknown stages left"):
-            session_config_from_experiment(
-                experiment(stages={"left": {}}), stages=self.stages
-            )
+            session_config(experiment(stages={"left": {}}))
 
     def test_maps_the_stage_configurations(self) -> None:
         document = {"default": {"levels": {}}}
         configured = experiment().model_copy(update={"stages": {"detect": document}})
 
-        config = session_config_from_experiment(configured, stages=self.stages)
+        config = session_config(configured)
 
         self.assertEqual(config.stage_configs, {"detect": document})
         self.assertEqual(config.with_animals(()).stage_configs, {"detect": document})
         self.assertEqual(
-            session_config_from_experiment(
-                experiment(), stages=self.stages
-            ).stage_configs,
+            session_config(experiment()).stage_configs,
             {},
         )
 
@@ -237,12 +297,11 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
         configured = experiment().model_copy(update={"stages": {"detect": document}})
 
         with self.assertRaisesRegex(CogmoteConfigError, "entries Mira"):
-            session_config_from_experiment(configured, stages=self.stages)
+            session_config(configured)
 
     def test_own_defaults_come_from_the_subjects_configuration(self) -> None:
-        config = session_config_from_experiment(
-            experiment("discriminate", 4, stages={"detect": {"reward_ms": 5}}),
-            stages=self.stages,
+        config = session_config(
+            experiment("discriminate", 4, stages={"detect": {"reward_ms": 5}})
         )
 
         self.assertEqual(config.animals[0].stages, {"detect": {"reward_ms": 5}})
@@ -266,7 +325,7 @@ class SessionConfigFromExperimentTests(unittest.TestCase):
                 self.subTest(tags=tags),
                 self.assertRaisesRegex(CogmoteConfigError, message),
             ):
-                session_config_from_experiment(config, stages=self.stages)
+                session_config(config)
 
 
 class CogmoteRunConfigTests(unittest.TestCase):

@@ -15,7 +15,7 @@ its operator and experimenter.
 """
 
 import io
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,10 +40,13 @@ from .config.cogmote_config import (
     CogmoteConfigError,
     DeviceConfig,
     experiment_config,
-    session_config_from_experiment,
 )
 from .config.hardware_config import cogmote_hardware_config
-from .dto.cogmote import ExperimentConfig, ExperimentParameters, SubjectConfig
+from .config.session_conversion import (
+    experiment_from_session_config,
+    session_config_from_experiment,
+)
+from .dto.cogmote import ExperimentConfig
 
 POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
@@ -144,24 +147,20 @@ class CogmotePanelSource:
             raise PanelError(str(error)) from error
 
     def save_hardware(self, hardware: MXBIModel) -> None:
-        experiment = self._experiment()
-        self._save(
-            settings=_settings(experiment, experiment.parameters),
-            subjects={s.id: _saved(s.config) for s in experiment.subjects},
-            hardware=hardware.model_dump(mode="json"),
-        )
+        self._save(self._experiment(), hardware=hardware.model_dump(mode="json"))
 
     def experimenters(self) -> list[str]:
         return [operator_name(self._operator)]
 
     def session(self) -> SessionConfig:
         try:
-            config = session_config_from_experiment(
-                self._experiment(), stages=self._stages
+            return session_config_from_experiment(
+                self._experiment(),
+                experimenter=operator_name(self._operator),
+                stages=self._stages,
             )
         except CogmoteConfigError as error:
             raise PanelError(str(error)) from error
-        return config.model_copy(update={"experimenter": operator_name(self._operator)})
 
     def animals(self) -> tuple[AnimalOption, ...]:
         """The configuration's subjects, then CogMatrix's that may be added.
@@ -215,45 +214,43 @@ class CogmotePanelSource:
     def save_session(self, config: SessionConfig) -> None:
         experiment = self._experiment()
         self.animals()
-        subjects: dict[str, SavedConfig] = {}
+        ids: set[str] = set()
         for animal in config.animals:
             id = self._subject_ids.get(animal.name)
             if id is None:
                 raise PanelError(
                     f"{animal.name} is not offered by {self.animals_origin}"
                 )
-            if id in subjects:
+            if id in ids:
                 raise PanelError(f"{animal.name} is on more than one card")
-            subjects[id] = SavedConfig(
-                stage=animal.stage, level=animal.level, stages=animal.stages
+            ids.add(id)
+        self._save(
+            experiment_from_session_config(
+                config, experiment=experiment, subject_ids=self._subject_ids
             )
-        parameters = ExperimentParameters(
-            reward_type=config.reward_type,
-            default_scene=config.default_scene,
-            fault_fallback=config.fault_fallback,
-            unknown_animal_as=config.unknown_animal_as,
-            fullscreen=config.fullscreen,
-            hide_cursor=config.hide_cursor,
-            send_email=config.send_email,
-            note=config.note,
         )
-        self._save(settings=_settings(experiment, parameters), subjects=subjects)
 
     def _save(
-        self,
-        *,
-        settings: dict[str, Any],
-        subjects: Mapping[str, SavedConfig],
-        hardware: dict[str, Any] | None = None,
+        self, experiment: ExperimentConfig, *, hardware: dict[str, Any] | None = None
     ) -> None:
+        """Save what cogmote lets the rig change: no protocol, repository or name."""
         revision = self._device_config().get("revision")
         if not isinstance(revision, str) or not revision:
             raise PanelError("not saved: the cogmote configuration carries no revision")
         try:
             self._config = self._saved = self._client.save_rig(
                 revision=revision,
-                settings=settings,
-                subjects=subjects,
+                settings=experiment.model_dump(
+                    mode="json", include={"parameters", "recording", "stages"}
+                ),
+                subjects={
+                    subject.id: SavedConfig(
+                        stage=subject.config.stage,
+                        level=subject.config.level,
+                        stages=subject.config.stages,
+                    )
+                    for subject in experiment.subjects
+                },
                 hardware=hardware,
             )
         except ProblemError as error:
@@ -293,21 +290,6 @@ class CogmotePanelSource:
                 )
             case _:
                 return PanelError(f"not saved: {error}")
-
-
-def _settings(
-    experiment: ExperimentConfig, parameters: ExperimentParameters
-) -> dict[str, Any]:
-    """The run settings cogmote saves: no protocol, repository, subjects or name."""
-    return {
-        "parameters": parameters.model_dump(mode="json"),
-        "recording": experiment.recording.model_dump(mode="json"),
-        "stages": experiment.stages,
-    }
-
-
-def _saved(config: SubjectConfig) -> SavedConfig:
-    return SavedConfig(stage=config.stage, level=config.level, stages=config.stages)
 
 
 class CogmoteRig:
