@@ -107,7 +107,7 @@ class PresetTableTests(unittest.TestCase):
         self.assertEqual(field["title"], "Frequency response table")
         self.assertEqual(field["additionalProperties"]["maximum"], 100)
         self.assertEqual(
-            field["x-mxbi-columns"], ["Frequency (Hz)", "Master volume (%)"]
+            field["x-mxbi-mapping-columns"], ["Frequency (Hz)", "Master volume (%)"]
         )
 
     def test_a_volume_out_of_range_is_invalid(self) -> None:
