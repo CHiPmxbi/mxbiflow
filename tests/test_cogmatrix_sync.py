@@ -21,7 +21,7 @@ from pydantic import JsonValue
 from test_session import make_session
 
 from mxbiflow.cogsoma.archive.camera_recording import CameraVideo, ExportError
-from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, PendingRun
+from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, UploadRecord
 from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.cogsoma.report.run_end import (
@@ -170,7 +170,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
     def cogmatrix(self, config: dict[str, JsonValue] = CONFIG) -> CogMatrixSync:
         return CogMatrixSync(
-            state_dir=self.state,
+            records_dir=self.state,
             client_factory=self.fake,  # type: ignore[arg-type]
             read_config=lambda: config,
         )
@@ -291,7 +291,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session = make_session()
         session.start(self.root / "data")
         cogmatrix = CogMatrixSync(
-            state_dir=self.state,
+            records_dir=self.state,
             client_factory=self.fake,  # type: ignore[arg-type]
             read_config=unreachable,
         )
@@ -322,8 +322,10 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.run_session(self.cogmatrix())
 
         self.assertEqual(self.names(), [])
-        [run_dir] = list(self.state.iterdir())
-        pending = PendingRun.model_validate_json((run_dir / "run.json").read_text())
+        [record_dir] = list(self.state.iterdir())
+        pending = UploadRecord.model_validate_json(
+            (record_dir / "run.json").read_text()
+        )
         self.assertIsNone(pending.session_id)
         self.assertIsNotNone(pending.ended_at)
 
@@ -351,8 +353,10 @@ class CogMatrixSyncTests(unittest.TestCase):
             self.run_session(self.cogmatrix())
 
         self.assertIn("No device has the code mxbi-01.", "\n".join(logs.output))
-        [run_dir] = list(self.state.iterdir())
-        pending = PendingRun.model_validate_json((run_dir / "run.json").read_text())
+        [record_dir] = list(self.state.iterdir())
+        pending = UploadRecord.model_validate_json(
+            (record_dir / "run.json").read_text()
+        )
         self.assertIsNone(pending.session_id)
 
         self.cogmatrix().retry_pending()
@@ -368,7 +372,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertEqual(self.names(), ["create", "upload_data", "end", "upload_data"])
         self.assertEqual(self.fake.uploads, [])
-        [run_dir] = list(self.state.iterdir())
+        [record_dir] = list(self.state.iterdir())
 
         self.cogmatrix().retry_pending()
 
@@ -379,7 +383,7 @@ class CogMatrixSyncTests(unittest.TestCase):
             [u["name"] for u in self.fake.uploads],
             ["animal-1-s-result.jsonl", "session.json"],
         )
-        self.assertFalse(run_dir.exists())
+        self.assertFalse(record_dir.exists())
 
     def test_a_mismatch_keeps_the_run_and_its_camera_video(self) -> None:
         steps = self.steps(Mock())
@@ -388,7 +392,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.run_session(self.cogmatrix(), camera_video, steps)
 
-        [run_dir] = list(self.state.iterdir())
+        [record_dir] = list(self.state.iterdir())
         self.assertTrue(camera_video.segments[0].is_file())
         _, results, _, _ = steps.steps
         self.assertEqual((results.state, results.retry), ("failed", True))
@@ -397,7 +401,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.fake.mismatch = set()  # someone invalidated the wrong asset
         self.cogmatrix().retry_pending()
 
-        self.assertFalse(run_dir.exists())
+        self.assertFalse(record_dir.exists())
         self.assertFalse(camera_video.segments[0].exists())
 
     def test_the_exports_are_uploaded_last_and_the_segments_deleted(self) -> None:
@@ -451,8 +455,8 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.fake.arrived |= {"session.json", "animal-1-s-result.jsonl"}
         self.fake.fail = {"upload"}
         self.run_session(self.cogmatrix(), camera_video)
-        [run_dir] = list(self.state.iterdir())
-        record = PendingRun.model_validate_json((run_dir / "run.json").read_text())
+        [record_dir] = list(self.state.iterdir())
+        record = UploadRecord.model_validate_json((record_dir / "run.json").read_text())
         self.assertTrue(record.exported)
         assert record.camera_video is not None
         self.assertEqual(record.camera_video.segments, camera_video.segments)
@@ -645,10 +649,10 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.cogmatrix().start(session, COGMATRIX_SESSION)
 
-        [run_dir] = list(self.state.iterdir())
+        [record_dir] = list(self.state.iterdir())
         self.assertIn(
             "animal-1-s-fit.csv",
-            json.loads((run_dir / "run.json").read_text())["named_files"],
+            json.loads((record_dir / "run.json").read_text())["named_files"],
         )
 
     def test_a_retry_uploads_the_named_file(self) -> None:
@@ -753,8 +757,8 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.fake.fail = {"upload"}
         session = self.run_session(self.cogmatrix())
 
-        [run_dir] = list(self.state.iterdir())
-        snapshot = json.loads((run_dir / "session.json").read_text())
+        [record_dir] = list(self.state.iterdir())
+        snapshot = json.loads((record_dir / "session.json").read_text())
         self.assertEqual(snapshot, json.loads(json.dumps(session.snapshot())))
 
 
