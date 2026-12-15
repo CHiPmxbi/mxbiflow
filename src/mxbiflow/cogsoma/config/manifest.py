@@ -17,48 +17,57 @@ from ...models.stage_config import DEFAULT_KEY
 from ...scene import Scene, SceneManager
 from ...scene.idle.idle import IDLE
 from ..dto.cogmote import experiment_config_schema
+from ..dto.manifest import (
+    ExperimentManifest,
+    ManifestSetting,
+    SettingScope,
+    StageLevel,
+    StageManifest,
+)
 from ..dto.schema import inlined_json_schema
 
 MANIFEST_VERSION = 2
 
 
-def experiment_manifest(scene_manager: SceneManager, base_path: Path) -> dict[str, Any]:
+def experiment_manifest(
+    scene_manager: SceneManager, base_path: Path
+) -> ExperimentManifest:
     """Return the manifest of the experiment at ``base_path`` with its registered stages.
 
     The run settings declare each subject's configuration with the stages'
     schemas, every field optional, for its own defaults (#307).
     """
     project = _project(base_path)
-    stages = [
+    stages = tuple(
         stage_manifest(scene)
         for scene in scene_manager.scenes.values()
         if scene is not IDLE
-    ]
-    return {
-        "manifest_version": MANIFEST_VERSION,
-        "framework": "mxbiflow",
-        "name": project["name"],
-        "version": project["version"],
-        "settings": [
-            {
-                "key": "hardware",
-                "scope": "device",
-                "schema": inlined_json_schema(MXBIModel),
-            },
-            {
-                "key": "session",
-                "scope": "run",
-                "schema": experiment_config_schema(
+    )
+    return ExperimentManifest(
+        manifest_version=MANIFEST_VERSION,
+        framework="mxbiflow",
+        name=project["name"],
+        version=project["version"],
+        settings=(
+            ManifestSetting(
+                key="hardware",
+                scope=SettingScope.DEVICE,
+                config_schema=inlined_json_schema(MXBIModel),
+            ),
+            ManifestSetting(
+                key="session",
+                scope=SettingScope.RUN,
+                config_schema=experiment_config_schema(
                     {
-                        stage["name"]: stage["schema"]
+                        stage.name: stage.config_schema
                         for stage in stages
-                        if stage["schema"] is not None
+                        if stage.config_schema is not None
                     }
                 ),
-            },
-        ],
-        "stages": stages,
-    }
+            ),
+        ),
+        stages=stages,
+    )
 
 
 def experiment_name(base_path: Path) -> str:
@@ -71,25 +80,23 @@ def _project(base_path: Path) -> dict[str, Any]:
     return tomllib.loads(text)["project"]
 
 
-def stage_manifest(scene: type[Scene]) -> dict[str, Any]:
+def stage_manifest(scene: type[Scene]) -> StageManifest:
     """Return the manifest's entry for the stage ``scene``."""
-    template: dict[str, Any] | None = None
-    if scene.config_template is not None:
-        template = json.loads(scene.config_template.read_text(encoding="utf-8"))
-    if template is not None:
-        rows: dict[str, Any] = template.get(DEFAULT_KEY, {}).get("levels", {})
-        levels = [{"id": int(key), **row} for key, row in rows.items()]
+    if scene.config_template is None:
+        template = None
+        levels = scene.level_table.get(DEFAULT_KEY, [])
     else:
-        levels = [{"id": id} for id in scene.level_table.get(DEFAULT_KEY, [])]
-    return {
-        "name": scene.name(),
-        "title": scene.title or scene.name().replace("_", " ").capitalize(),
-        "description": scene.description,
-        "levels": sorted(levels, key=lambda level: level["id"]),
-        "schema": (
+        template = json.loads(scene.config_template.read_text(encoding="utf-8"))
+        levels = [int(id) for id in template.get(DEFAULT_KEY, {}).get("levels", {})]
+    return StageManifest(
+        name=scene.name(),
+        title=scene.title or scene.name().replace("_", " ").capitalize(),
+        description=scene.description,
+        levels=tuple(StageLevel(id=id) for id in sorted(levels)),
+        config_schema=(
             inlined_json_schema(scene.config_model)
             if scene.config_model is not None
             else None
         ),
-        "template": template,
-    }
+        template=template,
+    )
