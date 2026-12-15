@@ -3,8 +3,8 @@
 The wizard's device and experiment panels open offline, on the experiment's own
 files. The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs
 the operator's CogID sign-in and keeps the tokens, and the dialog shows its
-code and URL, as text and as a QR code. Signed in, both panels read cogmoteGO's
-device configuration and save to cogmote as the operator
+code and URL, as text and as a QR code. Signed in, both panels read the device's
+configuration from cogmote and save it there as the operator
 (:class:`CogmotePanelSource`), and the run is a run from cogmote. A sign-in
 cogmoteGO already holds when the panels open counts: whoever does not want it
 signs out.
@@ -76,7 +76,7 @@ def operator_name(operator: Operator) -> str:
 class CogmotePanelSource:
     """The device configuration in cogmote, saved as the signed-in operator.
 
-    The panels load cogmoteGO's cached device configuration and save it whole
+    The panels load the current configuration (``GET /rig``) and save it whole
     with one request (``PUT /rig``): the hardware preset, the run settings and
     the subjects, or nothing. The experimenter is the operator. Animals that
     may take part are the configuration's subjects and CogMatrix's subjects
@@ -124,7 +124,7 @@ class CogmotePanelSource:
     def _device_config(self) -> DeviceConfig:
         if self._config is None:
             try:
-                self._config = self._client.get_config()
+                self._config = self._client.get_rig()
             except _REQUEST_ERRORS as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"

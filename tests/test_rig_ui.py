@@ -80,7 +80,7 @@ def problem(status: int, code: str | None = None) -> httpx.Response:
 
 
 class FakeCogmoteGO:
-    """cogmoteGO's operator, configuration, rig and search routes, in memory."""
+    """cogmoteGO's operator, rig and search routes, in memory."""
 
     def __init__(self) -> None:
         self.operator: dict[str, Any] = {"state": "signed_out"}
@@ -109,7 +109,7 @@ class FakeCogmoteGO:
                 self.signed_out += 1
                 self.operator = {"state": "signed_out"}
                 return httpx.Response(204)
-            case "GET", "/config":
+            case "GET", "/rig":
                 return httpx.Response(200, json=self.config)
             case "GET", "/subjects/search":
                 if self.search_refusal is not None:
