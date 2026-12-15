@@ -97,6 +97,7 @@ class RunEndTests(unittest.TestCase):
                     type="about:blank",
                     title="Bad Request",
                     detail="pid is required",
+                    code=None,
                 ),
                 "cogmoteGO refused the run start: 400 Bad Request: pid is required",
             ),

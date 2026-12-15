@@ -5,6 +5,9 @@ from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -15,7 +18,7 @@ from mxbiflow.driver.detector import DetectorEnum, DetectorModel
 from mxbiflow.driver.rewarder import RewarderEnum, RewarderModel
 
 from ..core.config_store import ConfigStore
-from ..core.path import get_mxbi_config_path, get_mxbi_panel_config_path
+from ..core.path import get_mxbi_panel_config_path
 from ..models.panel import MXBIPanelConfig
 from .components.baseconfig import BaseConfig
 from .components.countdown import AutoAcceptCountdown
@@ -28,9 +31,19 @@ from .components.device_card import (
     RPIGpioPumpCard,
 )
 from .components.devices import Devices
+from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
+
+ERROR_STYLE = "color: #F44336;"
 
 
 class MXBIPanel(QDialog):
+    """The device panel, the wizard's first: the rig hardware.
+
+    With a ``rig`` it shows who is signed in and lets the operator sign in and
+    out (#318); signed in, it reads and saves cogmote's hardware preset instead
+    of ``config/mxbi.json``. Without one it uses the file only.
+    """
+
     _REWARDER_CARD_FACTORIES: ClassVar[dict[str, type[QWidget]]] = {
         RewarderEnum.RPI_GPIO: RPIGpioPumpCard,
         RewarderEnum.MOCK: MockRewarderCard,
@@ -42,23 +55,49 @@ class MXBIPanel(QDialog):
         DetectorEnum.MOCK: MockDetectorCard,
     }
 
-    def __init__(self) -> None:
+    def __init__(self, rig: Rig | None = None) -> None:
         super().__init__()
+        self._rig = rig
+        self._local = LocalPanelSource() if rig is None else None
         self._panel_config = ConfigStore(get_mxbi_panel_config_path(), MXBIPanelConfig)
-        self._config = ConfigStore(get_mxbi_config_path(), MXBIModel)
+        self._config: MXBIModel | None = None
 
         self._build_ui()
-        self._load_from_config()
+        self.base_config.load_auto_accept_timeout(
+            self._panel_config.value.auto_accept_timeout_seconds
+        )
+        self._load_hardware()
         self._bind_events()
+
+    @property
+    def source(self) -> PanelSource:
+        if self._rig is not None:
+            return self._rig.source
+        assert self._local is not None
+        return self._local
 
     def _build_ui(self) -> None:
         self.setWindowTitle("MXBI Configuration Panel")
 
         self._layout_main = QVBoxLayout(self)
 
+        self.group_operator = QGroupBox("Operator", self)
+        operator_layout = QHBoxLayout(self.group_operator)
+        self.label_operator = QLabel(self.group_operator, wordWrap=True)
+        operator_layout.addWidget(self.label_operator, 1)
+        self.button_sign_in = QPushButton("Sign in", self.group_operator)
+        self.button_sign_out = QPushButton("Sign out", self.group_operator)
+        operator_layout.addWidget(self.button_sign_in)
+        operator_layout.addWidget(self.button_sign_out)
+        self._layout_main.addWidget(self.group_operator)
+        self.group_operator.setVisible(self._rig is not None)
+
         self.base_config = BaseConfig(self)
         self._layout_main.addWidget(self.base_config)
         self._build_device_groups()
+        self.label_error = QLabel(self, wordWrap=True)
+        self.label_error.setStyleSheet(ERROR_STYLE)
+        self._layout_main.addWidget(self.label_error)
         self._layout_main.addLayout(self._build_buttons_layout())
 
     def _build_device_groups(self) -> None:
@@ -101,31 +140,76 @@ class MXBIPanel(QDialog):
 
         return layout
 
-    def _load_from_config(self) -> None:
-        self.base_config.load_auto_accept_timeout(
-            self._panel_config.value.auto_accept_timeout_seconds
-        )
-        self._load_hardware()
-
     def _load_hardware(self) -> None:
-        self.base_config.load_from_model(self._config.value)
-        self.rewarders_group.load_models(self._config.value.rewarders)
-        self.detectors_group.load_models(self._config.value.detectors)
+        """Show the source's hardware; a source that cannot load it blocks saving."""
+        source = self.source
+        if self._rig is not None:
+            self.label_operator.setText(self._rig.status())
+            self.button_sign_in.setVisible(not self._rig.signed_in)
+            self.button_sign_out.setVisible(self._rig.signed_in)
+        self.label_error.setText(source.read_only)
+        self.rewarders_group.clear()
+        self.detectors_group.clear()
+        try:
+            self._config = source.hardware()
+        except PanelError as error:
+            self._config = None
+            self.label_error.setText(str(error))
+        else:
+            self.base_config.load_from_model(self._config)
+            self.rewarders_group.load_models(self._config.rewarders)
+            self.detectors_group.load_models(self._config.detectors)
+        editable = self._config is not None and not source.read_only
+        self.save_button.setEnabled(editable)
+        self.continue_button.setEnabled(editable)
 
-    def _collect_result(self) -> None:
-        self.base_config.apply_to_model(self._config.value)
+    def _collect_result(self) -> MXBIModel:
+        assert self._config is not None
+        config = self._config.model_copy(deep=True)
+        self.base_config.apply_to_model(config)
+        config.rewarders = self.rewarders_group.results()
+        config.detectors = self.detectors_group.results()
+        return config
 
-        self._config.value.rewarders = self.rewarders_group.results()
-        self._config.value.detectors = self.detectors_group.results()
-
-    def _on_save(self) -> None:
-        self._collect_result()
-        self._config.save()
+    def _on_save(self) -> bool:
+        """Save the hardware, or say why it cannot be saved."""
+        if self._config is None or self.source.read_only:
+            return False
+        config = self._collect_result()
+        try:
+            self.source.save_hardware(config)
+        except PanelError as error:
+            # The operator reads why before anything is saved again.
+            self._countdown.stop()
+            if error.reloaded:
+                self._load_hardware()
+            self.label_error.setText(str(error))
+            return False
+        self._config = config
+        self.label_error.clear()
         self._save_panel_config()
+        return True
 
     def _on_continue(self) -> None:
-        self._on_save()
-        self.accept()
+        if self._on_save():
+            self.accept()
+
+    def _on_sign_in(self) -> None:
+        assert self._rig is not None
+        self._countdown.stop()
+        self._rig.sign_in(self)
+        self._load_hardware()
+
+    def _on_sign_out(self) -> None:
+        assert self._rig is not None
+        self._countdown.stop()
+        try:
+            self._rig.sign_out()
+        except PanelError as error:
+            self._load_hardware()
+            self.label_error.setText(str(error))
+            return
+        self._load_hardware()
 
     def _save_panel_config(self) -> None:
         self._panel_config.value.auto_accept_timeout_seconds = (
@@ -140,6 +224,8 @@ class MXBIPanel(QDialog):
         self.cancel_button.clicked.connect(self._on_cancel)
         self.save_button.clicked.connect(self._on_save)
         self.continue_button.clicked.connect(self._on_continue)
+        self.button_sign_in.clicked.connect(self._on_sign_in)
+        self.button_sign_out.clicked.connect(self._on_sign_out)
         self._countdown.timeout.connect(self._on_continue)
 
     def _on_cancel(self) -> None:
@@ -147,7 +233,9 @@ class MXBIPanel(QDialog):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self._start_auto_accept_countdown()
+        # A panel that cannot continue does not count down to it.
+        if self.continue_button.isEnabled():
+            self._start_auto_accept_countdown()
 
     def done(self, result: int) -> None:
         self._countdown.stop()

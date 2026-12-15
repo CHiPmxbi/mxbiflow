@@ -199,7 +199,7 @@ if __name__ == "__main__":
 
 def problem(status: int) -> ProblemError:
     return ProblemError(
-        Response(status), type="about:blank", title="error", detail=None
+        Response(status), type="about:blank", title="error", detail=None, code=None
     )
 
 

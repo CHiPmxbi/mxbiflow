@@ -40,6 +40,13 @@ def read_cogmote_config(client: Client | None = None) -> Mapping[str, object]:
         ) from error
 
 
+def cogmote_operator_name(config: Mapping[str, object]) -> str | None:
+    """The name of the device configuration's operator, who last saved it; ``None`` without one."""
+    operator = config.get("operator")
+    name = operator.get("name") if isinstance(operator, Mapping) else None
+    return name if isinstance(name, str) and name else None
+
+
 def experiment_config(config: Mapping[str, object]) -> ExperimentConfig:
     """Return the experiment of the device configuration.
 

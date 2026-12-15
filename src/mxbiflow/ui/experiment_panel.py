@@ -10,12 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.config_store import ConfigStore
-from ..core.path import (
-    get_config_session_path,
-    get_database_path,
-    get_mxbi_panel_config_path,
-)
-from ..models.database import MXBIDatabase
+from ..core.path import get_mxbi_panel_config_path
 from ..models.panel import MXBIPanelConfig
 from ..models.session import SessionConfig
 from ..scene import SceneManager
@@ -26,50 +21,47 @@ from .components.experiment_groups import (
     ExperimentConfigGroup,
     ExperimentSceneGroup,
 )
+from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
+
+ERROR_STYLE = "color: #F44336;"
 
 
 class ExperimentPanel(QDialog):
-    def __init__(self, scene_manager: SceneManager) -> None:
+    """The experiment panel, the wizard's second: the run settings and the animals.
+
+    With a ``rig`` it uses the rig's source: cogmote once the operator signed in
+    on the device panel (#318), who is then the experimenter. Without one it
+    uses ``config/session.json`` and ``db.json`` only.
+    """
+
+    def __init__(self, scene_manager: SceneManager, rig: Rig | None = None) -> None:
         super().__init__()
-        self._config = ConfigStore(get_config_session_path(), SessionConfig)
-        self._database = ConfigStore(get_database_path(), MXBIDatabase)
+        self._source: PanelSource = (
+            rig.source if rig is not None else LocalPanelSource()
+        )
         self._stage_level_tables = scene_manager.stage_level_tables
+        self._animals: tuple[AnimalOption, ...] = ()
 
         self.setWindowTitle("Experiment Panel")
 
-        layout_main = QVBoxLayout(self)
+        self._layout_main = QVBoxLayout(self)
 
-        self.group_config = ExperimentConfigGroup(
-            self, self._database.value.experimenter
-        )
-        layout_main.addWidget(self.group_config)
+        self.label_operator = QLabel(rig.status() if rig is not None else "", self)
+        self.label_operator.setVisible(rig is not None)
+        self._layout_main.addWidget(self.label_operator)
 
-        self._animals = _database_animals(self._database.value)
-        self.group_scene = ExperimentSceneGroup(
-            self,
-            stages=list(self._stage_level_tables.keys()),
-            animals=[animal.name for animal in self._animals],
-        )
-        layout_main.addWidget(self.group_scene)
+        self._layout_groups = QVBoxLayout()
+        self._layout_main.addLayout(self._layout_groups)
 
-        self.group_animals = ExperimentAnimalsGroup(
-            self,
-            animals=self._animals,
-            stage_level_tables=self._stage_level_tables,
-        )
-        layout_main.addWidget(self.group_animals)
+        self.label_notice = QLabel("", self, wordWrap=True)
+        self._layout_main.addWidget(self.label_notice)
 
-        self.combo_experimenter = self.group_config.combo_experimenter
-        self.combo_reward_type = self.group_config.combo_reward_type
-        self.line_notes = self.group_config.line_notes
-
-        self.label_error = QLabel("", self)
-        self.label_error.setStyleSheet("color: #F44336;")
-        self.label_error.setWordWrap(True)
-        layout_main.addWidget(self.label_error)
+        self.label_error = QLabel("", self, wordWrap=True)
+        self.label_error.setStyleSheet(ERROR_STYLE)
+        self._layout_main.addWidget(self.label_error)
 
         layout_buttons = QGridLayout()
-        layout_main.addLayout(layout_buttons)
+        self._layout_main.addLayout(layout_buttons)
 
         self._countdown = AutoAcceptCountdown(self)
         self._button_cancel = QPushButton("Cancel", self)
@@ -93,9 +85,48 @@ class ExperimentPanel(QDialog):
         self._countdown.timeout.connect(self._on_continue)
 
     def load_config(self) -> None:
-        self.group_config.load_config(self._config.value)
-        self.group_scene.load_config(self._config.value)
-        self.group_animals.load_config(self._config.value)
+        """Show the source's configuration; one it cannot load blocks saving."""
+        while self._layout_groups.count():
+            item = self._layout_groups.takeAt(0)
+            if item is not None and (widget := item.widget()) is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self.label_error.setText(self._source.read_only)
+        try:
+            config = self._source.session()
+            self._animals = self._source.animals()
+            experimenters = self._source.experimenters()
+        except PanelError as error:
+            self.label_error.setText(str(error))
+            self._button_save.setEnabled(False)
+            self.button_continue.setEnabled(False)
+            return
+        self.label_notice.setText(self._source.notice)
+        self.label_notice.setVisible(bool(self._source.notice))
+
+        self.group_config = ExperimentConfigGroup(self, experimenters)
+        self.group_scene = ExperimentSceneGroup(
+            self,
+            stages=list(self._stage_level_tables.keys()),
+            animals=[animal.name for animal in self._animals],
+        )
+        self.group_animals = ExperimentAnimalsGroup(
+            self,
+            animals=self._animals,
+            stage_level_tables=self._stage_level_tables,
+        )
+        for group in (self.group_config, self.group_scene, self.group_animals):
+            self._layout_groups.addWidget(group)
+        self.combo_experimenter = self.group_config.combo_experimenter
+        self.combo_reward_type = self.group_config.combo_reward_type
+        self.line_notes = self.group_config.line_notes
+
+        self.group_config.load_config(config)
+        self.group_scene.load_config(config)
+        self.group_animals.load_config(config)
+        editable = not self._source.read_only
+        self._button_save.setEnabled(editable)
+        self.button_continue.setEnabled(editable)
 
     def _collect_result(self) -> SessionConfig:
         session_config = self.group_config.result()
@@ -111,6 +142,8 @@ class ExperimentPanel(QDialog):
 
     def _on_save(self) -> bool:
         """Save the configuration, or say why it cannot be saved."""
+        if not self._button_save.isEnabled():
+            return False
         try:
             config = self._collect_result()
         except ValidationError as error:
@@ -118,22 +151,30 @@ class ExperimentPanel(QDialog):
                 "; ".join(detail["msg"] for detail in error.errors())
             )
             return False
+        origin = self._source.animals_origin
         if any(not animal.name for animal in config.animals):
             self.label_error.setText(
-                "every animal card needs an animal; they come from the "
-                f"animals in {get_database_path()}"
+                f"every animal card needs an animal; they come from {origin}"
             )
             return False
         offered = {animal.name for animal in self._animals}
         missing = [a.name for a in config.animals if a.name not in offered]
         if missing:
             self.label_error.setText(
-                f"{', '.join(missing)} not in {get_database_path()}: add them "
-                "there or remove their cards"
+                f"{', '.join(missing)} not in {origin}: add them there or remove "
+                "their cards"
             )
             return False
+        try:
+            self._source.save_session(config)
+        except PanelError as error:
+            # The operator reads why before anything is saved again.
+            self._countdown.stop()
+            if error.reloaded:
+                self.load_config()
+            self.label_error.setText(str(error))
+            return False
         self.label_error.clear()
-        self._config.save(config)
         return True
 
     def _on_cancel(self) -> None:
@@ -149,13 +190,10 @@ class ExperimentPanel(QDialog):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self._start_auto_accept_countdown()
+        # A panel that cannot continue does not count down to it.
+        if self.button_continue.isEnabled():
+            self._start_auto_accept_countdown()
 
     def done(self, result: int) -> None:
         self._countdown.stop()
         super().done(result)
-
-
-def _database_animals(database: MXBIDatabase) -> tuple[AnimalOption, ...]:
-    """The animals of ``db.json``, each with its RFID tag."""
-    return tuple(AnimalOption(name, tag) for tag, name in database.animals.items())

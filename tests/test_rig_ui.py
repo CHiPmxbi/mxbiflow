@@ -1,0 +1,406 @@
+"""The wizard's panels signed in at the rig, against a fake cogmoteGO (#318)."""
+
+import copy
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import httpx
+from pymotego import Client
+from PySide6.QtWidgets import QApplication, QDialog
+
+from mxbiflow.cogsoma import rig
+from mxbiflow.cogsoma.rig import CogmoteRig, SignInDialog
+from mxbiflow.cogsoma.run import cogmote_run_config
+from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.ui.components.animal import AnimalCard
+from mxbiflow.ui.experiment_panel import ExperimentPanel
+from mxbiflow.ui.mxbi_panel import MXBIPanel
+
+STAGES = ["idle", "train"]
+TABLES = {"idle": {"default": [0]}, "train": {"default": [1, 2, 3]}}
+GRANT = {
+    "user_code": "ABCD-EFGH",
+    "verification_uri": "https://id.example/device",
+    "verification_uri_complete": "https://id.example/device?code=ABCD-EFGH",
+    "expires_at": "2026-12-15T00:00:00Z",
+}
+ADA = {"state": "signed_in", "subject": "u1", "name": "Ada", "level": "control"}
+HARDWARE = {
+    "screen_size": [1024, 600],
+    "rewarders": [{"type": "mock", "enabled": True}],
+    "detectors": [{"type": "mock", "enabled": True}],
+}
+
+
+def subject(id: str, name: str, tag: str, stage: str, level: int) -> dict[str, Any]:
+    return {
+        "id": id,
+        "name": name,
+        "rfid_tags": [tag],
+        "config": {"stage": stage, "level": level, "stages": {"train": {"x": 1}}},
+    }
+
+
+def device_config() -> dict[str, Any]:
+    return {
+        "revision": "r1",
+        "configuration": {"id": "c1"},
+        "device": {"name": "rig-1"},
+        "operator": {"subject": "u0", "name": "Bob"},
+        "hardware": HARDWARE,
+        "experiment": {
+            "experiment_name": "task",
+            "protocol": {"id": "p1", "name": "P"},
+            "repository": {"id": "r1", "name": "R"},
+            "subjects": [
+                subject("s1", "Mira", "t1", "train", 2),
+                subject("s2", "Nico", "t2", "idle", 0),
+            ],
+            "parameters": {"unknown_animal_as": "Mira", "note": "keep me"},
+            "recording": {"record_camera": True, "capture_latency_ms": 40},
+            "stages": {"train": {"default": {"x": 0}}},
+        },
+    }
+
+
+def problem(status: int, code: str | None = None) -> httpx.Response:
+    body: dict[str, Any] = {"type": "about:blank", "title": "Refused", "detail": "no"}
+    if code is not None:
+        body["code"] = code
+    return httpx.Response(
+        status, json=body, headers={"content-type": "application/problem+json"}
+    )
+
+
+class FakeCogmoteGO:
+    """cogmoteGO's operator, configuration, rig and search routes, in memory."""
+
+    def __init__(self) -> None:
+        self.operator: dict[str, Any] = {"state": "signed_out"}
+        self.config = device_config()
+        self.candidates: list[dict[str, Any]] = [
+            {"id": "s3", "name": "Oli", "rfid_tags": ["t3"], "recent": True},
+            {"id": "s4", "name": "Pax", "rfid_tags": ["t4", "t5"], "recent": False},
+        ]
+        self.search_refusal: httpx.Response | None = None
+        self.save_refusal: httpx.Response | None = None
+        self.saved: list[dict[str, Any]] = []
+        self.signed_out = 0
+
+    def approve(self) -> None:
+        self.operator = dict(ADA)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        match request.method, path:
+            case "GET", "/operator":
+                return httpx.Response(200, json=self.operator)
+            case "POST", "/operator/sign-in":
+                self.operator = {"state": "pending", "pending": GRANT}
+                return httpx.Response(200, json=GRANT)
+            case "DELETE", "/operator":
+                self.signed_out += 1
+                self.operator = {"state": "signed_out"}
+                return httpx.Response(204)
+            case "GET", "/config":
+                return httpx.Response(200, json=self.config)
+            case "GET", "/subjects/search":
+                if self.search_refusal is not None:
+                    return self.search_refusal
+                return httpx.Response(200, json=self.candidates)
+            case "PUT", "/rig":
+                if self.save_refusal is not None:
+                    return self.save_refusal
+                return self._save(json.loads(request.content))
+            case _:
+                return httpx.Response(404)
+
+    def _save(self, body: dict[str, Any]) -> httpx.Response:
+        if body["revision"] != self.config["revision"]:
+            return problem(409, "revision_stale")
+        self.saved.append(body)
+        config = copy.deepcopy(self.config)
+        experiment = config["experiment"]
+        experiment.update(body["settings"])
+        known = {s["id"]: s for s in experiment["subjects"]}
+        known.update({c["id"]: c for c in self.candidates})
+        experiment["subjects"] = [
+            {
+                "id": s["id"],
+                "name": known[s["id"]]["name"],
+                "rfid_tags": known[s["id"]]["rfid_tags"],
+                "config": s["config"],
+            }
+            for s in body["subjects"]
+        ]
+        if "hardware" in body:
+            config["hardware"] = body["hardware"]
+        config["operator"] = {"subject": "u1", "name": "Ada"}
+        config["revision"] = f"r{len(self.saved) + 1}"
+        self.config = config
+        return httpx.Response(200, json=config)
+
+
+def offered(panel: ExperimentPanel) -> list[str]:
+    """The animals an animal card offers."""
+    combo = panel.group_scene.combo_unknown_animal_as
+    return [combo.itemText(i) for i in range(combo.count())]
+
+
+class Panels(unittest.TestCase):
+    application: QApplication
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        application = QApplication.instance()
+        cls.application = (
+            application if isinstance(application, QApplication) else QApplication([])
+        )
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        set_base_path(Path(directory.name))
+        self.fake = FakeCogmoteGO()
+        self.client = Client(transport=httpx.MockTransport(self.fake.handle))
+        self.scene_manager = Mock(stage_level_tables=TABLES)
+
+    def rig(self) -> CogmoteRig:
+        return CogmoteRig(self.client, stages=STAGES)
+
+    def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
+        panel = ExperimentPanel(self.scene_manager, rig)
+        self.addCleanup(panel.close)
+        return panel
+
+
+class SignInTests(Panels):
+    def test_the_panels_open_offline_on_the_experiment_files(self) -> None:
+        rig = self.rig()
+        panel = MXBIPanel(rig)
+
+        self.assertFalse(rig.signed_in)
+        self.assertIn("Offline", panel.label_operator.text())
+        self.assertFalse(panel.button_sign_in.isHidden())
+        self.assertTrue(panel.button_sign_out.isHidden())
+        panel.continue_button.click()
+        self.assertTrue(get_mxbi_config_path().exists())
+        self.assertEqual(self.fake.saved, [])
+
+    def test_a_held_sign_in_opens_connected(self) -> None:
+        self.fake.approve()
+        rig = self.rig()
+        panel = MXBIPanel(rig)
+
+        self.assertTrue(rig.signed_in)
+        self.assertIn("Signed in: Ada", panel.label_operator.text())
+        self.assertFalse(panel.button_sign_out.isHidden())
+        self.assertEqual(panel.rewarders_group.results()[0].type, "mock")
+
+    def test_an_ended_sign_in_says_why(self) -> None:
+        self.fake.operator = {"state": "signed_out", "error": "invalid_grant"}
+
+        self.assertIn("invalid_grant", self.rig().status())
+
+    def test_an_unreachable_cogmotego_leaves_the_panels_offline_and_says_so(
+        self,
+    ) -> None:
+        def refuse(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("refused", request=request)
+
+        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)), stages=STAGES)
+
+        self.assertFalse(rig.signed_in)
+        self.assertIn("cannot be reached", rig.status())
+
+    def test_the_dialog_shows_the_code_and_accepts_once_approved(self) -> None:
+        dialog = SignInDialog(self.client)
+
+        self.assertIn("ABCD-EFGH", dialog.label_code.text())
+        self.assertFalse(dialog.label_qr.pixmap().isNull())
+        self.fake.approve()
+        dialog.refresh()
+
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        assert dialog.operator is not None
+        self.assertEqual(dialog.operator.name, "Ada")
+
+    def test_cancelling_the_dialog_cancels_the_pending_sign_in(self) -> None:
+        dialog = SignInDialog(self.client)
+        dialog.button_cancel.click()
+
+        self.assertEqual(self.fake.signed_out, 1)
+
+    def test_an_ended_sign_in_in_the_dialog_offers_another(self) -> None:
+        dialog = SignInDialog(self.client)
+        self.fake.operator = {"state": "signed_out", "error": "expired_token"}
+        dialog.refresh()
+
+        self.assertIn("expired_token", dialog.label_error.text())
+        self.assertFalse(dialog.button_retry.isHidden())
+
+    def test_signing_in_on_the_device_panel_switches_it_to_cogmote(self) -> None:
+        rig = self.rig()
+        panel = MXBIPanel(rig)
+        self.addCleanup(panel.close)
+
+        def approve(dialog: SignInDialog) -> int:
+            self.fake.approve()
+            dialog.refresh()
+            return dialog.result()
+
+        original = SignInDialog.exec
+        SignInDialog.exec = approve  # type: ignore[method-assign]
+        self.addCleanup(setattr, SignInDialog, "exec", original)
+        panel.button_sign_in.click()
+
+        self.assertTrue(rig.signed_in)
+        self.assertIn("Signed in: Ada", panel.label_operator.text())
+
+    def test_signing_out_goes_back_to_the_files(self) -> None:
+        self.fake.approve()
+        rig = self.rig()
+        panel = MXBIPanel(rig)
+        panel.button_sign_out.click()
+
+        self.assertFalse(rig.signed_in)
+        self.assertEqual(self.fake.signed_out, 1)
+        self.assertIn("Offline", panel.label_operator.text())
+
+
+class ConnectedPanelTests(Panels):
+    def setUp(self) -> None:
+        super().setUp()
+        self.fake.approve()
+
+    def test_the_device_panel_saves_the_hardware_with_everything_else(self) -> None:
+        panel = MXBIPanel(self.rig())
+        panel.continue_button.click()
+
+        [body] = self.fake.saved
+        self.assertEqual(body["revision"], "r1")
+        self.assertEqual(body["hardware"]["rewarders"][0]["type"], "mock")
+        self.assertEqual([s["id"] for s in body["subjects"]], ["s1", "s2"])
+        self.assertNotIn("protocol", body["settings"])
+        self.assertEqual(body["settings"]["parameters"]["note"], "keep me")
+        self.assertFalse(get_mxbi_config_path().exists())
+
+    def test_the_experimenter_is_the_operator(self) -> None:
+        panel = self.experiment_panel(self.rig())
+
+        self.assertEqual(panel.combo_experimenter.currentText(), "Ada")
+        self.assertIn("Signed in: Ada", panel.label_operator.text())
+
+    def test_continue_saves_settings_and_subjects_even_unchanged(self) -> None:
+        panel = self.experiment_panel(self.rig())
+        panel.button_continue.click()
+
+        [body] = self.fake.saved
+        self.assertNotIn("hardware", body)
+        self.assertEqual(
+            body["subjects"][0],
+            {
+                "id": "s1",
+                "config": {"stage": "train", "level": 2, "stages": {"train": {"x": 1}}},
+            },
+        )
+        settings = body["settings"]
+        self.assertEqual(set(settings), {"parameters", "recording", "stages"})
+        self.assertEqual(settings["parameters"]["note"], "keep me")
+        self.assertTrue(settings["recording"]["record_camera"])
+        self.assertEqual(settings["stages"], {"train": {"default": {"x": 0}}})
+        self.assertEqual(panel.result(), QDialog.DialogCode.Accepted)
+
+    def test_an_animal_found_in_cogmatrix_can_take_part(self) -> None:
+        panel = self.experiment_panel(self.rig())
+        self.assertIn("Oli", offered(panel))
+        panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
+        item = panel.group_animals.layout_animals.itemAt(2)
+        assert item is not None
+        card = item.widget()
+        assert isinstance(card, AnimalCard)
+        card.combo_animal_name.setCurrentText("Oli")
+        panel.button_continue.click()
+
+        [body] = self.fake.saved
+        self.assertEqual([s["id"] for s in body["subjects"]], ["s1", "s2", "s3"])
+
+    def test_an_animal_without_exactly_one_tag_is_not_offered(self) -> None:
+        panel = self.experiment_panel(self.rig())
+
+        self.assertNotIn("Pax", offered(panel))
+        self.assertIn("Pax has 2 RFID tags", panel.label_notice.text())
+
+    def test_without_a_browser_sign_in_only_the_configured_animals_are_offered(
+        self,
+    ) -> None:
+        self.fake.search_refusal = problem(403, "cogid_sign_in_required")
+        panel = self.experiment_panel(self.rig())
+
+        self.assertEqual(offered(panel), ["Mira", "Nico"])
+        self.assertIn("sign in to cogmote in a browser", panel.label_notice.text())
+
+    def test_a_stale_revision_reloads_and_says_so(self) -> None:
+        panel = self.experiment_panel(self.rig())
+        self.fake.config = {**self.fake.config, "revision": "r9"}
+        self.fake.config["experiment"]["parameters"]["note"] = "edited on the web"
+        panel.button_continue.click()
+
+        self.assertIn("changed in cogmote", panel.label_error.text())
+        self.assertEqual(panel.line_notes.text(), "edited on the web")
+        self.assertNotEqual(panel.result(), QDialog.DialogCode.Accepted)
+        panel.button_continue.click()
+        self.assertEqual(self.fake.saved[0]["revision"], "r9")
+
+    def test_an_active_run_refuses_the_save_and_stops_the_countdown(self) -> None:
+        self.fake.save_refusal = problem(409, "run_active")
+        panel = self.experiment_panel(self.rig())
+        countdown = panel._countdown  # pyright: ignore[reportPrivateUsage]
+        panel.show()
+        self.assertTrue(countdown.is_active())
+        panel.button_continue.click()
+
+        self.assertIn("a run is active", panel.label_error.text())
+        self.assertFalse(countdown.is_active())
+        self.assertNotEqual(panel.result(), QDialog.DialogCode.Accepted)
+
+    def test_viewers_cannot_save_or_run(self) -> None:
+        self.fake.operator = {**ADA, "level": "view"}
+        rig = self.rig()
+        device = MXBIPanel(rig)
+        experiment = self.experiment_panel(rig)
+
+        for panel, button in (
+            (device, device.continue_button),
+            (experiment, experiment.button_continue),
+        ):
+            self.assertFalse(button.isEnabled())
+            self.assertIn("control is needed", panel.label_error.text())
+
+    def test_a_missing_hardware_preset_blocks_the_device_panel(self) -> None:
+        del self.fake.config["hardware"]
+        panel = MXBIPanel(self.rig())
+
+        self.assertIn("no hardware preset", panel.label_error.text())
+        self.assertFalse(panel.continue_button.isEnabled())
+
+
+class RunConfigTests(unittest.TestCase):
+    def test_the_experimenter_of_a_run_from_cogmote_is_its_operator(self) -> None:
+        run, _write_back = cogmote_run_config(STAGES, device_config())
+
+        self.assertEqual(run.session.experimenter, "Bob")
+
+    def test_rig_uses_the_default_cogmotego_client(self) -> None:
+        self.assertIs(rig.Client, Client)
+
+
+if __name__ == "__main__":
+    unittest.main()

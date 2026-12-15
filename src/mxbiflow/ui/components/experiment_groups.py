@@ -72,6 +72,7 @@ class ExperimentConfigGroup(QGroupBox):
         self.check_hide_cursor.setChecked(config.hide_cursor)
         self.check_fullscreen.setChecked(config.fullscreen)
         self.check_send_email.setChecked(config.send_email)
+        self.line_notes.setText(config.note)
 
     def result(self) -> SessionConfig:
         return SessionConfig(
