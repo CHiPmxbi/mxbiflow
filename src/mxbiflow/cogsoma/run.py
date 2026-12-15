@@ -49,7 +49,6 @@ from ..ui.run_end_screen import show_run_end
 from ..utils.logger import logger
 from .archive.camera_recording import (
     CameraRecording,
-    CameraStartError,
     CameraVideo,
     export_recording,
 )
@@ -148,6 +147,13 @@ class CogmoteRun:
         session = self._session = mxbiflow.session
         clear_trials()
         CogmoteStatus().run_started(session)
+        try:
+            self._start_recording(session)
+        except RunRefused as error:
+            _abort_unstarted_run(self._cogmatrix, session, str(error))
+            raise
+
+    def _start_recording(self, session: Session) -> None:
         if self._cogmatrix_session is not None:
             self._cogmatrix.start(session, self._cogmatrix_session)
         # Earlier runs' uploads, recordings among them, must not delay this one.
@@ -156,11 +162,7 @@ class CogmoteRun:
         ).start()
         if session.config.record_camera:
             camera = CameraRecording()
-            try:
-                camera.start()
-            except CameraStartError as error:
-                _abort_unstarted_run(self._cogmatrix, session, str(error))
-                raise
+            camera.start()
             self._camera = camera
 
     def ended(self, mxbiflow: MXBIFlow) -> None:

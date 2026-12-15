@@ -204,6 +204,30 @@ class RunExperimentTests(unittest.TestCase):
         self.game.play.assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
+    def test_a_run_cogmatrix_cannot_record_ends_the_status_and_refuses(self) -> None:
+        self.session.config.record_camera = True
+        self.cogmatrix.start.side_effect = CogmoteConfigError("no git version")
+
+        with self.assertRaises(SystemExit) as raised:
+            run.run_experiment(
+                SceneManager(),
+                argv=["--from-cogmote"],
+                cogmatrix_session=COGMATRIX_SESSION,
+            )
+
+        self.assertEqual(raised.exception.code, 1)
+        self.session.end.assert_called_once_with()
+        self.steps.fail.assert_called_once_with(
+            [RunEndStep.RUN], "no git version", retry=False
+        )
+        self.steps.close.assert_called_once_with()
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started", "no git version", severity="critical"
+        )
+        self.camera.start.assert_not_called()
+        self.game.play.assert_not_called()
+        self.mocks["send_crash_report"].assert_not_called()
+
     def test_a_local_run_reports_nothing(self) -> None:
         self.session.send_email = True
         self.cogmatrix.has_session = False
