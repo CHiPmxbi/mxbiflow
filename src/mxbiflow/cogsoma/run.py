@@ -148,22 +148,14 @@ class CogmoteRun:
         clear_trials()
         CogmoteStatus().run_started(session)
         try:
-            self._start_recording(session)
+            self._camera = _start_recording(
+                session,
+                cogmatrix=self._cogmatrix,
+                cogmatrix_session=self._cogmatrix_session,
+            )
         except RunRefused as error:
             _abort_unstarted_run(self._cogmatrix, session, str(error))
             raise
-
-    def _start_recording(self, session: Session) -> None:
-        if self._cogmatrix_session is not None:
-            self._cogmatrix.start(session, self._cogmatrix_session)
-        # Earlier runs' uploads, recordings among them, must not delay this one.
-        Thread(
-            target=self._cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
-        ).start()
-        if session.config.record_camera:
-            camera = CameraRecording()
-            camera.start()
-            self._camera = camera
 
     def ended(self, mxbiflow: MXBIFlow) -> None:
         """Stop recording, write the subjects back and record the run."""
@@ -179,6 +171,24 @@ class CogmoteRun:
         send_crash_report(error, self._session)
         if self._session is not None:
             _end_crashed_run(self._cogmatrix, self._session, self._camera)
+
+
+def _start_recording(
+    session: Session,
+    *,
+    cogmatrix: CogMatrixSync,
+    cogmatrix_session: CogMatrixSession | None,
+) -> CameraRecording | None:
+    """Create the CogMatrix session; return the recording camera, None without one."""
+    if cogmatrix_session is not None:
+        cogmatrix.start(session, cogmatrix_session)
+    # Earlier runs' uploads, recordings among them, must not delay this one.
+    Thread(target=cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True).start()
+    if not session.config.record_camera:
+        return None
+    camera = CameraRecording()
+    camera.start()
+    return camera
 
 
 def _end_run(
