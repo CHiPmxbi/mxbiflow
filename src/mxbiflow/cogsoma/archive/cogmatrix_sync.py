@@ -70,11 +70,8 @@ from ..dto.cogmatrix import CogMatrixSession
 from ..dto.cogmote import ExperimentSubject
 from ..report.run_end import (
     COGMATRIX_STEPS,
-    END_SESSION,
-    EXPORT_RECORDING,
-    UPLOAD_RECORDING,
-    UPLOAD_RESULTS,
     RunEnd,
+    RunEndStep,
 )
 from .camera_recording import CameraVideo, export_recording
 
@@ -273,7 +270,7 @@ class CogMatrixSync:
                 return
             if response.is_success and steps is not None:
                 sent += int(response.request.headers.get("Content-Length", 0))
-                steps.progress(UPLOAD_RECORDING, sent)
+                steps.progress(RunEndStep.UPLOAD_RECORDING, sent)
 
         try:
             with (
@@ -283,7 +280,7 @@ class CogMatrixSync:
                 self._client_factory(run.endpoint, storage) as client,
             ):
                 if steps is not None:
-                    steps.start(END_SESSION)
+                    steps.start(RunEndStep.END_SESSION)
                 if run.session_id is None:
                     created = client.sessions.create_from_device(
                         run.config,
@@ -318,11 +315,12 @@ class CogMatrixSync:
                     _save(run_dir, run)
                 if steps is not None:
                     steps.done(
-                        END_SESSION, url=session_url(run.endpoint, run.session_id)
+                        RunEndStep.END_SESSION,
+                        url=session_url(run.endpoint, run.session_id),
                     )
                 files = _result_files(run)
                 if steps is not None:
-                    steps.start(UPLOAD_RESULTS, done=0, total=len(files))
+                    steps.start(RunEndStep.UPLOAD_RESULTS, done=0, total=len(files))
                 repository_id = _repository_id(run.config)
                 client.sessions.upload_data(
                     session_id,
@@ -331,19 +329,21 @@ class CogMatrixSync:
                     complete=False,
                 )
                 if steps is not None:
-                    steps.progress(UPLOAD_RESULTS, len(files))
-                    steps.done(UPLOAD_RESULTS)
+                    steps.progress(RunEndStep.UPLOAD_RESULTS, len(files))
+                    steps.done(RunEndStep.UPLOAD_RESULTS)
                 exports = run_dir / "camera"
                 if run.camera_video is not None and not run.exported:
                     _export(run.camera_video, exports, steps)
                     run.exported = True
                     _save(run_dir, run)
                 if steps is not None:
-                    steps.done(EXPORT_RECORDING)
+                    steps.done(RunEndStep.EXPORT_RECORDING)
                 recordings = sorted(exports.iterdir()) if exports.is_dir() else []
                 if steps is not None:
                     total = sum(f.stat().st_size for f in recordings)
-                    steps.start(UPLOAD_RECORDING, done=0, total=total, unit=True)
+                    steps.start(
+                        RunEndStep.UPLOAD_RECORDING, done=0, total=total, unit=True
+                    )
                     sent = 0
                 client.sessions.upload_data(
                     session_id,
@@ -354,7 +354,7 @@ class CogMatrixSync:
                     for segment in run.camera_video.segments:
                         segment.unlink(missing_ok=True)
                 if steps is not None:
-                    steps.done(UPLOAD_RECORDING)
+                    steps.done(RunEndStep.UPLOAD_RECORDING)
         except Exception as error:  # noqa: BLE001 - kept for the next start
             if isinstance(error, UnregisteredDeviceError):
                 logger.error(
@@ -378,13 +378,13 @@ def _export(camera_video: CameraVideo, exports: Path, steps: RunEnd | None) -> N
         export_recording(camera_video, exports)
         return
     total = sum(s.stat().st_size for s in camera_video.segments if s.is_file())
-    steps.start(EXPORT_RECORDING, done=0, total=total, unit=True)
+    steps.start(RunEndStep.EXPORT_RECORDING, done=0, total=total, unit=True)
     written = 0
 
     def count_written(size: int) -> None:
         nonlocal written
         written += size
-        steps.progress(EXPORT_RECORDING, written)
+        steps.progress(RunEndStep.EXPORT_RECORDING, written)
 
     export_recording(camera_video, exports, on_bytes=count_written)
 

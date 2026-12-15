@@ -70,14 +70,9 @@ from .report.crash_report import send_crash_report
 from .report.notify import notify
 from .report.run_end import (
     COGMATRIX_STEPS,
-    END_SESSION,
-    EXPORT_RECORDING,
-    SEND_REPORT,
-    UPLOAD_RECORDING,
-    UPLOAD_RESULTS,
-    WRITE_BACK,
     CogmoteStatus,
     RunEnd,
+    RunEndStep,
 )
 from .report.session_report import build_session_report, deliver_session_report
 
@@ -194,15 +189,17 @@ def _end_run(
     send_report = session.send_email
     summary = run_summary(session, mxbiflow.trials)
     CogmoteStatus().publish_summary(summary)
-    names: list[str] = [WRITE_BACK]
+    names: list[RunEndStep] = [RunEndStep.WRITE_BACK]
     if cogmatrix.has_session:
-        names += [END_SESSION, UPLOAD_RESULTS] + (
-            [EXPORT_RECORDING, UPLOAD_RECORDING] if camera_video else []
+        names += [RunEndStep.END_SESSION, RunEndStep.UPLOAD_RESULTS] + (
+            [RunEndStep.EXPORT_RECORDING, RunEndStep.UPLOAD_RECORDING]
+            if camera_video
+            else []
         )
     elif camera_video is not None:
-        names.append(EXPORT_RECORDING)
+        names.append(RunEndStep.EXPORT_RECORDING)
     if send_report:
-        names.append(SEND_REPORT)
+        names.append(RunEndStep.SEND_REPORT)
     steps = RunEnd(names)
 
     def work() -> None:
@@ -221,18 +218,20 @@ def _end_run(
         elif camera_video is not None:
             _export_locally(session, camera_video, steps)
         if send_report:
-            steps.start(SEND_REPORT)
+            steps.start(RunEndStep.SEND_REPORT)
             try:
                 report = build_session_report(
                     session,
                     mxbiflow.trials,
                     experiment_name(get_base_path()),
                 )
-                steps.done(SEND_REPORT, url=deliver_session_report(report))
+                steps.done(RunEndStep.SEND_REPORT, url=deliver_session_report(report))
             except Exception as error:  # noqa: BLE001 - logged by the report
                 logger.exception("cannot send the session report")
                 steps.fail(
-                    [SEND_REPORT], str(error) or type(error).__name__, retry=False
+                    [RunEndStep.SEND_REPORT],
+                    str(error) or type(error).__name__,
+                    retry=False,
                 )
 
     screen = mxbiflow.mxbi.screen_size
@@ -254,15 +253,17 @@ def _write_back(
     A refusal or an unreachable cogmote fails the step: the next run then starts
     from the configurations this one started from.
     """
-    steps.start(WRITE_BACK)
+    steps.start(RunEndStep.WRITE_BACK)
     try:
         configs = write_back.configs(session)
         write_back.send(configs)
     except Exception as error:  # noqa: BLE001 - shown on the run end screen
         logger.exception("cannot write the subjects' configurations back to cogmote")
-        steps.fail([WRITE_BACK], str(error) or type(error).__name__, retry=False)
+        steps.fail(
+            [RunEndStep.WRITE_BACK], str(error) or type(error).__name__, retry=False
+        )
         return None
-    steps.done(WRITE_BACK)
+    steps.done(RunEndStep.WRITE_BACK)
     return configs
 
 
@@ -275,25 +276,31 @@ def _export_locally(session: Session, camera_video: CameraVideo, steps: RunEnd) 
     """
     directory = session.absolute_data_path
     if directory is None:
-        steps.fail([EXPORT_RECORDING], "the session was never started", retry=False)
+        steps.fail(
+            [RunEndStep.EXPORT_RECORDING], "the session was never started", retry=False
+        )
         return
     total = sum(s.stat().st_size for s in camera_video.segments if s.is_file())
-    steps.start(EXPORT_RECORDING, done=0, total=total, unit=True)
+    steps.start(RunEndStep.EXPORT_RECORDING, done=0, total=total, unit=True)
     written = 0
 
     def count_written(size: int) -> None:
         nonlocal written
         written += size
-        steps.progress(EXPORT_RECORDING, written)
+        steps.progress(RunEndStep.EXPORT_RECORDING, written)
 
     try:
         export_recording(camera_video, directory / "camera", on_bytes=count_written)
     except Exception as error:  # noqa: BLE001 - shown on the run end screen
         logger.exception("cannot export the camera recording")
-        steps.fail([EXPORT_RECORDING], str(error) or type(error).__name__, retry=False)
+        steps.fail(
+            [RunEndStep.EXPORT_RECORDING],
+            str(error) or type(error).__name__,
+            retry=False,
+        )
         return
     logger.info("camera recording exported to %s", directory / "camera")
-    steps.done(EXPORT_RECORDING)
+    steps.done(RunEndStep.EXPORT_RECORDING)
 
 
 def _report_not_started(reason: str) -> None:
@@ -319,8 +326,8 @@ def _abort_unstarted_run(
 
     The device already shows it running, so the run end reports it failed.
     """
-    steps = RunEnd(["run"])
-    steps.fail(["run"], reason, retry=False)
+    steps = RunEnd([RunEndStep.RUN])
+    steps.fail([RunEndStep.RUN], reason, retry=False)
     try:
         session.end()
         cogmatrix.finish(session, aborted=True)
@@ -332,10 +339,14 @@ def _end_crashed_run(
     cogmatrix: CogMatrixSync, session: Session, camera: CameraRecording | None
 ) -> None:
     if cogmatrix.has_session:
-        steps = RunEnd(["run", *COGMATRIX_STEPS])
+        steps = RunEnd([RunEndStep.RUN, *COGMATRIX_STEPS])
     else:
-        steps = RunEnd(["run", EXPORT_RECORDING] if camera is not None else ["run"])
-    steps.fail(["run"], "the run crashed; see the crash report", retry=False)
+        steps = RunEnd(
+            [RunEndStep.RUN, RunEndStep.EXPORT_RECORDING]
+            if camera is not None
+            else [RunEndStep.RUN]
+        )
+    steps.fail([RunEndStep.RUN], "the run crashed; see the crash report", retry=False)
     try:
         if session.start_at is not None and session.end_at is None:
             session.end()
