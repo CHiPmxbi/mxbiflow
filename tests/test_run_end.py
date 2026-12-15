@@ -160,8 +160,12 @@ class RunEndScreenTests(unittest.TestCase):
         pygame.display.init()
         pygame.font.init()
         try:
-            screen = pygame.display.set_mode((800, 480))
-            draw(screen, run_summary(make_session(), []), steps.steps, finished=False)
+            summary = run_summary(make_session(), [])
+            for size in ((1024, 600), (800, 480), (320, 240)):
+                screen = pygame.display.set_mode(size)
+                draw(screen, summary, steps.steps, closing_s=None)
+                draw(screen, summary, steps.steps, closing_s=7.0)
+                draw(screen, summary, (), closing_s=0.0)
         finally:
             pygame.display.quit()
 
