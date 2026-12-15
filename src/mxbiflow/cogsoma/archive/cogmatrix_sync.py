@@ -156,25 +156,34 @@ class CogMatrixSync:
     def start(self, session: Session, cogmatrix_session: CogMatrixSession) -> None:
         """Record the started run and create its CogMatrix session.
 
-        ``cogmatrix_session`` is the experiment's declaration. Raises
-        :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when an
-        animal of the run is not a subject of the cogmote experiment.
+        ``cogmatrix_session`` is the experiment's declaration, so a run that
+        cannot be recorded does not start. Raises
+        :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when
+        the cogmote config cannot be read or has no experiment or CogMatrix
+        section, when the experiment has no git version, or when an animal of
+        the run is not a subject of the cogmote experiment.
         """
         try:
             config = self._read_config()
-        except Exception as error:  # noqa: BLE001 - the run goes on without CogMatrix
-            logger.warning("not recorded in CogMatrix: no cogmote config (%s)", error)
-            return
+        except Exception as error:
+            raise CogmoteConfigError(
+                f"cannot record the run in CogMatrix: cannot read the cogmote "
+                f"config: {error}"
+            ) from error
         experiment = config.get("experiment")
         cogmatrix = config.get("cogmatrix")
         if not isinstance(experiment, dict) or not isinstance(cogmatrix, dict):
-            logger.warning("not recorded in CogMatrix: no cogmote experiment config")
-            return
+            raise CogmoteConfigError(
+                "cannot record the run in CogMatrix: the cogmote config has no "
+                "experiment or cogmatrix section"
+            )
         try:
             code = code_version(get_base_path())
-        except Exception as error:  # noqa: BLE001 - CogMatrix needs the code version
-            logger.warning("not recorded in CogMatrix: no git version (%s)", error)
-            return
+        except Exception as error:
+            raise CogmoteConfigError(
+                f"cannot record the run in CogMatrix: the experiment has no git "
+                f"version: {error}"
+            ) from error
         if session.start_at is None or session.data_path is None:
             raise RuntimeError("Session is not started")
         ids = [subject.name for subject in _subjects(config)]

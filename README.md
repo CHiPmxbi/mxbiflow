@@ -407,8 +407,9 @@ CogMatrix does not interpret it, and new protocols need no `tracks_progress`.
 
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in
-the background of the next run. Without an experiment config in cogmote the run
-is not recorded.
+the background of the next run. A run that cannot be recorded does not start:
+an unreadable cogmote config, one without an experiment or CogMatrix section,
+or an experiment without a git version refuses the run.
 
 The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each

@@ -284,6 +284,31 @@ class CogMatrixSyncTests(unittest.TestCase):
             self.cogmatrix(config).start(session, COGMATRIX_SESSION)
         self.assertEqual(self.names(), [])
 
+    def test_an_unreadable_cogmote_config_refuses_the_start(self) -> None:
+        def unreachable() -> dict[str, JsonValue]:
+            raise OSError("cogmoteGO is down")
+
+        session = make_session()
+        session.start(self.root / "data")
+        cogmatrix = CogMatrixSync(
+            state_dir=self.state,
+            client_factory=self.fake,  # type: ignore[arg-type]
+            read_config=unreachable,
+        )
+
+        with self.assertRaisesRegex(CogmoteConfigError, "cogmoteGO is down"):
+            cogmatrix.start(session, COGMATRIX_SESSION)
+        self.assertEqual(self.names(), [])
+
+    def test_a_config_without_cogmatrix_refuses_the_start(self) -> None:
+        config: dict[str, JsonValue] = {"experiment": CONFIG["experiment"]}
+        session = make_session()
+        session.start(self.root / "data")
+
+        with self.assertRaisesRegex(CogmoteConfigError, "no experiment or cogmatrix"):
+            self.cogmatrix(config).start(session, COGMATRIX_SESSION)
+        self.assertEqual(self.names(), [])
+
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         session = make_session()
         session.start(self.root / "data")
@@ -449,8 +474,13 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_camera_video_of_a_run_not_in_cogmatrix_is_kept(self) -> None:
         camera_video = self.camera_video()
 
-        self.run_session(self.cogmatrix({**CONFIG, "experiment": None}), camera_video)
+        session = make_session()
+        session.start(self.root / "data")
+        session.end()
 
+        self.cogmatrix().finish(session, camera_video=camera_video)
+
+        self.assertEqual(self.names(), [])
         self.assertTrue(camera_video.segments[0].is_file())
 
     def test_a_completed_run_uploads_the_configurations_it_wrote_back(
@@ -718,13 +748,6 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "declare a CogMatrix session"):
             DataLogger(session, animal="animal-1", stage="s", upload=True)
-
-    def test_without_an_experiment_config_nothing_is_recorded(self) -> None:
-        config = {**CONFIG, "experiment": None}
-        self.run_session(self.cogmatrix(config))
-
-        self.assertEqual(self.names(), [])
-        self.assertFalse(self.state.exists())
 
     def test_the_snapshot_is_the_session_at_the_end(self) -> None:
         self.fake.fail = {"upload"}
