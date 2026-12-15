@@ -8,12 +8,11 @@ from pymotego.errors import ProblemError
 from test_session import make_session
 
 from mxbiflow.cogsoma.report.run_end import (
-    SEND_REPORT,
     SUMMARY_BROADCAST,
-    UPLOAD_RECORDING,
     CogmoteStatus,
     CogmoteStatusError,
     RunEnd,
+    RunEndStep,
 )
 from mxbiflow.infra.post_processing import run_summary
 from mxbiflow.models.trial import TrialMark
@@ -34,12 +33,14 @@ def mark(correct: bool | None) -> TrialMark:
 class RunEndTests(unittest.TestCase):
     def test_reports_every_change_and_the_final_state(self) -> None:
         client = Mock()
-        steps = RunEnd([UPLOAD_RECORDING, SEND_REPORT], client=client)
+        steps = RunEnd(
+            [RunEndStep.UPLOAD_RECORDING, RunEndStep.SEND_REPORT], client=client
+        )
 
-        steps.start(UPLOAD_RECORDING, done=0, total=10, unit=True)
-        steps.done(UPLOAD_RECORDING)
-        steps.start(SEND_REPORT)
-        steps.fail([SEND_REPORT], "offline", retry=False)
+        steps.start(RunEndStep.UPLOAD_RECORDING, done=0, total=10, unit=True)
+        steps.done(RunEndStep.UPLOAD_RECORDING)
+        steps.start(RunEndStep.SEND_REPORT)
+        steps.fail([RunEndStep.SEND_REPORT], "offline", retry=False)
         steps.close()
 
         sent = [call.kwargs for call in client.patch_status.call_args_list]
@@ -56,8 +57,8 @@ class RunEndTests(unittest.TestCase):
 
     def test_all_done_ends_idle(self) -> None:
         client = Mock()
-        steps = RunEnd([SEND_REPORT], client=client)
-        steps.done(SEND_REPORT, url="https://mote/r/1")
+        steps = RunEnd([RunEndStep.SEND_REPORT], client=client)
+        steps.done(RunEndStep.SEND_REPORT, url="https://mote/r/1")
         steps.close()
 
         last = client.patch_status.call_args.kwargs
@@ -66,10 +67,10 @@ class RunEndTests(unittest.TestCase):
 
     def test_byte_progress_is_throttled(self) -> None:
         client = Mock()
-        steps = RunEnd([UPLOAD_RECORDING], client=client, interval_s=60)
-        steps.start(UPLOAD_RECORDING, done=0, total=10, unit=True)
+        steps = RunEnd([RunEndStep.UPLOAD_RECORDING], client=client, interval_s=60)
+        steps.start(RunEndStep.UPLOAD_RECORDING, done=0, total=10, unit=True)
         for done in range(1, 10):
-            steps.progress(UPLOAD_RECORDING, done)
+            steps.progress(RunEndStep.UPLOAD_RECORDING, done)
 
         self.assertEqual(client.patch_status.call_count, 2)
         self.assertEqual(steps.steps[0].done, 9)
@@ -77,8 +78,8 @@ class RunEndTests(unittest.TestCase):
     def test_an_absent_cogmotego_is_not_an_error(self) -> None:
         client = Mock()
         client.patch_status.side_effect = ConnectionError("refused")
-        steps = RunEnd([SEND_REPORT], client=client)
-        steps.done(SEND_REPORT)
+        steps = RunEnd([RunEndStep.SEND_REPORT], client=client)
+        steps.done(RunEndStep.SEND_REPORT)
         steps.close()
 
         self.assertEqual(steps.steps[0].state, "done")
@@ -151,9 +152,11 @@ class RunEndScreenTests(unittest.TestCase):
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
     def test_draws_the_summary_and_every_step_state(self) -> None:
-        steps = RunEnd([UPLOAD_RECORDING, SEND_REPORT], client=Mock())
-        steps.start(UPLOAD_RECORDING, done=5e6, total=2e7, unit=True)
-        steps.fail([SEND_REPORT], "offline", retry=False)
+        steps = RunEnd(
+            [RunEndStep.UPLOAD_RECORDING, RunEndStep.SEND_REPORT], client=Mock()
+        )
+        steps.start(RunEndStep.UPLOAD_RECORDING, done=5e6, total=2e7, unit=True)
+        steps.fail([RunEndStep.SEND_REPORT], "offline", retry=False)
         pygame.display.init()
         pygame.font.init()
         try:

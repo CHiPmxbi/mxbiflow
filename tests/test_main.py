@@ -13,7 +13,7 @@ from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
 from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
-from mxbiflow.cogsoma.report.run_end import CogmoteStatusError
+from mxbiflow.cogsoma.report.run_end import CogmoteStatusError, RunEndStep
 from mxbiflow.cogsoma.rig import Source
 from mxbiflow.infra.hardware_config import HardwareConfigError
 from mxbiflow.scene import SceneManager
@@ -105,8 +105,10 @@ class RunExperimentTests(unittest.TestCase):
         # The configurations go back to cogmote first, then to CogMatrix (#307).
         self.write_back.configs.assert_called_once_with(self.session)
         self.write_back.send.assert_called_once_with(self.configs)
-        self.assertEqual(self.mocks["RunEnd"].call_args.args[0][0], "write_back")
-        self.steps.done.assert_any_call("write_back")
+        self.assertEqual(
+            self.mocks["RunEnd"].call_args.args[0][0], RunEndStep.WRITE_BACK
+        )
+        self.steps.done.assert_any_call(RunEndStep.WRITE_BACK)
         self.cogmatrix.finish.assert_called_once_with(
             self.session,
             camera_video=None,
@@ -142,8 +144,10 @@ class RunExperimentTests(unittest.TestCase):
         self.camera.start.assert_called_once_with()
         self.cogmatrix.finish.assert_not_called()
         self.assertEqual(export.call_args.args, (recorded, Path(tmp) / "camera"))
-        self.assertIn("export_recording", self.mocks["RunEnd"].call_args.args[0])
-        self.steps.done.assert_any_call("export_recording")
+        self.assertIn(
+            RunEndStep.EXPORT_RECORDING, self.mocks["RunEnd"].call_args.args[0]
+        )
+        self.steps.done.assert_any_call(RunEndStep.EXPORT_RECORDING)
 
     def test_a_failed_local_export_is_shown_and_not_raised(self) -> None:
         self.session.config.record_camera = True
@@ -156,7 +160,7 @@ class RunExperimentTests(unittest.TestCase):
             run.run_experiment(SceneManager(), argv=["--from-cogmote"])
 
         self.steps.fail.assert_called_once_with(
-            ["export_recording"], "disk full", retry=False
+            [RunEndStep.EXPORT_RECORDING], "disk full", retry=False
         )
 
     def test_a_run_start_cogmote_cannot_see_refuses_the_run(self) -> None:
@@ -191,7 +195,7 @@ class RunExperimentTests(unittest.TestCase):
         self.session.end.assert_called_once_with()
         self.cogmatrix.finish.assert_called_once_with(self.session, aborted=True)
         self.steps.fail.assert_called_once_with(
-            ["run"], "MediaMTX refused", retry=False
+            [RunEndStep.RUN], "MediaMTX refused", retry=False
         )
         self.steps.close.assert_called_once_with()
         self.mocks["notify"].assert_called_once_with(
@@ -275,7 +279,7 @@ class RunExperimentTests(unittest.TestCase):
         self.mocks["deliver_session_report"].assert_called_once_with(
             self.mocks["build_session_report"].return_value
         )
-        self.steps.done.assert_any_call("send_report", url="https://mote/r/1")
+        self.steps.done.assert_any_call(RunEndStep.SEND_REPORT, url="https://mote/r/1")
 
     def test_without_send_email_no_report_is_sent(self) -> None:
         self.session.send_email = False
@@ -286,7 +290,10 @@ class RunExperimentTests(unittest.TestCase):
 
         self.mocks["deliver_session_report"].assert_not_called()
         names = self.mocks["RunEnd"].call_args.args[0]
-        self.assertEqual(names, ["write_back", "end_session", "upload_results"])
+        self.assertEqual(
+            names,
+            [RunEndStep.WRITE_BACK, RunEndStep.END_SESSION, RunEndStep.UPLOAD_RESULTS],
+        )
 
     def test_a_failed_report_is_a_failed_step(self) -> None:
         self.session.send_email = True
@@ -296,7 +303,9 @@ class RunExperimentTests(unittest.TestCase):
             SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
         )
 
-        self.steps.fail.assert_called_once_with(["send_report"], "offline", retry=False)
+        self.steps.fail.assert_called_once_with(
+            [RunEndStep.SEND_REPORT], "offline", retry=False
+        )
         self.steps.close.assert_called_once_with()
 
     def test_unusable_config_is_notified_and_exits_1(self) -> None:
@@ -325,7 +334,9 @@ class RunExperimentTests(unittest.TestCase):
             SceneManager(), argv=["--from-cogmote"], cogmatrix_session=COGMATRIX_SESSION
         )
 
-        self.steps.fail.assert_any_call(["write_back"], "not current", retry=False)
+        self.steps.fail.assert_any_call(
+            [RunEndStep.WRITE_BACK], "not current", retry=False
+        )
         self.cogmatrix.finish.assert_called_once_with(
             self.session, camera_video=None, subject_configs=None, steps=self.steps
         )
@@ -385,7 +396,7 @@ class RunExperimentTests(unittest.TestCase):
             self.session, aborted=True, camera_video=None, steps=self.steps
         )
         self.steps.fail.assert_called_once_with(
-            ["run"], "the run crashed; see the crash report", retry=False
+            [RunEndStep.RUN], "the run crashed; see the crash report", retry=False
         )
 
     def test_camera_is_recorded_when_configured(self) -> None:
@@ -407,7 +418,9 @@ class RunExperimentTests(unittest.TestCase):
             subject_configs=self.configs,
             steps=self.steps,
         )
-        self.assertIn("upload_recording", self.mocks["RunEnd"].call_args.args[0])
+        self.assertIn(
+            RunEndStep.UPLOAD_RECORDING, self.mocks["RunEnd"].call_args.args[0]
+        )
 
     def test_a_crash_still_uploads_the_camera_video(self) -> None:
         self.session.config.record_camera = True

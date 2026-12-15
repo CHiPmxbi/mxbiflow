@@ -25,11 +25,8 @@ from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, PendingRun
 from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
 from mxbiflow.cogsoma.report.run_end import (
-    END_SESSION,
-    EXPORT_RECORDING,
-    UPLOAD_RECORDING,
-    UPLOAD_RESULTS,
     RunEnd,
+    RunEndStep,
 )
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
@@ -498,7 +495,12 @@ class CogMatrixSyncTests(unittest.TestCase):
 
     def steps(self, client: Mock) -> RunEnd:
         return RunEnd(
-            [END_SESSION, UPLOAD_RESULTS, EXPORT_RECORDING, UPLOAD_RECORDING],
+            [
+                RunEndStep.END_SESSION,
+                RunEndStep.UPLOAD_RESULTS,
+                RunEndStep.EXPORT_RECORDING,
+                RunEndStep.UPLOAD_RECORDING,
+            ],
             client=client,
         )
 

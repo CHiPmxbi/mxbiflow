@@ -12,6 +12,7 @@ stops the run from finishing.
 import os
 import time
 from collections.abc import Iterable
+from enum import StrEnum
 from threading import Lock
 
 from pymotego import Broadcast, Client, State, Step
@@ -25,24 +26,40 @@ from ...utils.logger import logger
 #: Broadcast that receives one summary per run.
 SUMMARY_BROADCAST = "run-summary"
 
-WRITE_BACK = "write_back"
-END_SESSION = "end_session"
-UPLOAD_RESULTS = "upload_results"
-EXPORT_RECORDING = "export_recording"
-UPLOAD_RECORDING = "upload_recording"
-SEND_REPORT = "send_report"
 
-LABELS = {
-    WRITE_BACK: "Save the subjects' configurations in cogmote",
-    END_SESSION: "End the CogMatrix session",
-    UPLOAD_RESULTS: "Upload the results",
-    EXPORT_RECORDING: "Export the camera recording",
-    UPLOAD_RECORDING: "Upload the camera recording",
-    SEND_REPORT: "Send the report",
+class RunEndStep(StrEnum):
+    """A step after a run; its value is the step's name in the device status."""
+
+    RUN = "run"
+    """The run itself, failed when it did not start or crashed."""
+    WRITE_BACK = "write_back"
+    END_SESSION = "end_session"
+    UPLOAD_RESULTS = "upload_results"
+    EXPORT_RECORDING = "export_recording"
+    UPLOAD_RECORDING = "upload_recording"
+    SEND_REPORT = "send_report"
+
+    @property
+    def label(self) -> str | None:
+        return _LABELS.get(self)
+
+
+_LABELS = {
+    RunEndStep.WRITE_BACK: "Save the subjects' configurations in cogmote",
+    RunEndStep.END_SESSION: "End the CogMatrix session",
+    RunEndStep.UPLOAD_RESULTS: "Upload the results",
+    RunEndStep.EXPORT_RECORDING: "Export the camera recording",
+    RunEndStep.UPLOAD_RECORDING: "Upload the camera recording",
+    RunEndStep.SEND_REPORT: "Send the report",
 }
 
 #: Steps that a CogMatrix sync retries at the next start.
-COGMATRIX_STEPS = (END_SESSION, UPLOAD_RESULTS, EXPORT_RECORDING, UPLOAD_RECORDING)
+COGMATRIX_STEPS = (
+    RunEndStep.END_SESSION,
+    RunEndStep.UPLOAD_RESULTS,
+    RunEndStep.EXPORT_RECORDING,
+    RunEndStep.UPLOAD_RECORDING,
+)
 
 
 class CogmoteStatusError(RunRefused):
@@ -107,14 +124,14 @@ class RunEnd:
 
     def __init__(
         self,
-        names: Iterable[str],
+        names: Iterable[RunEndStep],
         *,
         client: Client | None = None,
         interval_s: float = 1.0,
     ) -> None:
         self._lock = Lock()
         self._steps = [
-            Step(name=n, label=LABELS.get(n), state="waiting") for n in names
+            Step(name=n.value, label=n.label, state="waiting") for n in names
         ]
         self._client = client if client is not None else Client()
         self._interval_s = interval_s
@@ -136,12 +153,12 @@ class RunEnd:
     def failed(self) -> bool:
         return any(step.state == "failed" for step in self.steps)
 
-    def has(self, name: str) -> bool:
+    def has(self, name: RunEndStep) -> bool:
         return any(step.name == name for step in self.steps)
 
     def start(
         self,
-        name: str,
+        name: RunEndStep,
         *,
         done: float | None = None,
         total: float | None = None,
@@ -156,17 +173,17 @@ class RunEnd:
             unit="bytes" if unit else None,
         )
 
-    def progress(self, name: str, done: float) -> None:
+    def progress(self, name: RunEndStep, done: float) -> None:
         if (
             self._update(name, done=done, send=False)
             and time.monotonic() - self._sent_at >= self._interval_s
         ):
             self._send("finishing")
 
-    def done(self, name: str, *, url: str | None = None) -> None:
+    def done(self, name: RunEndStep, *, url: str | None = None) -> None:
         self._update(name, state="done", url=url)
 
-    def fail(self, names: Iterable[str], reason: str, *, retry: bool) -> None:
+    def fail(self, names: Iterable[RunEndStep], reason: str, *, retry: bool) -> None:
         """Mark every step of ``names`` that is not done as failed."""
         wanted = set(names)
         with self._lock:
@@ -186,7 +203,9 @@ class RunEnd:
         self._closed = True
         self._client.close()
 
-    def _update(self, name: str, *, send: bool = True, **changes: object) -> bool:
+    def _update(
+        self, name: RunEndStep, *, send: bool = True, **changes: object
+    ) -> bool:
         with self._lock:
             index = next((i for i, s in enumerate(self._steps) if s.name == name), None)
             if index is None:
