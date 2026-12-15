@@ -141,7 +141,7 @@ class StageConfigTests(unittest.TestCase):
 
 
 class DescribeTests(unittest.TestCase):
-    def test_describe_prints_the_manifest_without_a_run(self) -> None:
+    def test_the_manifest_is_printed_without_a_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             (base / "pyproject.toml").write_text(
@@ -158,7 +158,7 @@ class DescribeTests(unittest.TestCase):
                 patch.object(run, "CogmoteRun", side_effect=AssertionError),
                 redirect_stdout(out),
             ):
-                run.run_experiment(scenes, argv=["--describe"])
+                run.run_experiment(scenes, argv=["--manifest"])
 
         manifest = json.loads(out.getvalue())
         self.assertEqual(manifest["manifest_version"], 2)
