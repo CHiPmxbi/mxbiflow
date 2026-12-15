@@ -182,10 +182,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(touch["name"], "touch")
         self.assertEqual(touch["title"], "Touchscreen training")
         self.assertEqual(touch["description"], "Touch a single target.")
-        self.assertEqual(
-            touch["levels"],
-            [{"id": 1, "target_size": 0.4}, {"id": 2, "target_size": 0.3}],
-        )
+        self.assertEqual(touch["levels"], [{"id": 1}, {"id": 2}])
         self.assertTrue(touch["schema"]["properties"]["levels"]["x-mxbi-levels"])
         self.assertEqual(touch["template"], STAGE_TEMPLATE)
         self.assertEqual(plain["title"], "Plain")

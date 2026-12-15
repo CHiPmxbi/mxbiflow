@@ -10,7 +10,6 @@ the experiment's own files. The first two are a
 and hands a refusal or a crash to it.
 """
 
-import json
 import signal
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -118,7 +117,8 @@ def run_experiment(
     if flags is None:
         return
     if flags.manifest:
-        print(json.dumps(experiment_manifest(scene_manager, get_base_path()), indent=2))
+        manifest = experiment_manifest(scene_manager, get_base_path())
+        print(manifest.model_dump_json(by_alias=True, indent=2))
         return
     run: Run | None = None
     try:
