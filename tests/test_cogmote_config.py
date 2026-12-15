@@ -280,7 +280,7 @@ class SessionConversionTests(unittest.TestCase):
             session_config(experiment(stages={"left": {}}))
 
     def test_maps_the_stage_configurations(self) -> None:
-        document = {"default": {"levels": {}}}
+        document = {"default": {"levels": []}}
         configured = experiment().model_copy(update={"stages": {"detect": document}})
 
         config = session_config(configured)
@@ -293,7 +293,7 @@ class SessionConversionTests(unittest.TestCase):
         )
 
     def test_per_animal_entries_in_a_stage_configuration_are_rejected(self) -> None:
-        document = {"default": {"levels": {}}, "Mira": {"reward_ms": 5}}
+        document = {"default": {"levels": []}, "Mira": {"reward_ms": 5}}
         configured = experiment().model_copy(update={"stages": {"detect": document}})
 
         with self.assertRaisesRegex(CogmoteConfigError, "entries Mira"):

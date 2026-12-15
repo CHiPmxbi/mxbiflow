@@ -21,7 +21,7 @@ from mxbiflow.models.session import (
     SessionSnapshotStore,
     SessionState,
 )
-from mxbiflow.models.stage_config import StageConfig, StageDefinition
+from mxbiflow.models.stage_config import StageConfig, StageDefinition, StageLevel
 
 
 class ExampleContext(BaseModel):
@@ -741,7 +741,7 @@ class SessionModelTests(unittest.TestCase):
             self.assertEqual(restarted_animal.current_stage.level, 1)
 
 
-class Level(BaseModel):
+class Level(StageLevel):
     target_size: float
 
 
@@ -749,7 +749,7 @@ class TouchConfig(StageConfig[Level]):
     reward_ms: int
 
 
-DEFAULT = {"reward_ms": 100, "levels": {"1": {"target_size": 0.4}}}
+DEFAULT = {"reward_ms": 100, "levels": [{"id": 1, "target_size": 0.4}]}
 
 
 class StageConfigTests(unittest.TestCase):
@@ -769,18 +769,18 @@ class StageConfigTests(unittest.TestCase):
         session = self._session()
         config = TouchConfig.model_validate(DEFAULT)
         changed = config.model_copy(
-            update={"levels": {1: Level(target_size=0.3)}, "reward_ms": 100}
+            update={"levels": (Level(id=1, target_size=0.3),), "reward_ms": 100}
         )
 
         session.set_stage_config(changed)
 
         self.assertEqual(
             session.animal_configs()[0].stages,
-            {"vocalization_discriminate": {"levels": {"1": {"target_size": 0.3}}}},
+            {"vocalization_discriminate": {"levels": [{"id": 1, "target_size": 0.3}]}},
         )
         self.assertEqual(
             session.stage_config_document("vocalization_discriminate"),
-            {"animal-1": {"levels": {"1": {"target_size": 0.3}}}},
+            {"animal-1": {"levels": [{"id": 1, "target_size": 0.3}]}},
         )
         # Back to the default: the animal follows the default again.
         session.set_stage_config(
@@ -800,7 +800,7 @@ class StageConfigTests(unittest.TestCase):
     def test_set_stage_config_takes_only_the_stages_model(self) -> None:
         session = self._session()
         with self.assertRaises(TypeError):
-            session.set_stage_config(Level(target_size=0.1))
+            session.set_stage_config(Level(id=1, target_size=0.1))
         with self.assertRaisesRegex(ValueError, "no configuration model"):
             session.set_stage_config(TouchConfig.model_validate(DEFAULT), stage="other")
 

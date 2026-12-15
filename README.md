@@ -349,12 +349,21 @@ class TouchscreenTraining(Scene):
 ```
 
 `StageConfig[LevelT]` gives each stage its fixed fields plus
-`levels: dict[LevelID, LevelT]`, marked `x-mxbi-levels` in the schema.
+`levels: tuple[LevelT, ...]`, marked `x-mxbi-levels` in the schema. A level is a
+`StageLevel` with the fields you add; its `id` is 1, 2, 3, … in order, anything else is
+refused, and `config.level(2)` returns a level:
+
+```json
+{"default": {"reward_duration_ms": 100, "levels": [{"id": 1, "target_size": 0.4}, {"id": 2, "target_size": 0.3}]}}
+```
+
 `config.json` maps `"default"` to the stage configuration and nothing else: an
 animal's own defaults are in its configuration (`AnimalConfig.stages`), and a
 template with other entries is refused. They hold only the fields that differ
 and are merged over the default before validation:
 `for_animal(TouchConfig, TouchscreenTraining.config_document(), name)`.
+Levels merge by `id`, so `{"levels": [{"id": 2, "target_size": 0.35}]}` changes one field of
+level 2; every other list is replaced as a whole.
 A stage without levels may use any pydantic model as `config_model`.
 `config_document()` returns the default cogmote sent for the stage with the
 run's configuration (`stages` in the experiment configuration), else the

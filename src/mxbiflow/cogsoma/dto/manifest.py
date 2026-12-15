@@ -9,6 +9,8 @@ from enum import StrEnum, auto
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from ...models.stage_config import StageLevel
+
 
 class SettingScope(StrEnum):
     """What cogmote stores a setting for."""
@@ -27,14 +29,6 @@ class ManifestSetting(BaseModel):
     config_schema: dict[str, JsonValue] = Field(serialization_alias="schema")
 
 
-class StageLevel(BaseModel):
-    """A level of a stage; its parameters are in the stage's template."""
-
-    model_config = ConfigDict(frozen=True)
-
-    id: int
-
-
 class StageManifest(BaseModel):
     """A stage the experiment registers."""
 
@@ -44,6 +38,7 @@ class StageManifest(BaseModel):
     title: str
     description: str
     levels: tuple[StageLevel, ...]
+    """The level IDs; the parameters of each level are in the template."""
     config_schema: dict[str, JsonValue] | None = Field(serialization_alias="schema")
     template: dict[str, JsonValue] | None
 

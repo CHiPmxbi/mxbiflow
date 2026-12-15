@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest.mock import Mock, patch
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from mxbiflow import run
 from mxbiflow.cogsoma.dto.schema import inlined_json_schema
@@ -15,6 +15,7 @@ from mxbiflow.core.path import set_base_path
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.stage_config import (
     StageConfig,
+    StageLevel,
     for_animal,
     merge_overrides,
     overrides_of,
@@ -24,19 +25,19 @@ from mxbiflow.scene import Scene, SceneManager
 TEMPLATE: dict[str, Any] = {
     "default": {
         "reward_ms": 100,
-        "levels": {
-            "2": {"target_size": 0.3},
-            "1": {"target_size": 0.4},
-        },
+        "levels": [
+            {"id": 1, "target_size": 0.4},
+            {"id": 2, "target_size": 0.3},
+        ],
     },
-    "Apollo": {"levels": {"2": {"target_size": 0.35}}},
+    "Apollo": {"levels": [{"id": 2, "target_size": 0.35}]},
 }
 # A stage's config.json holds the default only; an animal's own defaults are in
 # its AnimalConfig.stages (#307).
 STAGE_TEMPLATE: dict[str, Any] = {"default": TEMPLATE["default"]}
 
 
-class Level(BaseModel):
+class Level(StageLevel):
     target_size: float = Field(gt=0, le=1, title="Target size")
 
 
@@ -68,18 +69,34 @@ class StageConfigTests(unittest.TestCase):
     def test_overrides_merge_over_the_default(self) -> None:
         config = for_animal(TouchConfig, TEMPLATE, "Apollo")
         self.assertEqual(config.reward_ms, 100)
-        self.assertEqual(config.levels[1].target_size, 0.4)
-        self.assertEqual(config.levels[2].target_size, 0.35)
+        self.assertEqual(config.level(1).target_size, 0.4)
+        self.assertEqual(config.level(2).target_size, 0.35)
         self.assertEqual(
-            for_animal(TouchConfig, TEMPLATE, "Bob").levels[2].target_size, 0.3
+            for_animal(TouchConfig, TEMPLATE, "Bob").level(2).target_size, 0.3
         )
 
     def test_merged_overrides_are_validated(self) -> None:
-        document = {**TEMPLATE, "Bob": {"levels": {"1": {"target_size": 2}}}}
+        document = {**TEMPLATE, "Bob": {"levels": [{"id": 1, "target_size": 2}]}}
         with self.assertRaises(ValidationError):
             for_animal(TouchConfig, document, "Bob")
         with self.assertRaisesRegex(ValueError, "default"):
             for_animal(TouchConfig, {"Bob": {}}, "Bob")
+
+    def test_level_ids_run_from_one_in_order(self) -> None:
+        for ids in ([2, 1], [1, 3], [1, 1]):
+            levels = [{"id": id, "target_size": 0.4} for id in ids]
+            with (
+                self.subTest(ids=ids),
+                self.assertRaisesRegex(ValidationError, "level IDs must be 1, 2, 3"),
+            ):
+                TouchConfig.model_validate({"reward_ms": 1, "levels": levels})
+        config = TouchConfig.model_validate(TEMPLATE["default"])
+        for id in (0, 3):
+            with self.assertRaisesRegex(ValueError, f"no level {id}"):
+                config.level(id)
+
+    def test_merge_replaces_other_lists(self) -> None:
+        self.assertEqual(merge_overrides({"a": [1, 2]}, {"a": [3]}), {"a": [3]})
 
     def test_merge_keeps_the_default_untouched(self) -> None:
         default = {"a": {"b": 1, "c": 2}}
@@ -92,15 +109,19 @@ class StageConfigTests(unittest.TestCase):
         schema = inlined_json_schema(TouchConfig)
         levels = schema["properties"]["levels"]
         self.assertTrue(levels["x-mxbi-levels"])
-        self.assertEqual(levels["propertyNames"]["type"], "string")
+        self.assertEqual(levels["type"], "array")
+        self.assertEqual(levels["items"]["required"], ["id", "target_size"])
         self.assertEqual(schema["properties"]["reward_ms"]["unit"], "ms")
 
     def test_overrides_are_what_differs_from_the_default(self) -> None:
         default = TEMPLATE["default"]
-        changed = merge_overrides(default, {"levels": {"2": {"target_size": 0.35}}})
-        self.assertEqual(
-            overrides_of(changed, default), {"levels": {"2": {"target_size": 0.35}}}
-        )
+        own = {
+            "levels": [{"id": 2, "target_size": 0.35}, {"id": 3, "target_size": 0.2}]
+        }
+        changed = merge_overrides(default, own)
+        self.assertEqual([row["id"] for row in changed["levels"]], [1, 2, 3])
+        self.assertEqual(changed["levels"][0], {"id": 1, "target_size": 0.4})
+        self.assertEqual(overrides_of(changed, default), own)
         self.assertEqual(overrides_of(default, default), {})
         self.assertEqual(overrides_of({"new": 1}, {}), {"new": 1})
 
@@ -176,7 +197,10 @@ class DescribeTests(unittest.TestCase):
         # One optional property per stage with a schema, every field optional (#307).
         self.assertEqual(list(own["properties"]), ["touch"])
         self.assertFalse(own["additionalProperties"])
-        self.assertNotIn("required", json.dumps(own))
+        touch_own = own["properties"]["touch"]
+        self.assertNotIn("required", touch_own)
+        self.assertEqual(touch_own["properties"]["levels"]["items"]["required"], ["id"])
+        self.assertEqual(json.dumps(own).count('"required"'), 1)
         self.assertIn("reward_ms", own["properties"]["touch"]["properties"])
         touch, plain = manifest["stages"]
         self.assertEqual(touch["name"], "touch")
