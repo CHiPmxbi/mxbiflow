@@ -172,8 +172,7 @@ class CogmoteRun:
         """Stop recording, write the subjects back and record the run."""
         camera_video = _stop_camera(self._camera, mxbiflow)
         self._camera = None
-        if self._write_back is None:
-            raise RuntimeError("the run ended before it was configured")
+        assert self._write_back is not None, "the run ended before it was configured"
         _end_run(mxbiflow, self._cogmatrix, camera_video, self._write_back)
 
     def refused(self, error: RunRefused) -> None:
