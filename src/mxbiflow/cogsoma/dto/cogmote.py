@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ...models.reward import RewardEnum
 from .schema import (
     COGMATRIX_MARKER,
+    LEVELS_MARKER,
     ORDER_MARKER,
     STAGE_MARKER,
     STAGES_MARKER,
@@ -193,8 +194,8 @@ def experiment_config_schema(
 
     ``stages`` maps each stage with a configuration model to its schema. A
     subject's ``config.stages`` then has one optional property per stage, that
-    stage's schema with every field optional, since a subject overrides only
-    some (#307).
+    stage's schema with every field optional but a level's ``id``, since a
+    subject overrides only some (#307, #340).
     """
     schema = inlined_json_schema(ExperimentConfig)
     subject = schema["properties"]["subjects"]["items"]["properties"]
@@ -211,13 +212,19 @@ def experiment_config_schema(
 
 
 def _all_optional(node: Any) -> Any:
-    """``node`` without ``$schema`` and without a list of required properties at any depth."""
+    """``node`` without ``$schema`` and required properties at any depth.
+
+    The rows of a level table keep their ``id`` required: overrides merge by it.
+    """
     if isinstance(node, list):
         return [_all_optional(item) for item in node]
     if not isinstance(node, Mapping):
         return node
-    return {
+    optional = {
         key: _all_optional(value)
         for key, value in node.items()
         if key != "$schema" and not (key == "required" and isinstance(value, list))
     }
+    if optional.get(LEVELS_MARKER):
+        optional["items"]["required"] = ["id"]
+    return optional

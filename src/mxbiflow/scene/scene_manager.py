@@ -1,6 +1,7 @@
 from pygame import Event, Surface
 
 from ..commands import CommandRegistry
+from ..models.stage_config import DEFAULT_KEY
 from .idle.idle import IDLE
 from .scene import Scene
 
@@ -36,7 +37,10 @@ class SceneManager:
 
     @property
     def stage_level_tables(self) -> dict[str, dict[str, list[int]]]:
-        return {name: scene.level_table for name, scene in self._scenes.items()}
+        return {
+            name: {DEFAULT_KEY: scene.level_ids()}
+            for name, scene in self._scenes.items()
+        }
 
     @property
     def default_scene(self) -> type[Scene]:

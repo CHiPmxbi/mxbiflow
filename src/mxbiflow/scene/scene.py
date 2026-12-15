@@ -9,10 +9,11 @@ from pydantic import BaseModel
 from pygame.event import Event
 from pygame.surface import Surface
 
-from ..models.stage_config import DEFAULT_KEY
+from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY
 
 
 class Scene(ABC):
+    # The levels of a stage whose config.json has no level table.
     level_table: ClassVar[dict[str, list[int]]] = {}
     # Shown in cogmote and the experiment manifest (CHiPmxbi/mxbiflow#201).
     title: ClassVar[str] = ""
@@ -20,6 +21,16 @@ class Scene(ABC):
     # The stage configuration model and its config.json, the default template.
     config_model: ClassVar[type[BaseModel] | None] = None
     config_template: ClassVar[Path | None] = None
+
+    @classmethod
+    def level_ids(cls) -> list[int]:
+        """Return the stage's levels: its template's, else those of ``level_table``."""
+        if cls.config_template is not None:
+            document = json.loads(cls.config_template.read_text(encoding="utf-8"))
+            default = document.get(DEFAULT_KEY, {})
+            if LEVELS_KEY in default:
+                return [row["id"] for row in default[LEVELS_KEY]]
+        return cls.level_table.get(DEFAULT_KEY, [])
 
     @classmethod
     def config_default(

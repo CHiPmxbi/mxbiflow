@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ...driver import MXBIModel
-from ...models.stage_config import DEFAULT_KEY
+from ...models.stage_config import StageLevel
 from ...scene import Scene, SceneManager
 from ...scene.idle.idle import IDLE
 from ..dto.cogmote import experiment_config_schema
@@ -21,7 +21,6 @@ from ..dto.manifest import (
     ExperimentManifest,
     ManifestSetting,
     SettingScope,
-    StageLevel,
     StageManifest,
 )
 from ..dto.schema import inlined_json_schema
@@ -82,21 +81,19 @@ def _project(base_path: Path) -> dict[str, Any]:
 
 def stage_manifest(scene: type[Scene]) -> StageManifest:
     """Return the manifest's entry for the stage ``scene``."""
-    if scene.config_template is None:
-        template = None
-        levels = scene.level_table.get(DEFAULT_KEY, [])
-    else:
-        template = json.loads(scene.config_template.read_text(encoding="utf-8"))
-        levels = [int(id) for id in template.get(DEFAULT_KEY, {}).get("levels", {})]
     return StageManifest(
         name=scene.name(),
         title=scene.title or scene.name().replace("_", " ").capitalize(),
         description=scene.description,
-        levels=tuple(StageLevel(id=id) for id in sorted(levels)),
+        levels=tuple(StageLevel(id=id) for id in scene.level_ids()),
         config_schema=(
             inlined_json_schema(scene.config_model)
             if scene.config_model is not None
             else None
         ),
-        template=template,
+        template=(
+            json.loads(scene.config_template.read_text(encoding="utf-8"))
+            if scene.config_template is not None
+            else None
+        ),
     )
