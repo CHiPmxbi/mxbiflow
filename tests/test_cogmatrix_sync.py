@@ -50,7 +50,7 @@ TARGET = CogMatrixTarget(
 )
 SUBJECT_CONFIGS = {"a1": {"stage": "s", "level": 2, "stages": {"s": {"p1": 0.4}}}}
 TITLE = "rig-3 session 1"
-FIT = DataFile(name="fit.jsonl")
+FIT = DataFile(name="fit")
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
 )
@@ -590,7 +590,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix = self.cogmatrix()
         cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT, FIT])
         for stage in ("s", "t"):
-            for file in (RESULT, FIT, DataFile(name="notes.jsonl")):
+            for file in (RESULT, FIT, DataFile(name="notes")):
                 logger = DataLogger(session, animal="animal-1", stage=stage, file=file)
                 logger.save({"trial": 1})
         session.end()
