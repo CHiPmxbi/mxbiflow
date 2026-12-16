@@ -1,5 +1,6 @@
+"""Whole runs through an experiment's ``main``, with cogmote, CogMatrix and the rig mocked."""
+
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import timedelta
@@ -12,81 +13,80 @@ from uuid import UUID
 from subjects import make_subject
 
 from mxbiflow import __main__ as cli
-from mxbiflow import local_run, run
-from mxbiflow.bootstrap import RunConfig
-from mxbiflow.cogsoma import run as cogsoma_run
+from mxbiflow.cogsoma import (
+    Camera,
+    CogMatrix,
+    Cogmote,
+    camera,
+    cogmatrix,
+    cogmote,
+    failures,
+    load_config,
+    parse_flags,
+    report_failures,
+    start,
+)
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
 from mxbiflow.cogsoma.config.cogmote_config import CogMatrixTarget, CogmoteConfigError
-from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
-from mxbiflow.cogsoma.dto.cogmote import OperatorIdentity
+from mxbiflow.cogsoma.dto.remote import (
+    CameraConfig,
+    CogMatrixConfig,
+    CogmoteConfig,
+    OperatorIdentity,
+    RecordRef,
+    RemoteConfig,
+    RemoteConfiguration,
+)
 from mxbiflow.cogsoma.report.run_end import CogmoteStatusError, RunEndStep
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
-from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
-from mxbiflow.models.session import RecordRef, SessionConfig
+from mxbiflow.infra import RESULT
+from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
+from mxbiflow.validation import UnfitConfigError
 
-COGMATRIX_SESSION = CogMatrixSession()
-FROM_FILE = ["--config", "config.json"]
 PROTOCOL = UUID(int=1)
 REPOSITORY = UUID(int=2)
 MIRA = UUID(int=3)
+SUBJECT = make_subject("Mira", "t1", id=str(MIRA))
 
-HARDWARE = MXBIModel.model_validate(
-    {
-        "rewarders": [{"type": "mock", "enabled": True}],
-        "detectors": [{"type": "mock", "enabled": True}],
-    }
+HARDWARE = MXBIModel()
+SESSION = SessionConfig(subjects=(SUBJECT,), unknown_animal_as="Mira")
+REMOTE = RemoteConfig(
+    cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3", send_report=True),
+    cogmatrix=CogMatrixConfig(
+        url="https://matrix.example/api/graphql",
+        operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
+        protocol=RecordRef(id=str(PROTOCOL)),
+        repository=RecordRef(id=str(REPOSITORY)),
+    ),
 )
+FROM_COGMOTE = RemoteConfiguration(session=SESSION, hardware=HARDWARE, remote=REMOTE)
+LOCAL = RemoteConfiguration(session=SESSION, hardware=HARDWARE)
 
 
-def from_cogmote(device_name: str) -> Configuration:
-    return Configuration(
-        session=SessionConfig(
-            protocol=RecordRef(id=str(PROTOCOL)),
-            repository=RecordRef(id=str(REPOSITORY)),
-            subjects=(make_subject("Mira", "t1", id=str(MIRA)),),
-            unknown_animal_as="Mira",
-        ),
-        hardware=HARDWARE,
-        cogmote={
-            "configuration_id": "c1",
-            "device_name": device_name,
-            "cogmatrix_url": "https://matrix.example/api/graphql",
-            "operator": {"issuer": "https://id.example", "subject": "u1"},
-        },
-    )
+def with_remote(**changes: object) -> RemoteConfiguration:
+    return FROM_COGMOTE.model_copy(update={"remote": REMOTE.model_copy(update=changes)})
 
 
-FILE_CONFIG = from_cogmote("from the file")
-SAVED_CONFIG = from_cogmote("from the panels")
-LOCAL_CONFIG = Configuration(session=SessionConfig(), hardware=HARDWARE)
+RECORDED = with_remote(camera=CameraConfig(capture_latency_ms=40))
 
 
-class RunExperimentTests(unittest.TestCase):
+class MainTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.session = Mock()
-        self.session.config.record_camera = False
-        self.session.config.capture_latency_ms = 40
-        self.game = Mock()
-        context: list[Mock] = []
-
-        def init_gameloop(_scene_manager: object, _config: Mock, _max_fps: int) -> Mock:
-            context.append(Mock(session=self.session))
-            return self.game
-
-        def get_mxbiflow() -> Mock:
-            if not context:
-                raise RuntimeError("MXBIFlow not initialized")
-            return context[0]
-
-        mocks = {
+        self.session = Mock(config=SESSION, end_at=None, session_id=7)
+        self.session.subjects.return_value = (SUBJECT,)
+        self.scenes = SceneManager()
+        self.game = Mock(session=self.session)
+        self.game.mxbiflow.session = self.session
+        self.started: list[Any] = []
+        self.game.on_start.side_effect = self.started.append
+        self.game.play.side_effect = self.play
+        self.mocks = {
             name: Mock(**kwargs)
             for name, kwargs in {
-                "init_gameloop": {"side_effect": init_gameloop},
-                "get_mxbiflow": {"side_effect": get_mxbiflow},
                 "run_rig_wizard": {"return_value": SavedLocally()},
                 "SubjectWriteBack": {},
                 "notify_ready": {},
@@ -95,6 +95,8 @@ class RunExperimentTests(unittest.TestCase):
                 "build_session_report": {},
                 "experiment_name": {"return_value": "task"},
                 "CogmoteStatus": {},
+                "TrialPublisher": {},
+                "RemoteControl": {},
                 "run_summary": {},
                 "RunEnd": {},
                 "show_run_end": {"side_effect": lambda _s, work, **_kw: work()},
@@ -103,64 +105,103 @@ class RunExperimentTests(unittest.TestCase):
                 "CogMatrixSync": {},
                 "clear_trials": {},
                 "CameraRecording": {},
-                "signal": {},
+                "export_recording": {},
                 "Thread": {},
             }.items()
         }
-        # Each adapter gets the mocks of the names it uses.
-        self.patches = [
-            patch.object(module, name, mock)
-            for module in (run, cogsoma_run, local_run)
-            for name, mock in mocks.items()
-            if hasattr(module, name)
-        ]
-        for p in self.patches:
-            p.start()
-        self.mocks = mocks
-        self.cogmatrix = self.mocks["CogMatrixSync"].return_value
+        for module in (camera, cogmatrix, cogmote, failures, start):
+            for name, mock in self.mocks.items():
+                if hasattr(module, name):
+                    patcher = patch.object(module, name, mock)
+                    patcher.start()
+                    self.addCleanup(patcher.stop)
+        self.sync = self.mocks["CogMatrixSync"].return_value
         self.camera = self.mocks["CameraRecording"].return_value
-        self.cogmote = self.mocks["CogmoteStatus"].return_value
+        self.status = self.mocks["CogmoteStatus"].return_value
         self.steps = self.mocks["RunEnd"].return_value
-        self.read = self.patch_configuration("read", return_value=FILE_CONFIG)
-        self.write = self.patch_configuration("write")
         self.write_back = self.mocks["SubjectWriteBack"].return_value
-        self.configs = self.write_back.configs.return_value
+        self.init_gameloop = Mock(return_value=self.game)
+        self.show_summary = Mock()
+        self.read = self.patch_configuration("read", return_value=FROM_COGMOTE)
+        self.write = self.patch_configuration("write", autospec=True)
 
     def patch_configuration(self, method: str, **kwargs: Any) -> Mock:
-        patcher = patch.object(Configuration, method, **kwargs)
+        patcher = patch.object(RemoteConfiguration, method, **kwargs)
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def played(self) -> RunConfig:
-        """The configuration the game loop was built with."""
-        return self.mocks["init_gameloop"].call_args.args[1]
+    def play(self) -> None:
+        self.scenes.check_start()
+        for callback in self.started:
+            callback()
 
-    def tearDown(self) -> None:
-        for p in self.patches:
-            p.stop()
+    def run_main(
+        self, config_file: Path | None = Path("c.json"), *, records: bool = True
+    ) -> None:
+        """An experiment's ``main``, as the README shows it."""
 
+        @report_failures
+        def main() -> None:
+            config = load_config(self.scenes, config_file)
+            if config is None:
+                return
+            game = self.init_gameloop(self.scenes, config.session, config.hardware)
+            cogmote = cogmatrix = camera = None
+            if (remote := config.remote) is not None:
+                cogmote = Cogmote(game, remote.cogmote)
+                if records:
+                    cogmatrix = CogMatrix(
+                        game,
+                        remote.cogmatrix,
+                        title="rig-3 session 7",
+                        uploads=[RESULT],
+                    )
+                camera = Camera(game, remote.camera)
+
+            game.play()
+
+            if cogmote is not None and camera is not None:
+                video = camera.stop()
+                cogmote.finish(
+                    [
+                        cogmote.write_back(),
+                        cogmatrix.upload(video)
+                        if cogmatrix is not None
+                        else camera.export(video),
+                        cogmote.send_report(),
+                    ]
+                )
+            else:
+                config.keep_subjects(game.session)
+                self.show_summary(game)
+
+        main()
+
+    def step_names(self) -> list[RunEndStep]:
+        return self.mocks["RunEnd"].call_args.args[0]
+
+
+class RemoteRunTests(MainTests):
     def test_a_run_from_cogmote_reports_everywhere(self) -> None:
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
+        self.run_main()
 
-        self.assertIs(self.played().session, FILE_CONFIG.session)
-        self.assertIs(self.played().hardware, FILE_CONFIG.hardware)
-        self.assertEqual(self.played().device_name, "from the file")
-        self.assertTrue(self.played().uploads_results)
-        self.game.play.assert_called_once_with()
+        self.init_gameloop.assert_called_once_with(self.scenes, SESSION, HARDWARE)
         self.mocks["notify_ready"].assert_called_once_with()
         self.mocks["notify_failed"].assert_not_called()
         self.mocks["SubjectWriteBack"].assert_called_once_with(
             configuration_id="c1", subject_ids={"Mira": str(MIRA)}
         )
         self.mocks["clear_trials"].assert_called_once_with()
-        self.mocks["Thread"].assert_called_once_with(
-            target=self.cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True
+        self.status.run_started.assert_called_once_with(self.session)
+        self.game.mxbiflow.set_trial_publisher.assert_called_once_with(
+            self.mocks["TrialPublisher"].return_value
         )
-        self.cogmatrix.start.assert_called_once_with(
+        self.mocks["RemoteControl"].assert_called_once_with(self.game.commands)
+        self.mocks["Thread"].assert_called_once_with(
+            target=self.sync.retry_pending, name="cogmatrix-retry", daemon=True
+        )
+        self.sync.start.assert_called_once_with(
             self.session,
-            COGMATRIX_SESSION,
             target=CogMatrixTarget(
                 url="https://matrix.example/api/graphql",
                 operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
@@ -168,482 +209,401 @@ class RunExperimentTests(unittest.TestCase):
                 repository_id=REPOSITORY,
                 subject_ids=(MIRA,),
             ),
+            title="rig-3 session 7",
+            uploads=[RESULT],
         )
-        self.cogmote.run_started.assert_called_once_with(self.session)
         # The configurations go back to cogmote first, then to CogMatrix (#307).
-        self.write_back.configs.assert_called_once_with(self.session)
-        self.write_back.send.assert_called_once_with(self.configs)
         self.assertEqual(
-            self.mocks["RunEnd"].call_args.args[0][0], RunEndStep.WRITE_BACK
+            self.step_names(),
+            [
+                RunEndStep.WRITE_BACK,
+                RunEndStep.END_SESSION,
+                RunEndStep.UPLOAD_RESULTS,
+                RunEndStep.SEND_REPORT,
+            ],
         )
-        self.steps.done.assert_any_call(RunEndStep.WRITE_BACK)
-        self.cogmatrix.finish.assert_called_once_with(
+        self.write_back.send.assert_called_once_with(
+            self.write_back.configs.return_value
+        )
+        self.sync.finish.assert_called_once_with(
             self.session,
+            aborted=False,
             camera_video=None,
-            subject_configs=self.configs,
+            subject_configs={str(MIRA): SUBJECT.config.model_dump(mode="json")},
             steps=self.steps,
         )
+        self.status.publish_summary.assert_called_once_with(
+            self.mocks["run_summary"].return_value
+        )
+        self.mocks["build_session_report"].assert_called_once_with(
+            self.session, self.game.mxbiflow.trials, "task", device_name="rig-3"
+        )
+        self.steps.done.assert_any_call(RunEndStep.SEND_REPORT, url="https://mote/r/1")
+        self.steps.close.assert_called_once_with()
         self.mocks["CameraRecording"].assert_not_called()
         self.write.assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
-        self.steps.close.assert_called_once_with()
 
-    def test_without_a_cogmatrix_session_none_is_created(self) -> None:
-        run.run_experiment(SceneManager(), argv=FROM_FILE)
+    def test_systemd_is_told_once_everything_is_open(self) -> None:
+        self.camera.start.side_effect = lambda: self.mocks[
+            "notify_ready"
+        ].assert_not_called()
+        self.read.return_value = RECORDED
 
-        self.assertFalse(self.played().uploads_results)
-        self.cogmatrix.start.assert_not_called()
-        self.game.play.assert_called_once_with()
-
-    def test_the_camera_without_a_cogmatrix_session_exports_into_the_data_directory(
-        self,
-    ) -> None:
-        self.session.config.record_camera = True
-        self.cogmatrix.has_session = False
-        recorded = Mock(segments=[])
-        self.camera.stop.return_value = recorded
-        with tempfile.TemporaryDirectory() as tmp:
-            self.session.absolute_data_path = Path(tmp)
-            with patch.object(cogsoma_run, "export_recording") as export:
-                run.run_experiment(SceneManager(), argv=FROM_FILE)
+        self.run_main()
 
         self.camera.start.assert_called_once_with()
-        self.cogmatrix.finish.assert_not_called()
-        self.assertEqual(export.call_args.args, (recorded, Path(tmp) / "camera"))
-        self.assertIn(
-            RunEndStep.EXPORT_RECORDING, self.mocks["RunEnd"].call_args.args[0]
+        self.mocks["notify_ready"].assert_called_once_with()
+
+    def test_a_main_that_does_not_open_cogmote_is_refused(self) -> None:
+        @report_failures
+        def main() -> None:
+            assert load_config(self.scenes, Path("c.json")) is not None
+            self.scenes.check_start()
+
+        with self.assertRaisesRegex(RuntimeError, "main does not open"):
+            main()
+
+        self.mocks["notify_failed"].assert_called_once()
+        self.mocks["notify"].assert_called_once()
+
+    def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
+        self.mocks["run_rig_wizard"].return_value = SavedToCogmote(FROM_COGMOTE)
+
+        self.run_main(None)
+
+        self.read.assert_not_called()
+        self.status.run_started.assert_called_once_with(self.session)
+        self.sync.start.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_without_send_report_no_report_is_sent(self) -> None:
+        self.read.return_value = with_remote(
+            cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3")
+        )
+
+        self.run_main()
+
+        self.mocks["deliver_session_report"].assert_not_called()
+        self.assertNotIn(RunEndStep.SEND_REPORT, self.step_names())
+
+    def test_a_failed_step_does_not_stop_the_next_ones(self) -> None:
+        self.write_back.send.side_effect = RuntimeError("not current")
+        self.mocks["deliver_session_report"].side_effect = ConnectionError("offline")
+
+        self.run_main()
+
+        self.steps.fail.assert_any_call(
+            (RunEndStep.WRITE_BACK,), "not current", retry=False
+        )
+        self.sync.finish.assert_called_once()
+        self.steps.fail.assert_any_call(
+            (RunEndStep.SEND_REPORT,), "offline", retry=False
+        )
+        self.steps.close.assert_called_once_with()
+
+    def test_the_camera_is_recorded_when_configured(self) -> None:
+        self.read.return_value = RECORDED
+        self.camera.stop.return_value = "recorded"
+
+        self.run_main()
+
+        self.camera.stop.assert_called_once_with(
+            self.game.mxbiflow.trials, capture_latency=timedelta(milliseconds=40)
+        )
+        self.assertEqual(self.sync.finish.call_args.kwargs["camera_video"], "recorded")
+        self.assertIn(RunEndStep.UPLOAD_RECORDING, self.step_names())
+
+
+class UnrecordedRunTests(MainTests):
+    def test_without_cogmatrix_no_session_is_created(self) -> None:
+        self.run_main(records=False)
+
+        self.mocks["CogMatrixSync"].assert_not_called()
+        self.assertEqual(
+            self.step_names(), [RunEndStep.WRITE_BACK, RunEndStep.SEND_REPORT]
+        )
+
+    def test_the_camera_exports_into_the_data_directory(self) -> None:
+        self.read.return_value = RECORDED
+        video = self.camera.stop.return_value = Mock(segments=[])
+        self.session.absolute_data_path = Path("/data/20261216/7")
+
+        self.run_main(records=False)
+
+        self.assertEqual(
+            self.mocks["export_recording"].call_args.args,
+            (video, Path("/data/20261216/7/camera")),
         )
         self.steps.done.assert_any_call(RunEndStep.EXPORT_RECORDING)
 
-    def test_a_failed_local_export_is_shown_and_not_raised(self) -> None:
-        self.session.config.record_camera = True
-        self.cogmatrix.has_session = False
+    def test_a_failed_export_is_shown_and_not_raised(self) -> None:
+        self.read.return_value = RECORDED
         self.camera.stop.return_value = Mock(segments=[])
-        self.session.absolute_data_path = Path("/nonexistent")
-        with patch.object(
-            cogsoma_run, "export_recording", side_effect=OSError("disk full")
-        ):
-            run.run_experiment(SceneManager(), argv=FROM_FILE)
+        self.session.absolute_data_path = Path("/data")
+        self.mocks["export_recording"].side_effect = OSError("disk full")
+
+        self.run_main(records=False)
 
         self.steps.fail.assert_called_once_with(
-            [RunEndStep.EXPORT_RECORDING], "disk full", retry=False
+            (RunEndStep.EXPORT_RECORDING,), "disk full", retry=False
         )
 
-    def test_a_run_start_cogmote_cannot_see_refuses_the_run(self) -> None:
-        self.cogmote.run_started.side_effect = CogmoteStatusError("no pid")
 
+class RefusedRunTests(MainTests):
+    def assert_refused(self, reason: str) -> None:
         with self.assertRaises(SystemExit) as raised:
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
-
+            self.run_main()
         self.assertEqual(raised.exception.code, 1)
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started", "no pid", severity="critical"
-        )
-        self.cogmatrix.start.assert_not_called()
-        self.game.play.assert_not_called()
-        self.mocks["notify_ready"].assert_not_called()
-        self.mocks["notify_failed"].assert_called_once_with("no pid")
-        self.mocks["send_crash_report"].assert_not_called()
-
-    def test_a_camera_that_cannot_record_ends_the_session_and_refuses(self) -> None:
-        self.session.config.record_camera = True
-        self.camera.start.side_effect = CameraStartError("MediaMTX refused")
-
-        with self.assertRaises(SystemExit):
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
-
-        self.session.end.assert_called_once_with()
-        self.cogmatrix.finish.assert_called_once_with(self.session, aborted=True)
-        self.steps.fail.assert_called_once_with(
-            [RunEndStep.RUN], "MediaMTX refused", retry=False
-        )
-        self.steps.close.assert_called_once_with()
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started", "MediaMTX refused", severity="critical"
-        )
-        self.game.play.assert_not_called()
-        self.mocks["send_crash_report"].assert_not_called()
-
-    def test_a_run_cogmatrix_cannot_record_ends_the_status_and_refuses(self) -> None:
-        self.session.config.record_camera = True
-        self.cogmatrix.start.side_effect = CogmoteConfigError("no git version")
-
-        with self.assertRaises(SystemExit) as raised:
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
-
-        self.assertEqual(raised.exception.code, 1)
-        self.session.end.assert_called_once_with()
-        self.steps.fail.assert_called_once_with(
-            [RunEndStep.RUN], "no git version", retry=False
-        )
-        self.steps.close.assert_called_once_with()
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started", "no git version", severity="critical"
-        )
-        self.camera.start.assert_not_called()
-        self.game.play.assert_not_called()
-        self.mocks["send_crash_report"].assert_not_called()
-
-    def test_a_local_run_reports_nothing(self) -> None:
-        self.session.send_email = True
-        self.cogmatrix.has_session = False
-        self.session.config.record_camera = True
-        self.session.subjects.return_value = ()
-        self.read.return_value = LOCAL_CONFIG
-        set_base_path(Path("/experiment"))
-
-        run.run_experiment(SceneManager(), argv=[])
-
-        self.mocks["run_rig_wizard"].assert_called_once()
-        self.read.assert_called_once_with(Path("/experiment/config/run.json"))
-        self.assertIs(self.played().session, LOCAL_CONFIG.session)
-        self.mocks["SubjectWriteBack"].assert_not_called()
-        for name in (
-            "clear_trials",
-            "CogmoteStatus",
-            "Thread",
-            "CameraRecording",
-            "deliver_session_report",
-        ):
-            self.mocks[name].assert_not_called()
-        self.mocks["CogMatrixSync"].assert_not_called()
-        self.mocks["RunEnd"].assert_not_called()
-        self.write.assert_called_once_with(Path("/experiment/config/run.json"))
-
-    def test_a_file_without_a_cogmote_section_is_a_local_run(self) -> None:
-        self.session.subjects.return_value = ()
-        self.read.return_value = LOCAL_CONFIG
-
-        run.run_experiment(SceneManager(), argv=FROM_FILE)
-
-        self.mocks["run_rig_wizard"].assert_not_called()
-        self.mocks["CogMatrixSync"].assert_not_called()
-        self.mocks["CogmoteStatus"].assert_not_called()
-        self.write.assert_called_once_with(Path("config.json"))
-
-    def test_an_invalid_local_file_exits_1_without_a_notification(self) -> None:
-        self.read.side_effect = InvalidConfigError("none")
-
-        with self.assertRaises(SystemExit):
-            run.run_experiment(SceneManager(), argv=[])
-
-        self.mocks["notify"].assert_not_called()
-        self.mocks["init_gameloop"].assert_not_called()
-
-    def test_a_configuration_that_does_not_fit_the_experiment_is_refused(self) -> None:
-        lost = make_subject("Mira", "t1", stage="lost", id=str(MIRA))
-        self.read.return_value = FILE_CONFIG.model_copy(
-            update={
-                "session": FILE_CONFIG.session.model_copy(update={"subjects": (lost,)})
-            }
-        )
-
-        with self.assertRaises(SystemExit):
-            run.run_experiment(SceneManager(), argv=FROM_FILE)
-
-        reason = "unknown stages lost; this experiment registers idle"
         self.mocks["notify_failed"].assert_called_once_with(reason)
         self.mocks["notify"].assert_called_once_with(
             "mxbiflow run not started", reason, severity="critical"
         )
-        self.mocks["init_gameloop"].assert_not_called()
-
-    def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
-        self.mocks["run_rig_wizard"].return_value = SavedToCogmote(SAVED_CONFIG)
-        run.run_experiment(SceneManager(), argv=[], cogmatrix_session=COGMATRIX_SESSION)
-
-        self.mocks["run_rig_wizard"].assert_called_once()
-        self.read.assert_not_called()
-        self.assertEqual(self.played().device_name, "from the panels")
-        self.cogmatrix.start.assert_called_once()
-        self.mocks["CogmoteStatus"].return_value.run_started.assert_called_once_with(
-            self.session
-        )
-        self.game.play.assert_called_once_with()
-
-    def test_rejected_wizard_starts_nothing(self) -> None:
-        self.mocks["run_rig_wizard"].return_value = None
-
-        run.run_experiment(SceneManager(), argv=[])
-
-        self.read.assert_not_called()
-        self.mocks["init_gameloop"].assert_not_called()
-
-    def test_headless_run_skips_the_wizard_and_dialogs(self) -> None:
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
-
-        self.mocks["run_rig_wizard"].assert_not_called()
-        self.game.play.assert_called_once_with()
-        self.cogmote.publish_summary.assert_called_once_with(
-            self.mocks["run_summary"].return_value
-        )
-        self.mocks["build_session_report"].assert_called_once_with(
-            self.session, self.mocks["get_mxbiflow"]().trials, "task"
-        )
-        self.mocks["deliver_session_report"].assert_called_once_with(
-            self.mocks["build_session_report"].return_value
-        )
-        self.steps.done.assert_any_call(RunEndStep.SEND_REPORT, url="https://mote/r/1")
-
-    def test_without_send_email_no_report_is_sent(self) -> None:
-        self.session.send_email = False
-
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
-
-        self.mocks["deliver_session_report"].assert_not_called()
-        names = self.mocks["RunEnd"].call_args.args[0]
-        self.assertEqual(
-            names,
-            [RunEndStep.WRITE_BACK, RunEndStep.END_SESSION, RunEndStep.UPLOAD_RESULTS],
-        )
-
-    def test_a_failed_report_is_a_failed_step(self) -> None:
-        self.session.send_email = True
-        self.mocks["deliver_session_report"].side_effect = ConnectionError("offline")
-
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
-
-        self.steps.fail.assert_called_once_with(
-            [RunEndStep.SEND_REPORT], "offline", retry=False
-        )
-        self.steps.close.assert_called_once_with()
-
-    def test_a_missing_config_file_is_notified_and_exits_1(self) -> None:
-        self.read.side_effect = InvalidConfigError("cannot read /nowhere/c.json")
-        with self.assertRaises(SystemExit) as raised:
-            run.run_experiment(SceneManager(), argv=["--config", "/nowhere/c.json"])
-
-        self.assertEqual(raised.exception.code, 1)
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started",
-            "cannot read /nowhere/c.json",
-            severity="critical",
-        )
-        self.mocks["notify_failed"].assert_called_once_with(
-            "cannot read /nowhere/c.json"
-        )
-        self.mocks["run_rig_wizard"].assert_not_called()
-        self.mocks["init_gameloop"].assert_not_called()
-
-    def test_a_crash_before_the_run_exists_is_reported(self) -> None:
-        self.read.side_effect = RuntimeError("boom")
-
-        with self.assertRaises(RuntimeError):
-            run.run_experiment(SceneManager(), argv=FROM_FILE)
-
-        error, session = self.mocks["send_crash_report"].call_args.args
-        self.assertIsInstance(error, RuntimeError)
-        self.assertIsNone(session)
-        self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
-
-    def test_unusable_config_is_notified_and_exits_1(self) -> None:
-        self.read.return_value = FILE_CONFIG.model_copy(
-            update={
-                "session": FILE_CONFIG.session.model_copy(update={"protocol": None})
-            }
-        )
-
-        with self.assertRaises(SystemExit) as raised:
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
-
-        self.assertEqual(raised.exception.code, 1)
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started",
-            "cannot record the run in CogMatrix: choose a protocol in cogmote",
-            severity="critical",
-        )
-        self.mocks["init_gameloop"].assert_not_called()
+        self.game.play.assert_not_called()
+        self.mocks["notify_ready"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
-    def test_a_refused_write_back_is_a_failed_step_and_not_attached(self) -> None:
-        self.write_back.send.side_effect = RuntimeError("not current")
+    def test_a_missing_file(self) -> None:
+        self.read.side_effect = InvalidConfigError("cannot read c.json")
 
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
+        self.assert_refused("cannot read c.json")
 
-        self.steps.fail.assert_any_call(
-            [RunEndStep.WRITE_BACK], "not current", retry=False
-        )
-        self.cogmatrix.finish.assert_called_once_with(
-            self.session, camera_video=None, subject_configs=None, steps=self.steps
-        )
+        self.init_gameloop.assert_not_called()
 
-    def test_ctrl_c_during_play_ends_the_run_as_a_crash(self) -> None:
-        self.game.play.side_effect = KeyboardInterrupt
+    def test_a_configuration_that_does_not_fit(self) -> None:
+        self.init_gameloop.side_effect = UnfitConfigError("unknown stages lost")
 
-        with self.assertRaises(KeyboardInterrupt):
-            run.run_experiment(SceneManager(), argv=FROM_FILE)
+        self.assert_refused("unknown stages lost")
 
-        self.mocks["send_crash_report"].assert_called_once()
+        self.status.run_started.assert_not_called()
+
+    def test_a_run_start_cogmote_cannot_see(self) -> None:
+        self.status.run_started.side_effect = CogmoteStatusError("no pid")
+
+        self.assert_refused("no pid")
+
+        self.sync.start.assert_not_called()
+        self.mocks["RunEnd"].assert_not_called()
+
+    def assert_shown_failed(self, reason: str) -> None:
+        """The device already showed the run, so it has to show that it failed."""
+        self.session.end.assert_called_once_with()
+        self.steps.fail.assert_called_once_with([RunEndStep.RUN], reason, retry=False)
         self.steps.close.assert_called_once_with()
-        self.mocks["init_gameloop"].assert_called_once()
 
-    def test_a_crashed_run_writes_nothing_back(self) -> None:
-        self.game.play.side_effect = RuntimeError("boom")
+    def test_a_run_without_a_protocol(self) -> None:
+        self.read.return_value = with_remote(
+            cogmatrix=REMOTE.cogmatrix.model_copy(update={"protocol": None})
+        )
+        reason = "cannot record the run in CogMatrix: choose a protocol in cogmote"
 
-        with self.assertRaises(RuntimeError):
-            run.run_experiment(SceneManager(), argv=FROM_FILE)
+        self.assert_refused(reason)
 
-        self.write_back.send.assert_not_called()
-        # The run was already reported as started.
-        self.mocks["notify_failed"].assert_not_called()
+        self.assert_shown_failed(reason)
+        self.mocks["CogMatrixSync"].assert_not_called()
 
-    def test_crash_is_reported_with_the_session(self) -> None:
-        self.game.play.side_effect = RuntimeError("boom")
+    def test_a_run_cogmatrix_cannot_record(self) -> None:
+        self.sync.start.side_effect = CogmoteConfigError("no git version")
 
-        with self.assertRaises(RuntimeError):
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
+        self.assert_refused("no git version")
 
-        error, session = self.mocks["send_crash_report"].call_args.args
-        self.assertIsInstance(error, RuntimeError)
-        self.assertIs(session, self.session)
-        self.cogmatrix.finish.assert_called_once_with(
-            self.session, aborted=True, camera_video=None, steps=self.steps
+        self.assert_shown_failed("no git version")
+        self.sync.finish.assert_not_called()
+
+    def test_a_camera_that_cannot_record_ends_the_session(self) -> None:
+        self.read.return_value = RECORDED
+        self.camera.start.side_effect = CameraStartError("MediaMTX refused")
+
+        self.assert_refused("MediaMTX refused")
+
+        self.assert_shown_failed("MediaMTX refused")
+        self.assertTrue(self.sync.finish.call_args.kwargs["aborted"])
+
+
+class CrashedRunTests(MainTests):
+    def crash(self, error: BaseException) -> None:
+        def play() -> None:
+            self.play()
+            raise error
+
+        self.game.play.side_effect = play
+        with self.assertRaises(type(error)):
+            self.run_main()
+
+    def test_a_crash_is_reported_and_keeps_its_data(self) -> None:
+        self.read.return_value = RECORDED
+        self.camera.stop.return_value = "recorded"
+        error = RuntimeError("boom")
+
+        self.crash(error)
+
+        self.mocks["send_crash_report"].assert_called_once_with(
+            error, self.session, device_name="rig-3"
+        )
+        self.session.end.assert_called_once_with()
+        self.sync.finish.assert_called_once_with(
+            self.session,
+            aborted=True,
+            camera_video="recorded",
+            subject_configs=None,
+            steps=self.steps,
         )
         self.steps.fail.assert_called_once_with(
             [RunEndStep.RUN], "the run crashed; see the crash report", retry=False
         )
+        self.steps.close.assert_called_once_with()
+        self.write_back.send.assert_not_called()
+        # The run was already reported as started.
+        self.mocks["notify_failed"].assert_not_called()
 
-    def test_camera_is_recorded_when_configured(self) -> None:
-        self.session.config.record_camera = True
-        self.camera.stop.return_value = "recorded"
+    def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
+        self.crash(KeyboardInterrupt())
 
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
+        self.mocks["send_crash_report"].assert_called_once()
+        self.steps.close.assert_called_once_with()
 
-        self.camera.start.assert_called_once_with()
-        trials = self.mocks["get_mxbiflow"]().trials
-        self.camera.stop.assert_called_once_with(
-            trials, capture_latency=timedelta(milliseconds=40)
-        )
-        self.cogmatrix.finish.assert_called_once_with(
-            self.session,
-            camera_video="recorded",
-            subject_configs=self.configs,
-            steps=self.steps,
-        )
-        self.assertIn(
-            RunEndStep.UPLOAD_RECORDING, self.mocks["RunEnd"].call_args.args[0]
-        )
+    def test_a_camera_that_cannot_stop_still_shows_the_failure(self) -> None:
+        self.read.return_value = RECORDED
+        self.camera.stop.side_effect = RuntimeError("no clock")
 
-    def test_a_crash_still_uploads_the_camera_video(self) -> None:
-        self.session.config.record_camera = True
-        self.camera.stop.return_value = "recorded"
+        self.crash(RuntimeError("boom"))
+
+        self.steps.close.assert_called_once_with()
+
+    def test_a_crash_before_cogmote_is_open_is_told_too(self) -> None:
+        self.read.side_effect = RuntimeError("boom")
+
+        with self.assertRaises(RuntimeError):
+            self.run_main()
+
+        self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
+        self.mocks["notify"].assert_called_once_with(
+            "mxbiflow run not started", "RuntimeError: boom", severity="critical"
+        )
+        self.mocks["send_crash_report"].assert_not_called()
+
+
+class LocalRunTests(MainTests):
+    def assert_reports_nothing(self) -> None:
+        for name in (
+            "clear_trials",
+            "CogmoteStatus",
+            "CogMatrixSync",
+            "CameraRecording",
+            "RunEnd",
+            "notify",
+            "send_crash_report",
+        ):
+            self.mocks[name].assert_not_called()
+
+    def test_a_run_by_hand_keeps_its_subjects_in_the_experiments_file(self) -> None:
+        self.read.return_value = LOCAL
+        set_base_path(Path("/experiment"))
+
+        self.run_main(None)
+
+        path = Path("/experiment/config/run.json")
+        self.read.assert_called_once_with(path)
+        self.write.assert_called_once_with(LOCAL, path)
+        self.show_summary.assert_called_once_with(self.game)
+        self.assert_reports_nothing()
+
+    def test_a_file_without_remote_is_a_local_run(self) -> None:
+        self.read.return_value = LOCAL
+
+        self.run_main()
+
+        self.mocks["run_rig_wizard"].assert_not_called()
+        self.write.assert_called_once_with(LOCAL, Path("c.json"))
+        self.assert_reports_nothing()
+
+    def test_an_invalid_file_exits_1_without_a_notification(self) -> None:
+        self.read.side_effect = InvalidConfigError("none")
+
+        with self.assertRaises(SystemExit) as raised:
+            self.run_main(None)
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assert_reports_nothing()
+
+    def test_a_crash_writes_nothing(self) -> None:
+        self.read.return_value = LOCAL
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
-            run.run_experiment(
-                SceneManager(),
-                argv=FROM_FILE,
-                cogmatrix_session=COGMATRIX_SESSION,
-            )
+            self.run_main()
 
-        self.cogmatrix.finish.assert_called_once_with(
-            self.session,
-            aborted=True,
-            camera_video="recorded",
-            steps=self.steps,
-        )
+        self.write.assert_not_called()
+        self.assert_reports_nothing()
 
-    def test_sigterm_ends_the_game_loop(self) -> None:
-        run.run_experiment(
-            SceneManager(), argv=FROM_FILE, cogmatrix_session=COGMATRIX_SESSION
-        )
+    def test_closing_the_panels_starts_nothing(self) -> None:
+        self.mocks["run_rig_wizard"].return_value = None
 
-        signum, handler = self.mocks["signal"].signal.call_args.args
-        self.assertIs(signum, self.mocks["signal"].SIGTERM)
-        handler(15, None)
-        self.game.request_quit.assert_called_once_with()
+        self.run_main(None)
 
-    def test_help_lists_the_flags_and_starts_nothing(self) -> None:
+        self.read.assert_not_called()
+        self.init_gameloop.assert_not_called()
+
+
+class FlagTests(unittest.TestCase):
+    def test_the_flags(self) -> None:
+        self.assertEqual(parse_flags([]).config, None)
+        self.assertEqual(parse_flags(["--config", "c.json"]).config, Path("c.json"))
+        self.assertTrue(parse_flags(["--manifest"]).manifest)
+
+    def test_the_command_line_is_the_default(self) -> None:
+        with patch("sys.argv", ["main.py", "--config", "c.json"]):
+            self.assertEqual(parse_flags().config, Path("c.json"))
+
+    def test_help_lists_the_flags_and_exits(self) -> None:
         out = StringIO()
-        with redirect_stdout(out):
-            run.run_experiment(SceneManager(), argv=["--help"])
+        with redirect_stdout(out), self.assertRaises(SystemExit) as raised:
+            parse_flags(["--help"])
 
+        self.assertEqual(raised.exception.code, 0)
         self.assertIn("--config", out.getvalue())
         self.assertIn("--manifest", out.getvalue())
-        self.mocks["run_rig_wizard"].assert_not_called()
-        self.read.assert_not_called()
 
-    def test_argv_defaults_to_the_command_line(self) -> None:
-        with patch("sys.argv", ["main.py", "--config", "c.json"]):
-            run.run_experiment(SceneManager())
-
-        self.read.assert_called_once_with(Path("c.json"))
-        self.mocks["run_rig_wizard"].assert_not_called()
-
-    def test_an_unknown_flag_exits_without_a_run(self) -> None:
+    def test_an_unknown_flag_exits(self) -> None:
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as raised:
-            run.run_experiment(SceneManager(), argv=["--no-manifest"])
+            parse_flags(["--no-manifest"])
 
         self.assertEqual(raised.exception.code, 2)
-        self.mocks["run_rig_wizard"].assert_not_called()
 
 
 class CliTests(unittest.TestCase):
     @patch.object(cli, "setup_logging")
-    @patch.object(cli, "set_base_path")
-    @patch.object(cli, "run_experiment")
-    def test_run_passes_its_arguments(
-        self, run_experiment: Mock, _set_base_path: Mock, _setup_logging: Mock
+    @patch.object(cli, "load_config", return_value=None)
+    def test_run_passes_its_configuration_file(
+        self, load_config: Mock, _setup_logging: Mock
     ) -> None:
         cli.main(["run", "--config", "c.json"])
-        cli.main(["run", "--manifest"])
         cli.main(["--config", "c.json"])
         cli.main(["run"])
         cli.main([])
 
         self.assertEqual(
-            [call.kwargs["argv"] for call in run_experiment.call_args_list],
-            [["--config", "c.json"], ["--manifest"], ["--config", "c.json"], [], []],
+            [call.args[1] for call in load_config.call_args_list],
+            [Path("c.json"), Path("c.json"), None, None],
         )
 
-    @patch.object(cli, "run_experiment")
-    def test_schema_prints_json_without_a_run(self, run_experiment: Mock) -> None:
+    def test_schema_prints_json_without_a_run(self) -> None:
         out = StringIO()
         with redirect_stdout(out):
             cli.main(["schema"])
 
-        self.assertIn("properties", json.loads(out.getvalue()))
-        run_experiment.assert_not_called()
+        self.assertEqual(
+            set(json.loads(out.getvalue())["properties"]),
+            {"session", "hardware", "remote"},
+        )
 
-    @patch.object(cli, "run_experiment")
-    def test_help_lists_the_commands_and_flags(self, run_experiment: Mock) -> None:
+    def test_help_lists_the_commands_and_flags(self) -> None:
         out = StringIO()
         with redirect_stdout(out):
             cli.main(["--help"])
 
         for name in ("run", "schema", "--config", "--manifest"):
             self.assertIn(name, out.getvalue())
-        run_experiment.assert_not_called()
 
 
 if __name__ == "__main__":

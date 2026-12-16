@@ -1,6 +1,7 @@
 import csv
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
@@ -16,6 +17,26 @@ class DataLoggerType(StrEnum):
     CSV = "csv"
 
 
+@dataclass(frozen=True, kw_only=True)
+class DataFile:
+    """A file an experiment writes in a stage's data directory, one per animal and stage.
+
+    Stages write it with :class:`DataLogger`. The experiment's ``main`` hands the
+    same object to whatever takes the data further, so neither repeats its name.
+    """
+
+    name: str = "result"
+    type: DataLoggerType = DataLoggerType.JSONL
+
+    @property
+    def filename(self) -> str:
+        return f"{self.name}.{self.type.value}"
+
+
+RESULT = DataFile()
+"""The trial records of a stage, ``result.jsonl``."""
+
+
 class DataLogger:
     def __init__(
         self,
@@ -23,21 +44,9 @@ class DataLogger:
         *,
         animal: str,
         stage: str,
-        filename: str = "result",
-        type: DataLoggerType = DataLoggerType.JSONL,
-        upload: bool = False,
+        file: DataFile = RESULT,
     ) -> None:
-        """Write records to the stage's data directory.
-
-        With ``upload`` the file is uploaded with the run's results (#290),
-        which needs the experiment to declare a CogMatrix session; without it the file
-        stays on the rig.
-        """
-        if upload and not session.uploads_results:
-            raise RuntimeError(
-                "DataLogger(upload=True) needs the experiment to declare a "
-                "CogMatrix session (run_experiment(cogmatrix_session=CogMatrixSession()))"
-            )
+        """Write records to ``file`` in the stage's data directory."""
         if session.data_root is None:
             raise RuntimeError(
                 "Session data path is not set. Call Session.start() first."
@@ -47,12 +56,10 @@ class DataLogger:
         self._session = session
         self._animal = animal
         self._stage = stage
-        self._filename = filename
-        self._type = type
-        self._upload = upload
+        self._file = file
 
         self._data_dir = self._ensure_data_dir()
-        self._data_path = self._get_path(f".{self._type.value}")
+        self._data_path = self._data_dir / file.filename
 
     @property
     def path(self) -> Path:
@@ -76,25 +83,20 @@ class DataLogger:
 
         return base_dir
 
-    def _get_path(self, suffix: str) -> Path:
-        return self._data_dir / f"{self._filename}{suffix}"
-
-    def _register_data_path(self, path: Path | None = None) -> None:
+    def _register_data_path(self) -> None:
         self._session.register_stage_data_path(
             animal=self._animal,
             stage=self._stage,
         )
-        if self._upload:
-            self._session.add_upload(path or self._data_path)
 
     def save(self, data: LogRecord) -> None:
-        match self._type:
+        match self._file.type:
             case DataLoggerType.JSONL:
                 self._save_jsonl(data)
             case DataLoggerType.JSON:
                 self._save_json(data)
             case DataLoggerType.CSV:
-                self.save_csv_row(data)
+                self._save_csv_row(data)
 
     def _save_jsonl(self, data: LogRecord) -> None:
         try:
@@ -132,8 +134,8 @@ class DataLogger:
 
         self._register_data_path()
 
-    def save_csv_row(self, data: LogRecord) -> None:
-        csv_path = self._get_path(".csv")
+    def _save_csv_row(self, data: LogRecord) -> None:
+        csv_path = self._data_path
         try:
             csv_path.parent.mkdir(parents=True, exist_ok=True)
             file_exists = csv_path.exists() and csv_path.stat().st_size > 0
@@ -149,4 +151,4 @@ class DataLogger:
             logger.error("Failed to write CSV row to %s: %s", csv_path, e)
             raise
 
-        self._register_data_path(csv_path)
+        self._register_data_path()

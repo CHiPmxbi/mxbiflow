@@ -1,34 +1,16 @@
-"""What a run from cogmote needs besides a local run's configuration (#334, #343)."""
+"""What cogmote and CogMatrix need of a run's configuration (#334, #350)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
-from pydantic import ValidationError
-
-from ...core.configuration import Configuration
-from ...errors import RunRefused, reasons
-from ...models.session import RecordRef, SessionConfig
-from ..dto.cogmote import CogmoteSection, OperatorIdentity
+from ...errors import RunRefused
+from ...models.session import SessionConfig
+from ..dto.remote import CogMatrixConfig, OperatorIdentity, RecordRef
 
 
 class CogmoteConfigError(RunRefused):
     """The cogmote configuration cannot start a run; the message says why."""
-
-
-def cogmote_section(configuration: Configuration) -> CogmoteSection:
-    """Return the ``cogmote`` section.
-
-    Raises :class:`CogmoteConfigError` when it is missing or invalid.
-    """
-    if configuration.cogmote is None:
-        raise CogmoteConfigError("the configuration has no cogmote section")
-    try:
-        return CogmoteSection.model_validate(configuration.cogmote, extra="forbid")
-    except ValidationError as error:
-        raise CogmoteConfigError(
-            f"the cogmote section of the configuration is invalid: "
-            f"{'; '.join(reasons(error))}"
-        ) from error
 
 
 def subject_ids(config: SessionConfig) -> dict[str, str]:
@@ -56,26 +38,31 @@ class CogMatrixTarget:
     subject_ids: tuple[UUID, ...]
 
 
-def cogmatrix_target(config: SessionConfig, cogmote: CogmoteSection) -> CogMatrixTarget:
-    """Raises :class:`CogmoteConfigError` when the run cannot be recorded."""
-    if cogmote.cogmatrix_url is None or cogmote.operator is None:
+def cogmatrix_target(
+    config: CogMatrixConfig, subjects: Mapping[str, str]
+) -> CogMatrixTarget:
+    """``subjects`` are the subjects' CogMatrix IDs by name (:func:`subject_ids`).
+
+    Raises :class:`CogmoteConfigError` when the run cannot be recorded.
+    """
+    if config.url is None or config.operator is None:
         raise CogmoteConfigError(
-            "cannot record the run in CogMatrix: the cogmote section needs "
-            "cogmatrix_url and operator"
+            "cannot record the run in CogMatrix: the configuration needs "
+            "remote.cogmatrix.url and remote.cogmatrix.operator"
         )
     return CogMatrixTarget(
-        url=cogmote.cogmatrix_url,
-        operator=cogmote.operator,
+        url=config.url,
+        operator=config.operator,
         protocol_id=_record_id("protocol", config.protocol),
         repository_id=_record_id("repository", config.repository),
         subject_ids=tuple(
-            _uuid(f"subject {name}", id) for name, id in subject_ids(config).items()
+            _uuid(f"subject {name}", id) for name, id in subjects.items()
         ),
     )
 
 
 def _record_id(label: str, record: RecordRef | None) -> UUID:
-    if record is None or record.id is None:
+    if record is None:
         raise CogmoteConfigError(
             f"cannot record the run in CogMatrix: choose a {label} in cogmote"
         )

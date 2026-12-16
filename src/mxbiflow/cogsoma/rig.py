@@ -26,7 +26,6 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ..core.configuration import Configuration
 from ..driver import MXBIModel
 from ..errors import reasons
 from ..models.session import SessionConfig
@@ -35,6 +34,7 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
+from .dto.remote import RemoteConfiguration
 
 POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
@@ -51,7 +51,7 @@ _REQUEST_ERRORS = (CogmoteError, httpx.HTTPError)
 class SavedToCogmote:
     """The panels were saved to cogmote; the run uses the configuration it answered with."""
 
-    configuration: Configuration
+    configuration: RemoteConfiguration
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class RigConfiguration:
     """The device's configuration in cogmote, and the revision a save has to name."""
 
     revision: str
-    configuration: Configuration
+    configuration: RemoteConfiguration
 
     @classmethod
     def of(cls, answer: dict[str, JsonValue]) -> RigConfiguration:
@@ -82,13 +82,14 @@ class RigConfiguration:
                     "cogmote answered without a revision or a configuration"
                 )
         try:
-            return cls(
-                revision, Configuration.model_validate(configuration, extra="forbid")
-            )
+            valid = RemoteConfiguration.model_validate(configuration, extra="forbid")
         except ValidationError as error:
             raise PanelError(
                 f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
             ) from error
+        if valid.remote is None:
+            raise PanelError("the configuration in cogmote has no remote section")
+        return cls(revision, valid)
 
 
 class CogmotePanelSource:
@@ -105,7 +106,7 @@ class CogmotePanelSource:
         self._client = client
         self._operator = operator
         self._loaded: RigConfiguration | None = None
-        self._saved: Configuration | None = None
+        self._saved: RemoteConfiguration | None = None
         self._options: tuple[AnimalOption, ...] | None = None
         self._notice = ""
 
@@ -129,7 +130,7 @@ class CogmotePanelSource:
         return self._notice
 
     @property
-    def saved(self) -> Configuration:
+    def saved(self) -> RemoteConfiguration:
         """The configuration after the last save, which the run starts from."""
         assert self._saved is not None, "the panels continued without a save"
         return self._saved

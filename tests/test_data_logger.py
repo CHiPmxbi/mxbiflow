@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
-from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
+from mxbiflow.infra.data_logger import DataFile, DataLogger, DataLoggerType
 from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import (
     RuntimeStateStore,
@@ -102,8 +102,7 @@ class DataLoggerTests(unittest.TestCase):
                 session=session,
                 animal="animal-1",
                 stage="stage-1",
-                filename="summary",
-                type=DataLoggerType.JSON,
+                file=DataFile(name="summary", type=DataLoggerType.JSON),
             )
             jsonl_logger = DataLogger(
                 session=session,
@@ -178,7 +177,7 @@ class DataLoggerTests(unittest.TestCase):
 
             self.assertEqual(session.stage_data_paths, {})
 
-    def test_csv_direct_save_registers_stage_path(self) -> None:
+    def test_csv_save_registers_stage_path(self) -> None:
         with TemporaryDirectory() as directory:
             session = make_session()
             session.start(Path(directory) / "data")
@@ -186,10 +185,10 @@ class DataLoggerTests(unittest.TestCase):
                 session=session,
                 animal="animal-1",
                 stage="stage-2",
-                type=DataLoggerType.CSV,
+                file=DataFile(type=DataLoggerType.CSV),
             )
 
-            logger.save_csv_row({"trial_id": 1})
+            logger.save({"trial_id": 1})
 
             self.assertEqual(
                 session.stage_data_paths["stage-2"]["animal-1"],

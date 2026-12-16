@@ -1,7 +1,7 @@
 import json
 import os
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +19,6 @@ from pydantic import (
 
 from mxbiflow.driver import MXBIModel
 
-from ..cogsoma.dto.schema import COGMATRIX_MARKER, STAGE_MARKER, SUBJECT_MARKER
 from .animal import (
     Animal,
     AnimalSessionState,
@@ -29,38 +28,23 @@ from .animal import (
     validate_context_key,
 )
 from .reward import RewardEnum
+from .schema import STAGE_MARKER, SUBJECT_MARKER
 from .stage_config import DEFAULT_KEY, LEVELS_KEY, StageDefinition, overrides_of
 from .subject import Subject, SubjectConfig
-
-
-class RecordRef(BaseModel):
-    """A record a run belongs to; ``id`` is its CogMatrix ID, absent without CogMatrix."""
-
-    model_config = ConfigDict(frozen=True)
-
-    id: str | None = Field(default=None, min_length=1)
-    name: str = ""
 
 
 class SessionConfig(BaseModel):
     """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
 
-    cogmote shows a picker for the fields that carry a marker of
-    :mod:`mxbiflow.cogsoma.dto.schema` and JSON for the rest.
+    It is all the game loop needs. Where it came from and where the data goes are
+    not here (#350). An editor offers a picker for the fields that carry a marker
+    of :mod:`mxbiflow.models.schema`.
     """
 
     model_config = ConfigDict(frozen=True)
 
     experimenter: str = "auto"
-    protocol: RecordRef | None = Field(
-        default=None, json_schema_extra={COGMATRIX_MARKER: "protocol"}
-    )
-    # TODO: find a better place for the repository; only the CogMatrix upload uses it.
-    repository: RecordRef | None = Field(
-        default=None, json_schema_extra={COGMATRIX_MARKER: "repository"}
-    )
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
-    send_email: bool = Field(default=False, description="Send the session report")
     note: str = Field(default="", max_length=1000)
 
     default_scene: str = Field(
@@ -88,16 +72,6 @@ class SessionConfig(BaseModel):
 
     hide_cursor: bool = True
     fullscreen: bool = True
-
-    record_camera: bool = Field(
-        default=False, description="Record the rig camera; only in a run from cogmote"
-    )
-    capture_latency_ms: int = Field(
-        default=0,
-        ge=0,
-        le=1000,
-        description="Camera-to-MediaMTX delay that the trial subtitles correct for",
-    )
 
     subjects: tuple[Subject, ...] = ()
     stage_configs: dict[str, dict[str, Any]] = Field(
@@ -143,23 +117,6 @@ class SessionConfig(BaseModel):
         return self
 
 
-def upload_name(path: Path, data_root: Path, data_path: Path) -> str:
-    """The asset name of a file of the run ``data_path``: its path within the run.
-
-    Files are under ``<data root>/<data path>/`` or ``<data root>/<animal>/<data path>/``,
-    and the session already fixes the date and number in the data path, so they are
-    left out: ``<animal>/<stage>/<file>``, with ``/`` on every system. Raises
-    ``ValueError`` for a file outside the run's data directory.
-    """
-    parts = path.relative_to(data_root).parts if path.is_relative_to(data_root) else ()
-    run = data_path.parts
-    for start in (0, 1):
-        end = start + len(run)
-        if parts[start:end] == run and len(parts) > end:
-            return "/".join(parts[:start] + parts[end:])
-    raise ValueError(f"{path} is outside the run's data directory")
-
-
 class SessionState(ContextState):
     session_id: int = Field(default=0, ge=0)
     start_at: datetime | None = None
@@ -175,13 +132,6 @@ class SessionState(ContextState):
         if value is None:
             return None
         return value.astimezone().isoformat(timespec="microseconds")
-
-
-#: The asset of the session snapshot, which every run uploads.
-SNAPSHOT_ASSET = "session.json"
-
-#: The asset of the configurations a completed run wrote back, by subject ID (#307).
-SUBJECT_CONFIGS_ASSET = "subject-configs.json"
 
 
 class SessionRuntimeState(BaseModel):
@@ -260,8 +210,6 @@ class Session(BaseModel):
     config: SessionConfig
     mxbi_config: MXBIModel = Field(exclude=True)
     state: SessionState
-    device_name: str = Field(default="mxbi", exclude=True)
-    """The device name in cogmote, the rig's name in reports."""
 
     _session_store: RuntimeStateStore | None = PrivateAttr(default=None)
     _stage_definitions: Mapping[str, StageDefinition] = PrivateAttr(
@@ -272,9 +220,6 @@ class Session(BaseModel):
         default_factory=dict
     )
     _data_root: Path | None = PrivateAttr(default=None)
-    _uploads: dict[str, Path] = PrivateAttr(default_factory=dict)
-    _upload_listener: Callable[[str, Path], None] | None = PrivateAttr(default=None)
-    _uploads_results: bool = PrivateAttr(default=False)
 
     @property
     def experimenter(self) -> str:
@@ -283,10 +228,6 @@ class Session(BaseModel):
     @property
     def reward_type(self) -> RewardEnum:
         return self.config.reward_type
-
-    @property
-    def send_email(self) -> bool:
-        return self.config.send_email
 
     @property
     def note(self) -> str:
@@ -404,45 +345,6 @@ class Session(BaseModel):
         paths_by_animal[animal] = path
         self.checkpoint()
         return path
-
-    @property
-    def uploads_results(self) -> bool:
-        """The run uploads the files the experiment names with its results."""
-        return self._uploads_results
-
-    def set_uploads_results(self, uploads: bool) -> None:
-        self._uploads_results = uploads
-
-    def add_upload(self, path: Path | str) -> None:
-        """Name a file to upload with this run; see ``MXBIFlow.upload_file``.
-
-        Raises ``RuntimeError`` when the run uploads no results.
-        """
-        if not self._uploads_results:
-            raise RuntimeError(
-                f"cannot upload {path}: the experiment declares no CogMatrix session "
-                "(run_experiment(cogmatrix_session=CogMatrixSession()))"
-            )
-        if self._data_root is None or self.state.data_path is None:
-            raise RuntimeError("Session is not started")
-        resolved = Path(path).resolve()
-        name = upload_name(resolved, self._data_root, self.state.data_path)
-        if name in (SNAPSHOT_ASSET, SUBJECT_CONFIGS_ASSET):
-            raise ValueError(f"{resolved}: {name} is an asset of the run itself")
-        known = self._uploads.get(name)
-        if known == resolved:
-            return
-        if known is not None:
-            raise ValueError(f"{resolved} and {known} would both upload as {name}")
-        self._uploads[name] = resolved
-        if self._upload_listener is not None:
-            self._upload_listener(name, resolved)
-
-    def on_upload(self, listener: Callable[[str, Path], None]) -> None:
-        """Call ``listener`` for each file named so far and from now on."""
-        self._upload_listener = listener
-        for name, path in self._uploads.items():
-            listener(name, path)
 
     def set_session_store(self, store: RuntimeStateStore) -> None:
         self._session_store = store

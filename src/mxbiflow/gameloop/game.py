@@ -1,3 +1,4 @@
+import signal
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
@@ -8,7 +9,7 @@ from pygame import Event
 from mxbiflow.driver import MXBI
 
 from ..commands import CommandRegistry
-from ..core.context import MXBIFlow, TrialPublisher, set_mxbiflow
+from ..core.context import MXBIFlow, set_mxbiflow
 from ..core.path import get_data_dir_path
 from ..models.session import Session
 from ..scene import SceneManager
@@ -36,12 +37,7 @@ class Game:
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
         max_fps: int = 60,
-        *,
-        trial_publisher: Callable[[Session], TrialPublisher] | None = None,
-        remote_control: Callable[[CommandRegistry], RemoteControl] | None = None,
     ) -> None:
-        """``remote_control`` and ``trial_publisher`` build the optional parts of
-        the run; a run without them takes no commands and reports no trials."""
         if max_fps < 1:
             raise ValueError(f"max_fps must be >= 1, got {max_fps}")
 
@@ -72,22 +68,18 @@ class Game:
             manual_control=self._scheduler,
         )
 
-        self._remote_control: RemoteControl | None = None
-        if remote_control is not None:
-            builtins = builtin_commands(
-                scheduler=self._scheduler,
-                rewarder=self._mxbi.rewarder,
-                on_capture=self._capture_screen,
-                on_quit=self.request_quit,
-                stages=[name for name in scene_manager.scenes if name != IDLE.name()],
-            )
-            self._remote_control = remote_control(
-                CommandRegistry([*builtins, *scene_manager.commands.commands])
-            )
-
-        self._mxbiflow = MXBIFlow(
-            self._session, self._mxbi, trial_publisher=trial_publisher
+        builtins = builtin_commands(
+            scheduler=self._scheduler,
+            rewarder=self._mxbi.rewarder,
+            on_capture=self._capture_screen,
+            on_quit=self.request_quit,
+            stages=[name for name in scene_manager.scenes if name != IDLE.name()],
         )
+        self._commands = CommandRegistry([*builtins, *scene_manager.commands.commands])
+        self._remote_control: RemoteControl | None = None
+        self._on_start: list[Callable[[], None]] = []
+
+        self._mxbiflow = MXBIFlow(self._session, self._mxbi)
 
         set_mxbiflow(self._mxbiflow)
 
@@ -114,7 +106,38 @@ class Game:
             self._session.set_current_scene(type(self._scene_manager.current).name())
         self._session.start(get_data_dir_path())
 
+    @property
+    def mxbiflow(self) -> MXBIFlow:
+        """The run's state: its session, trials and hardware."""
+        return self._mxbiflow
+
+    @property
+    def session(self) -> Session:
+        return self._session
+
+    @property
+    def commands(self) -> CommandRegistry:
+        """mxbiflow's commands and the experiment's, for a :class:`RemoteControl`."""
+        return self._commands
+
+    def set_remote_control(self, remote_control: RemoteControl) -> None:
+        """Poll ``remote_control`` once per frame, and close it when the run quits."""
+        self._remote_control = remote_control
+
+    def on_start(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` when :meth:`play` starts, before the first frame."""
+        self._on_start.append(callback)
+
     def play(self) -> None:
+        """Run the experiment until it quits.
+
+        SIGTERM, as from ``systemctl stop``, quits it like the quit command;
+        before this it ends the process.
+        """
+        self._scene_manager.check_start()
+        signal.signal(signal.SIGTERM, lambda *_: self.request_quit())
+        for callback in self._on_start:
+            callback()
         while self._running:
             dt = self._clock.tick(self._max_fps) / 1000.0
 

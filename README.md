@@ -40,27 +40,79 @@ Implement your experiment as a set of scenes, register them, and launch:
 ```python
 from pathlib import Path
 
-from mxbiflow import SceneManager, set_base_path
-from mxbiflow.run import run_experiment
+from mxbiflow import SceneManager, init_gameloop, set_base_path
+from mxbiflow.cogsoma import (
+    Camera,
+    CogMatrix,
+    Cogmote,
+    load_config,
+    parse_flags,
+    print_manifest,
+    report_failures,
+)
+from mxbiflow.infra import RESULT
+from mxbiflow.ui.run_end_screen import show_summary
 from mxbiflow.utils.logger import setup_logging
 
-set_base_path(Path.cwd())
-setup_logging()
 
-scene_manager = SceneManager()
-scene_manager.register([IDLE, Detect, Discriminate])
+@report_failures
+def main() -> None:
+    # Prepare
+    set_base_path(Path.cwd())
+    setup_logging()
+    scenes = SceneManager()
+    scenes.register([Detect, Discriminate])
 
-run_experiment(scene_manager, max_fps=120)
+    flags = parse_flags()
+    if flags.manifest:
+        print_manifest(scenes)
+        return
+    config = load_config(scenes, flags.config)
+    if config is None:  # the panels were closed
+        return
+
+    game = init_gameloop(scenes, config.session, config.hardware, max_fps=120)
+    cogmote = cogmatrix = camera = None
+    if (remote := config.remote) is not None:
+        cogmote = Cogmote(game, remote.cogmote)
+        cogmatrix = CogMatrix(
+            game,
+            remote.cogmatrix,
+            title=f"{remote.cogmote.device_name} session {game.session.session_id}",
+            uploads=[RESULT],
+        )
+        camera = Camera(game, remote.camera)
+
+    # Run
+    game.play()
+
+    # Finish
+    if cogmote is not None and cogmatrix is not None and camera is not None:
+        video = camera.stop()
+        cogmote.finish(
+            [cogmote.write_back(), cogmatrix.upload(video), cogmote.send_report()]
+        )
+    else:
+        config.keep_subjects(game.session)
+        show_summary(game)
+
+
+if __name__ == "__main__":
+    main()
 ```
 
-`run_experiment` configures the run, plays the session, finishes the run (see
-[Run end](#run-end)) and reports crashes. A run has one source of
-configuration, picked once when it starts:
+There are two layers (#350). **mxbiflow** runs an experiment from a complete
+configuration, `session` and `hardware`. It does not know where that came from or
+where the data goes. **`mxbiflow.cogsoma`** does both for a run started through
+cogmote, and the experiment's `main` uses it in the open: which data uploads, and
+what happens after the run, is written there. Nothing else in mxbiflow imports it
+(`tests/test_cogsoma_boundary.py`).
 
-- **From a file**: `uv run main.py --config <path>` (or
-  `mxbiflow run --config <path>`) takes the whole configuration only from that
-  file, without any dialog. cogmoteGO writes the file when cogmote starts the run;
-  a copy of it starts the same configuration again (see
+`load_config` takes the configuration from one source, picked once:
+
+- **From a file**: `uv run main.py --config <path>` takes the whole configuration
+  only from that file, without any dialog. cogmoteGO writes the file when cogmote
+  starts the run; a copy of it starts the same configuration again (see
   [Configuration](#configuration)).
 - **Started by hand**: `uv run main.py` opens the wizard: the device panel, then
   the experiment panel. The device panel keeps a configured serial port it does
@@ -79,17 +131,15 @@ configuration, picked once when it starts:
     is then a run from cogmote in every other way. A sign-in cogmoteGO already
     holds counts; whoever does not want it signs out.
 
-`run_experiment` plays every run through the same stages, whatever its source
-(`mxbiflow.bootstrap.Run`): its `RunConfig` is checked against the experiment
-(`mxbiflow.validation`), the game loop is built with `init_gameloop`, then
-`started`, the game loop plays, and `ended`. A run that refuses to start (`mxbiflow.errors.RunRefused`) goes to
-`refused` and exits with status 1; a crash goes to `crashed` and is raised.
-The panels read and save through a `mxbiflow.ui.panel_source.PanelSource`: the
-files, or `mxbiflow.cogsoma.rig.CogmotePanelSource` once signed in. The local source is `mxbiflow.local_run.LocalRun`; the cogmote source is
-`mxbiflow.cogsoma.run.CogmoteRun`, which also does the CogSoma work around the
-game loop. Everything that talks to cogmote, cogmoteGO or CogMatrix is in
-`mxbiflow.cogsoma`; the rest of mxbiflow does not import it
-(`tests/test_cogsoma_boundary.py`).
+`init_gameloop` checks the configuration against the hardware and the registered
+stages (`mxbiflow.validation`) before it opens anything, then starts the session.
+`config.remote` is there only in a run from cogmote. When it is and `main` does not
+open `Cogmote`, the game loop refuses to play rather than run unseen.
+
+`@report_failures` handles a run that does not start
+(`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. It
+tells systemd and cogmote the reason, ends the CogMatrix session as `aborted`,
+uploads the data there is and shows the device as failed. Nothing is written back.
 
 ### Local run
 
@@ -213,9 +263,8 @@ when the game loop quits.
 
 ## Configuration
 
-A run takes one configuration, the same format whatever its source
-(`mxbiflow.core.configuration.Configuration`, #343). `mxbiflow schema` prints its
-JSON Schema.
+mxbiflow takes one configuration, complete enough to run the experiment once
+(`mxbiflow.core.configuration.Configuration`).
 
 ```json
 {
@@ -240,20 +289,36 @@ JSON Schema.
 
 - `session` is `SessionConfig` (`mxbiflow.models.session`): the subjects, the
   settings of the run, and in `stage_configs` the configuration of each stage that
-  doesn't use the default of its `config.json`. `protocol`, `repository` and a
-  subject's `id` name CogMatrix records and may be absent without CogMatrix.
+  doesn't use the default of its `config.json`. A subject's `id` is its CogMatrix
+  ID, which mxbiflow itself does not read.
 - `hardware` is `MXBIModel` (`mxbiflow.driver`).
-- `cogmote` is only in a configuration cogmote sends: `configuration_id`,
-  `device_name`, `cogmatrix_url` and `operator`
-  (`mxbiflow.cogsoma.dto.cogmote.CogmoteSection`). With it, the run is reported to
-  cogmote, recorded in CogMatrix if the experiment declares it, and writes its
-  subjects back to cogmote. Without it, the run is local. There is no other switch.
+
+A configuration from cogmote has a third section, `remote`
+(`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`). `mxbiflow schema` prints the JSON
+Schema with it. Without it the run is local; there is no other switch.
+
+```json
+"remote": {
+  "cogmote": {"configuration_id": "…", "device_name": "rig-3", "send_report": false},
+  "cogmatrix": {
+    "url": "https://matrix.example/api/graphql",
+    "operator": {"issuer": "…", "subject": "…"},
+    "protocol": {"id": "…", "name": "…"},
+    "repository": {"id": "…", "name": "…"}
+  },
+  "camera": {"capture_latency_ms": 40}
+}
+```
+
+Each part is for the object of the same name in `main`. `camera` is `null` to not
+record. `Cogmote` needs every subject's ID, to write back to; `CogMatrix` needs all
+four of its fields, and refuses the run otherwise. cogmote fills in the fields that
+are `readOnly` in the schema, the operator the others.
 
 mxbiflow checks all of it before the run starts, and a run that doesn't fit does not
 start: every registered stage's configuration, each subject's own defaults merged over
 it, that each subject's level exists in its stage, every stage name, and unknown
-fields, which are refused and not ignored. A run from cogmote also needs every subject's ID, to write
-back to, and the protocol and repository when it is recorded in CogMatrix.
+fields, which are refused and not ignored.
 
 In cogmote, operators edit the same configuration. The fields with a marker get a
 picker and all others are JSON: `x-mxbi-stage` names a registered stage,
@@ -330,7 +395,7 @@ file exists.
 JSON and exits without a window, hardware or run. Deploying writes it to the
 experiment's entry, and cogmote reads it for its pickers and editors. It holds
 `manifest_version`, `framework: mxbiflow`, the name and version from
-`pyproject.toml`, the JSON Schemas of `session` and `hardware`, and the stages in
+`pyproject.toml`, the JSON Schemas of `session`, `hardware` and `remote`, and the stages in
 registration order with their name, title, description, levels, configuration schema
 and template, the default in `config.json`. The schemas are as pydantic writes them,
 with `$ref`.
@@ -399,19 +464,9 @@ run's `stage_configs`, else the template's, with each animal's own defaults for 
 
 ## CogMatrix sessions
 
-The experiment declares whether a run from cogmote is recorded in CogMatrix;
-nothing is recorded implicitly:
-
-```python
-from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
-
-run_experiment(scene_manager, cogmatrix_session=CogMatrixSession())
-```
-
-`cogmatrix_session=None`, the default, creates no session and uploads nothing, as for
-calibration or hardware tests. `CogMatrixSession` holds only what the experiment
-decides, such as an optional session `title`; the protocol, subjects and
-repository come from the cogmote configuration. Local runs ignore it.
+A run from cogmote is recorded in CogMatrix when the experiment's `main` opens
+`CogMatrix`. Without it, as for calibration or hardware tests, there is no session
+and nothing uploads.
 
 A recorded run is recorded by the rig itself, with the CogMatrix token
 cogmoteGO serves on loopback (`mxbiflow.cogsoma.archive.cogmatrix_sync`). When the game
@@ -422,33 +477,32 @@ loop starts, mxbiflow creates the session with `create_from_device`, using:
   as its implementation;
 - the operator from the config.
 
-When the game loop quits, mxbiflow ends the session and uploads to the storage
-repository picked in cogmote the files the experiment named and the session
-snapshot (`session.json`, always), then any camera recordings. A `DataLogger`
-file uploads only with `DataLogger(..., upload=True)`, with whatever name and
-type it has. To add a file, such as one the experiment writes itself, name it:
+After the run, `cogmatrix.upload(video)` ends the session and uploads to the storage
+repository picked in cogmote the data files named in `uploads`, the session snapshot
+(`session.json`, always), then the camera recording.
+
+A `DataFile` is a file that stages write with `DataLogger`, one per animal and stage.
+`RESULT`, the default, is `result.jsonl`. An experiment with another file makes one
+object and uses it in both places:
 
 ```python
-flow = get_mxbiflow()
-stage_dir = flow.session.absolute_animal_data_path(animal) / stage
-flow.upload_file(stage_dir / "fit.csv")
+FIT = DataFile(name="fit", type=DataLoggerType.CSV)
+
+DataLogger(session, animal=name, stage=self.name(), file=FIT).save(row)  # in the stage
+CogMatrix(game, remote.cogmatrix, title=title, uploads=[RESULT, FIT])  # in main
 ```
 
-The file has to be under the run's data directory, and uploads under its path
-without the date and session number, `<animal>/<stage>/<file>`; this needs a
-CogMatrix that allows paths as data asset names (cagelab/cogmatrix#309). Two files
-with the same path in a run are an error at that call, and so is a path outside the data directory. A file named but gone at
-upload time logs a warning and the others still upload. There is no pattern
-matching: an experiment names what it wants. Naming a file, with `upload_file`
-or `DataLogger(upload=True)`, when the experiment declares `cogmatrix_session=None` is a
-programming error and raises.
+Every animal's and stage's copy uploads as `<animal>/<stage>/<file>`, its path
+without the date and session number; this needs a
+CogMatrix that allows paths as data asset names (cagelab/cogmatrix#309). A file not in
+`uploads` stays on the rig. A named file that no stage wrote logs a warning.
 
-A crashed run still uploads the files named so far and the camera recording,
-then ends the session as `aborted`.
+A crashed run still uploads its data files and the camera recording, and ends the
+session as `aborted`.
 
-A completed run also uploads the configurations it wrote back to cogmote as
-`subject-configs.json`, one object keyed by subject ID, for the record;
-CogMatrix does not interpret it, and new protocols need no `tracks_progress`.
+A completed run also uploads where each subject's next run starts, as it writes
+back to cogmote, in `subject-configs.json`, one object keyed by subject ID, for the
+record; CogMatrix does not interpret it.
 
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in
@@ -464,8 +518,8 @@ run's record, so the next start records it once the device exists.
 
 ## Camera recording
 
-With `record_camera` on in the session's configuration, the rig records its own camera during the game
-loop of a run from cogmote (`mxbiflow.cogsoma.archive.camera_recording`). The run refuses to
+With `remote.camera` in the configuration, `Camera` records the rig's own camera during the game
+loop (`mxbiflow.cogsoma.archive.camera_recording`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
 recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
@@ -479,8 +533,8 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 4 GiB. Each MP4 gets a WebVTT subtitle file with one cue per published trial (trial,
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
-An experiment that declares `cogmatrix_session=None` is not in CogMatrix, so its exports
-stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
+An experiment that does not record in CogMatrix uses `camera.export(video)` as the
+step instead: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
 start minus `capture_latency_ms`, the delay from the camera to MediaMTX,
@@ -493,8 +547,8 @@ off, shows in the run end steps and keeps the segments; the next start retries i
 
 ## Run end
 
-When the game loop quits, `run_experiment` finishes the run without a confirm
-step (cagelab/cogmote#424):
+`cogmote.finish([...])` runs the steps `main` lists, in order and without a confirm
+step (cagelab/cogmote#424). A failed step does not stop the next ones:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
@@ -505,7 +559,7 @@ step (cagelab/cogmote#424):
   report is not;
 - the rig screen shows both until the steps are done, then 15 seconds longer.
 
-The report is sent when the session config's `send_email` asks for it,
+`cogmote.send_report()` sends the report when `send_report` asks for it,
 however the run ended (cogmote's Stop, `q` on the rig, or SIGTERM). The next
 run clears the steps and the summary. A crash marks the status `failed`
 with a failed `run` step.

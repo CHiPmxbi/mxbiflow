@@ -1,8 +1,8 @@
-"""The experiment manifest that ``run_experiment --manifest`` prints (CHiPmxbi/mxbiflow#201).
+"""The experiment manifest that ``main.py --manifest`` prints (CHiPmxbi/mxbiflow#201).
 
 It describes what cogmote needs of an installed experiment: its framework, the JSON
-Schemas of a configuration's ``session`` and ``hardware``
-(:class:`~mxbiflow.core.configuration.Configuration`), and its stages in registration
+Schemas of a configuration's ``session``, ``hardware`` and ``remote``
+(:class:`~mxbiflow.cogsoma.dto.remote.RemoteConfiguration`), and its stages in registration
 order with titles, levels, configuration schema and template, the default in
 ``config.json``. The
 schemas are pydantic's, as they are. It is written at deploy time, so building it
@@ -18,12 +18,10 @@ from ...models.session import SessionConfig
 from ...models.stage_config import StageLevel
 from ...scene import Scene, SceneManager
 from ...scene.idle.idle import IDLE
-from ..dto.manifest import (
-    ExperimentManifest,
-    StageManifest,
-)
+from ..dto.manifest import ExperimentManifest, StageManifest
+from ..dto.remote import RemoteConfig
 
-MANIFEST_VERSION = 3
+MANIFEST_VERSION = 4
 
 
 def experiment_manifest(
@@ -43,6 +41,7 @@ def experiment_manifest(
         version=project["version"],
         session=SessionConfig.model_json_schema(),
         hardware=MXBIModel.model_json_schema(),
+        remote=RemoteConfig.model_json_schema(),
         stages=stages,
     )
 

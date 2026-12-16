@@ -11,7 +11,8 @@ stops the run from finishing.
 
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from enum import StrEnum
 from threading import Lock
 
@@ -60,6 +61,18 @@ COGMATRIX_STEPS = (
     RunEndStep.EXPORT_RECORDING,
     RunEndStep.UPLOAD_RECORDING,
 )
+
+
+@dataclass(frozen=True)
+class FinishStep:
+    """Something to do after a run, shown as the steps ``names``.
+
+    ``run`` marks them running and done; when it raises, those left are failed
+    and the next :class:`FinishStep` still runs.
+    """
+
+    names: tuple[RunEndStep, ...]
+    run: Callable[[RunEnd], None]
 
 
 class CogmoteStatusError(RunRefused):

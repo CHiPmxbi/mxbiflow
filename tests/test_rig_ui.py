@@ -16,8 +16,8 @@ from pymotego import Client
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mxbiflow.cogsoma import rig
+from mxbiflow.cogsoma.dto.remote import RemoteConfiguration
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
-from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.ui.components.animal import AnimalCard
@@ -56,21 +56,24 @@ def rig_answer() -> dict[str, Any]:
         "configuration": {
             "session": {
                 "experimenter": "Bob",
-                "protocol": {"id": "p1", "name": "P"},
-                "repository": {"id": "r1", "name": "R"},
                 "subjects": [
                     subject("s1", "Mira", "t1", "train", 2),
                     subject("s2", "Nico", "t2", "idle", 0),
                 ],
                 "unknown_animal_as": "Mira",
                 "note": "keep me",
-                "record_camera": True,
-                "capture_latency_ms": 40,
                 "stage_configs": {"train": {"x": 0}},
                 "stage_order": ["idle", "train"],
             },
             "hardware": HARDWARE,
-            "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
+            "remote": {
+                "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
+                "cogmatrix": {
+                    "protocol": {"id": "p1", "name": "P"},
+                    "repository": {"id": "r1", "name": "R"},
+                },
+                "camera": {"capture_latency_ms": 40},
+            },
         },
     }
 
@@ -133,13 +136,7 @@ class FakeCogmoteGO:
         self.saved.append(body)
         config = copy.deepcopy(self.config)
         configuration = config["configuration"]
-        kept = configuration["session"]
-        configuration["session"] = {
-            **body["session"],
-            "protocol": kept["protocol"],
-            "repository": kept["repository"],
-            "experimenter": "Ada",
-        }
+        configuration["session"] = {**body["session"], "experimenter": "Ada"}
         if "hardware" in body:
             configuration["hardware"] = body["hardware"]
         config["revision"] = f"r{len(self.saved) + 1}"
@@ -323,7 +320,7 @@ class ConnectedPanelTests(Panels):
         experiment.button_continue.click()
 
         self.assertEqual(len(self.fake.saved), 2)
-        saved = Configuration.model_validate(self.fake.config["configuration"])
+        saved = RemoteConfiguration.model_validate(self.fake.config["configuration"])
         self.assertEqual(rig.saved, SavedToCogmote(saved))
 
     def test_signed_out_the_run_starts_from_the_files(self) -> None:

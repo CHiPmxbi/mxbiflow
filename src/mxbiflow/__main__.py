@@ -1,14 +1,14 @@
 import json
-from collections.abc import Sequence
 from pathlib import Path
 
 from cyclopts import App, Parameter
 
-from . import set_base_path
-from .core.configuration import Configuration
-from .run import NO_FLAGS, RunFlags, run_experiment
+from . import init_gameloop, set_base_path
+from .cogsoma import Camera, Cogmote, load_config, print_manifest, report_failures
+from .cogsoma.dto.remote import RemoteConfiguration
+from .cogsoma.start import NO_FLAGS, RunFlags
 from .scene import SceneManager
-from .scene.idle.idle import IDLE
+from .ui.run_end_screen import show_summary
 from .utils.logger import setup_logging
 
 app = App(
@@ -23,22 +23,45 @@ app = App(
 @app.command
 def schema() -> None:
     """Print the JSON Schema of a run's configuration file."""
-    print(json.dumps(Configuration.model_json_schema(), indent=2))
+    print(json.dumps(RemoteConfiguration.model_json_schema(), indent=2))
 
 
 @app.default
 @app.command
 def run(flags: RunFlags = NO_FLAGS) -> None:
-    """Run the experiment (the default)."""
+    """Run mxbiflow without an experiment, with the idle stage only (the default)."""
     set_base_path(Path.cwd())
     setup_logging()
-
-    scene_manager = SceneManager()
-    scene_manager.register([IDLE])
-    run_experiment(scene_manager, argv=flags.argv())
+    report_failures(lambda: _run(flags))()
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def _run(flags: RunFlags) -> None:
+    scenes = SceneManager()
+    if flags.manifest:
+        print_manifest(scenes)
+        return
+    config = load_config(scenes, flags.config)
+    if config is None:
+        return
+    game = init_gameloop(scenes, config.session, config.hardware)
+    cogmote = camera = None
+    if config.remote is not None:
+        cogmote = Cogmote(game, config.remote.cogmote)
+        camera = Camera(game, config.remote.camera)
+
+    game.play()
+
+    if cogmote is not None and camera is not None:
+        video = camera.stop()
+        cogmote.finish(
+            [cogmote.write_back(), camera.export(video), cogmote.send_report()]
+        )
+    else:
+        config.keep_subjects(game.session)
+        show_summary(game)
+
+
+def main(argv: list[str] | None = None) -> None:
     app(argv)
 
 
