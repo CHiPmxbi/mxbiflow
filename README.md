@@ -57,12 +57,11 @@ run_experiment(scene_manager, max_fps=120)
 [Run end](#run-end)) and reports crashes. A run has one source of
 configuration, picked once when it starts:
 
-- **Run from cogmote**: `uv run main.py --config <path>` (or
-  `mxbiflow run --config <path>`) takes the experiment and the hardware only from
-  that file, the complete device configuration cogmote composed, without any
-  dialog. cogmoteGO writes the file when cogmote starts the run; a copy of it
-  starts the same configuration again (see
-  [Experiment configuration in cogmote](#experiment-configuration-in-cogmote)).
+- **From a file**: `uv run main.py --config <path>` (or
+  `mxbiflow run --config <path>`) takes the whole configuration only from that
+  file, without any dialog. cogmoteGO writes the file when cogmote starts the run;
+  a copy of it starts the same configuration again (see
+  [Configuration](#configuration)).
 - **Started by hand**: `uv run main.py` opens the wizard: the device panel, then
   the experiment panel.
   - **Offline**, the default: the panels and the run use the experiment's own files
@@ -79,9 +78,9 @@ configuration, picked once when it starts:
     holds counts; whoever does not want it signs out.
 
 `run_experiment` plays every run through the same stages, whatever its source
-(`mxbiflow.bootstrap.Run`): `configure` returns the run's `RunConfig`, the game
-loop is built with `init_gameloop`, then `started`, the game loop plays, and
-`ended`. A run that refuses to start (`mxbiflow.errors.RunRefused`) goes to
+(`mxbiflow.bootstrap.Run`): its `RunConfig` is checked against the experiment
+(`mxbiflow.validation`), the game loop is built with `init_gameloop`, then
+`started`, the game loop plays, and `ended`. A run that refuses to start (`mxbiflow.errors.RunRefused`) goes to
 `refused` and exits with status 1; a crash goes to `crashed` and is raised.
 The panels read and save through a `mxbiflow.ui.panel_source.PanelSource`: the
 files, or `mxbiflow.cogsoma.rig.CogmotePanelSource` once signed in. The local source is `mxbiflow.local_run.LocalRun`; the cogmote source is
@@ -98,8 +97,7 @@ developing and testing an experiment on your own machine:
 
 | What | Where |
 | --- | --- |
-| Hardware | `<experiment>/config/mxbi.json` |
-| Session | `<experiment>/config/session.json` |
+| Configuration: session and hardware | `<experiment>/config/run.json` |
 | Experimenters and animals | `~/.config/mxbi/db.json` |
 | Wizard settings | `<experiment>/config/mxbi_panel.json` |
 | Frequency response table | `~/.config/mxbi/frequency_response_table.json` |
@@ -114,8 +112,7 @@ RFID tag: a name under more than one tag refuses the run.
 
 The run makes no request to cogmoteGO: no status, trials, summary, command
 proxy, CogMatrix session or upload, camera recording, report or notification.
-A crash, a missing `config/mxbi.json`, or any of these files that exists but is
-invalid is logged and the process exits; nothing replaces an invalid file with
+A crash, or any of these files that exists but is invalid, is logged and the process exits; nothing replaces an invalid file with
 defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end screen
 shows the summary.
 
@@ -212,29 +209,60 @@ run on a background thread; when cogmoteGO is unreachable they are logged
 and dropped, and the game loop carries on. The device goes back to `idle`
 when the game loop quits.
 
-## Experiment configuration in cogmote
+## Configuration
 
-Operators configure a run from cogmote there: the parameters, recording and
-stage configurations. The form is generated from
-the JSON Schema of `mxbiflow.cogsoma.dto.cogmote.ExperimentConfig`, which
-`mxbiflow schema` prints and the experiment manifest carries as its `session`
-setting. Fields marked `x-mxbi-stage` name a registered stage and get a
-stage picker, fields marked `x-mxbi-subject` name one of the configuration's
-subjects and get a subject picker, and each object lists its property order in
-`x-mxbi-order`.
-Operators edit the subjects (`subjects`, read-only in the form) apart from the
-rest, on the device page in cogmote, and cogmote sends them to the rig with the
-device config: each with its name, RFID tag and its configuration (#307),
+A run takes one configuration, the same format whatever its source
+(`mxbiflow.core.configuration.Configuration`, #343). `mxbiflow schema` prints its
+JSON Schema.
 
 ```json
-{"stage": "final", "level": 1, "stages": {"final": {"p1": 0.4}}}
+{
+  "session": {
+    "experimenter": "Ada",
+    "subjects": [
+      {
+        "name": "Mira",
+        "rfid_tag": "0001",
+        "config": {"stage": "final", "level": 1, "stages": {"final": {"p1": 0.4}}}
+      }
+    ],
+    "unknown_animal_as": "Mira",
+    "stage_configs": {}
+  },
+  "hardware": {
+    "rewarders": [{"type": "mock", "enabled": true}],
+    "detectors": [{"type": "mock", "enabled": true}]
+  }
+}
 ```
+
+- `session` is `SessionConfig` (`mxbiflow.models.session`): the subjects, the
+  settings of the run, and in `stage_configs` the configuration of each stage that
+  doesn't use the default of its `config.json`. `protocol`, `repository` and a
+  subject's `id` name CogMatrix records and may be absent without CogMatrix.
+- `hardware` is `MXBIModel` (`mxbiflow.driver`).
+- `cogmote` is only in a configuration cogmote sends: `configuration_id`,
+  `device_name`, `cogmatrix_url` and `operator`
+  (`mxbiflow.cogsoma.dto.cogmote.CogmoteSection`). With it, the run is reported to
+  cogmote, recorded in CogMatrix if the experiment declares it, and writes its
+  subjects back to cogmote. Without it, the run is local. There is no other switch.
+
+mxbiflow checks all of it before the run starts, and a run that doesn't fit does not
+start: every registered stage's configuration, each subject's own defaults merged over
+it, that each subject's level exists in its stage, every stage name, and unknown
+fields, which are refused and not ignored. A run from cogmote also needs the protocol,
+repository and subject IDs when it is recorded in CogMatrix.
+
+In cogmote, operators edit the same configuration. The fields with a marker get a
+picker and all others are JSON: `x-mxbi-stage` names a registered stage,
+`x-mxbi-subject` one of the configuration's subjects, and `x-cogmatrix` a CogMatrix
+record.
+
+Each subject has its name, exactly one RFID tag and its configuration (#307):
 
 `stage` and `level` are where the subject's next run starts; `stages` maps a
 stage name to the fields of that stage's configuration that differ for this
-subject, its own defaults. Only cogmote stores it; CogMatrix keeps none. The
-manifest declares it as `subjects[].config`, `stages` with one optional property
-per stage, that stage's schema with every field optional.
+subject, its own defaults. CogMatrix keeps none of it.
 
 During a run the scheduler moves the stage and level as before, and the
 experiment changes a stage's configuration for an animal with a typed object:
@@ -250,13 +278,11 @@ instance of the stage's `config_model`, and keeps the fields that differ from
 the stage default as the animal's own defaults. A completed run writes every
 animal's configuration back: a run from cogmote to cogmote through cogmoteGO
 (`PUT /subjects`), the first step after the run; a local run to
-`config/session.json`. The last write wins. An aborted or crashed run writes
+the file it came from. The last write wins. An aborted or crashed run writes
 nothing back, so the next run starts where it did.
 
-The rig never queries CogMatrix for animals: a run from cogmote takes the
-animals of this configuration, with their RFID tag
-(`mxbiflow.cogsoma.config.cogmote_config`). CogMatrix allows a subject several `rfid` identifiers, but an MXBI animal carries exactly one: a subject
-with none or more than one refuses the run, naming the subject and its tags.
+The rig never queries CogMatrix for animals: a run takes the subjects of its
+configuration.
 
 RFID isn't reliable, and every animal at the device gets a task: a failed read
 and a tag of no configured animal both run as `unknown_animal_as`, a required
@@ -264,48 +290,48 @@ parameter that names one of the configured animals. Trials during the fallback
 are recorded under that animal and `rfid.log` keeps the reads. When a later read
 gives a configured animal, the run moves to it at the end of the running trial.
 
-A run from cogmote is one session: it takes the device configuration once, from
-the `--config` file or from the panels' last save, builds the session and
-hardware configurations in memory and starts the game loop. It never asks
-cogmoteGO for the configuration afterwards.
-Each subject starts from the configuration cogmote sent; nothing is kept or
-merged locally. When the file is missing or is not a JSON object, or the
-configuration has no experiment, configuration ID, hardware preset or device
-name or cannot start, for example a stage the experiment does not register or
-per-subject entries in a stage configuration, the run does not start: it is sent as a critical notification and
-the process exits with status 1. Nothing falls back to a local file. Run it as a systemd user service that cogmoteGO
-allows (`services` in its config), so Start and Stop in cogmote control it;
-SIGTERM ends the game loop like the quit command, so a stopped run is still
-ended and uploaded. Each run clears the `trials` broadcast first, so the
-cogmote views do not replay the previous run.
+A run from cogmote is one session: it takes the configuration once, from the
+`--config` file or from the panels' last save. It never asks cogmoteGO for the
+configuration afterwards, and nothing is kept or merged locally or falls back to a
+local file. When the run cannot start, it sends the reason as a critical
+notification and exits with status 1. Each run clears the `trials` broadcast first,
+so the cogmote views do not replay the previous run.
+
+Run it as a systemd user service that cogmoteGO allows (`services` in its config), so
+Start and Stop in cogmote control it. With `Type=notify` and `NotifyAccess=all`
+(`uv run` starts Python as a child process), `systemctl start` waits until the game
+loop is about to play: mxbiflow then sends `READY=1`, or, when the run does not start,
+its reason as `STATUS=` before it exits with status 1 (`mxbiflow.utils.systemd`).
+Without `NOTIFY_SOCKET` it sends nothing. SIGTERM ends the game loop like the quit
+command, so a stopped run is still ended and uploaded; before the game loop plays it
+ends the process.
 
 ## Hardware configuration
 
 The rig hardware (screen size, rewarders, detectors, eye trackers; the
 `MXBIModel` in `mxbiflow.driver`) belongs to the device, not to an experiment.
-cogmote keeps named hardware presets per device and sends the current one
-under `hardware` in the device config. A run from cogmote uses that preset as
-it is and writes no copy (`mxbiflow.cogsoma.config.hardware_config`); without a preset
-the run does not start. A local run reads the experiment's own
-`config/mxbi.json`, which the wizard's MXBI panel edits. The device name in
-cogmote names the rig in report and CogMatrix session titles.
+cogmote keeps named hardware presets per device and sends the current one as
+`hardware`. In a local run it is in `config/run.json`, which the wizard's device
+panel edits. The device name in cogmote names the rig in report and CogMatrix
+session titles.
 
 The speaker's frequency response table is part of it: `frequency_response_table`
 maps a tone frequency to a master volume, entered as a table in the preset, and
 stages read it from `mxbi.aplayer.frequency_response_table`. Without a table that
-is `None`, and tones play at the volume of their unit. In a local run the table
-comes from `~/.config/mxbi/frequency_response_table.json` instead.
+is `None`, and tones play at the volume of their unit. The panels of a
+local run take the table from `~/.config/mxbi/frequency_response_table.json` when that
+file exists.
 
 ## Experiment manifest and stage configurations
 
 `--manifest` (`uv run main.py --manifest`) prints the experiment's manifest as
 JSON and exits without a window, hardware or run. Deploying writes it to the
-experiment's entry, and cogmote reads it for the settings forms, stage and level
-choices, titles and the stage editor. It holds `manifest_version`,
-`framework: mxbiflow`, the name and version from `pyproject.toml`, the settings
-with their JSON Schemas (`hardware` with scope `device`, `session` with scope
-`run`), and the stages in registration order with their title, description, levels, stage
-configuration schema and `config.json` template.
+experiment's entry, and cogmote reads it for its pickers and editors. It holds
+`manifest_version`, `framework: mxbiflow`, the name and version from
+`pyproject.toml`, the JSON Schemas of `session` and `hardware`, and the stages in
+registration order with their name, title, description, levels, configuration schema
+and template, the default in `config.json`. The schemas are as pydantic writes them,
+with `$ref`.
 
 ## What an experiment gets by default
 
@@ -349,7 +375,7 @@ class TouchscreenTraining(Scene):
 ```
 
 `StageConfig[LevelT]` gives each stage its fixed fields plus
-`levels: tuple[LevelT, ...]`, marked `x-mxbi-levels` in the schema. A level is a
+`levels: tuple[LevelT, ...]`. A level is a
 `StageLevel` with the fields you add; its `id` is 1, 2, 3, … in order, anything else is
 refused, and `config.level(2)` returns a level:
 
@@ -358,16 +384,15 @@ refused, and `config.level(2)` returns a level:
 ```
 
 `config.json` maps `"default"` to the stage configuration and nothing else: an
-animal's own defaults are in its configuration (`AnimalConfig.stages`), and a
+animal's own defaults are in its configuration (`SubjectConfig.stages`), and a
 template with other entries is refused. They hold only the fields that differ
 and are merged over the default before validation:
 `for_animal(TouchConfig, TouchscreenTraining.config_document(), name)`.
 Levels merge by `id`, so `{"levels": [{"id": 2, "target_size": 0.35}]}` changes one field of
 level 2; every other list is replaced as a whole.
 A stage without levels may use any pydantic model as `config_model`.
-`config_document()` returns the default cogmote sent for the stage with the
-run's configuration (`stages` in the experiment configuration), else the
-template's, with each animal's own defaults for the stage under its name, as
+`config_document()` returns under `"default"` the stage's configuration in the
+run's `stage_configs`, else the template's, with each animal's own defaults for the stage under its name, as
 `set_stage_config` last changed them.
 
 ## CogMatrix sessions
@@ -390,7 +415,7 @@ A recorded run is recorded by the rig itself, with the CogMatrix token
 cogmoteGO serves on loopback (`mxbiflow.cogsoma.archive.cogmatrix_sync`). When the game
 loop starts, mxbiflow creates the session with `create_from_device`, using:
 
-- every subject of the cogmote experiment config;
+- every subject of the configuration;
 - the protocol picked in cogmote and the experiment repository's git version
   as its implementation;
 - the operator from the config.
@@ -425,8 +450,8 @@ CogMatrix does not interpret it, and new protocols need no `tracks_progress`.
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
 has it, so a run that started offline or whose uploads failed is completed in
 the background of the next run. A run that cannot be recorded does not start:
-a configuration without an experiment or CogMatrix section, or an experiment
-without a git version refuses the run.
+a configuration without a protocol, repository, operator or CogMatrix
+address, or an experiment without a git version refuses the run.
 
 The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each
@@ -436,8 +461,7 @@ run's record, so the next start records it once the device exists.
 
 ## Camera recording
 
-With **Record the camera** on in the device's cogmote configuration
-(`recording.record_camera`), the rig records its own camera during the game
+With `record_camera` on in the session's configuration, the rig records its own camera during the game
 loop of a run from cogmote (`mxbiflow.cogsoma.archive.camera_recording`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
 recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
@@ -456,7 +480,7 @@ An experiment that declares `cogmatrix_session=None` is not in CogMatrix, so its
 stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
-start minus `recording.capture_latency_ms`, the delay from the camera to MediaMTX,
+start minus `capture_latency_ms`, the delay from the camera to MediaMTX,
 measured once by filming a millisecond clock.
 
 The exports wait in the run's record under `.mxbiflow/state/cogmatrix/`, on top of

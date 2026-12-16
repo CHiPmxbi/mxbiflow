@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...models.animal import AnimalConfig
+from ...models.subject import Subject, SubjectConfig
 from .card import CardFrame
 
 # stage_name -> {animal_name -> [level_ids]}
@@ -19,10 +19,11 @@ StageLevelTables = dict[str, dict[str, list[int]]]
 
 
 class AnimalOption(NamedTuple):
-    """An animal the wizard offers, from ``db.json``."""
+    """An animal the wizard offers; ``id`` is its CogMatrix ID, absent offline."""
 
     name: str
     rfid_tag: str
+    id: str | None = None
 
 
 class AnimalCard(CardFrame):
@@ -39,18 +40,16 @@ class AnimalCard(CardFrame):
         self.customContextMenuRequested.connect(self._on_context_menu)
 
         self._stage_level_tables = stage_level_tables
-        self._stage_order: tuple[str, ...] = ()
         self._stages: dict[str, dict[str, Any]] = {}
 
-        self._animal_tags = [animal.rfid_tag for animal in animals]
-        self._animal_names = [animal.name for animal in animals]
+        self._animals = list(animals)
 
         layout = QFormLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
 
         label_animal_name = QLabel("animal", self)
         self.combo_animal_name = QComboBox(self)
-        self.combo_animal_name.addItems(self._animal_names)
+        self.combo_animal_name.addItems([animal.name for animal in self._animals])
         self.combo_animal_name.currentIndexChanged.connect(self._on_animal_changed)
         layout.addRow(label_animal_name, self.combo_animal_name)
 
@@ -100,10 +99,12 @@ class AnimalCard(CardFrame):
         self.line_animal_id.setText(self.rfid_tag())
 
     def rfid_tag(self) -> str:
+        animal = self._animal()
+        return animal.rfid_tag if animal is not None else ""
+
+    def _animal(self) -> AnimalOption | None:
         index = self.combo_animal_name.currentIndex()
-        if index < 0 or index >= len(self._animal_tags):
-            return ""
-        return self._animal_tags[index]
+        return self._animals[index] if 0 <= index < len(self._animals) else None
 
     def animal_name(self) -> str:
         return self.combo_animal_name.currentText()
@@ -114,27 +115,32 @@ class AnimalCard(CardFrame):
         action.triggered.connect(lambda _checked=False: self.remove_requested.emit())
         menu.exec(self.mapToGlobal(pos))
 
-    def load_config(self, config: AnimalConfig) -> None:
-        self._stage_order = config.stage_order
+    def load_config(self, subject: Subject) -> None:
         # Not edited in the wizard; kept so saving does not drop them (#307).
-        self._stages = config.stages
+        self._stages = subject.config.stages
         # A saved animal no longer offered stays visible, so saving can refuse it.
-        if config.name and self.combo_animal_name.findText(config.name) < 0:
-            self._animal_tags.append(config.rfid_tag)
-            self.combo_animal_name.addItem(config.name)
-        self.combo_animal_name.setCurrentText(config.name)
-        self.combo_stage.setCurrentText(config.stage)
-        self.combo_level.setCurrentText(str(config.level))
+        if self.combo_animal_name.findText(subject.name) < 0:
+            self._animals.append(
+                AnimalOption(subject.name, subject.rfid_tag, subject.id)
+            )
+            self.combo_animal_name.addItem(subject.name)
+        self.combo_animal_name.setCurrentText(subject.name)
+        self.combo_stage.setCurrentText(subject.config.stage)
+        self.combo_level.setCurrentText(str(subject.config.level))
 
     @property
-    def result(self) -> AnimalConfig:
-        return AnimalConfig(
-            rfid_tag=self.rfid_tag(),
-            name=self.animal_name(),
-            stage=self.combo_stage.currentText(),
-            level=int(self.combo_level.currentText())
-            if self.combo_level.currentText()
-            else 0,
-            stage_order=self._stage_order,
-            stages=self._stages,
+    def result(self) -> Subject | None:
+        """The card's subject, ``None`` when no animal is chosen."""
+        animal = self._animal()
+        if animal is None:
+            return None
+        return Subject(
+            id=animal.id,
+            name=animal.name,
+            rfid_tag=animal.rfid_tag,
+            config=SubjectConfig(
+                stage=self.combo_stage.currentText(),
+                level=int(self.combo_level.currentText() or 0),
+                stages=self._stages,
+            ),
         )

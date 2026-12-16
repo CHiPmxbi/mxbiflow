@@ -23,13 +23,31 @@ class Scene(ABC):
     config_template: ClassVar[Path | None] = None
 
     @classmethod
+    def template(cls) -> dict[str, Any] | None:
+        """Return the default in the stage's ``config.json``, ``None`` without one.
+
+        Raises ``ValueError`` for a file with other entries: a subject's own
+        defaults belong in its ``SubjectConfig.stages`` (#307).
+        """
+        if cls.config_template is None:
+            return None
+        document = json.loads(cls.config_template.read_text(encoding="utf-8"))
+        extra = sorted(set(document) - {DEFAULT_KEY})
+        if extra:
+            raise ValueError(
+                f"{cls.config_template} has entries {', '.join(extra)}; a subject's "
+                "own defaults belong in its SubjectConfig.stages"
+            )
+        if DEFAULT_KEY not in document:
+            raise ValueError(f"{cls.config_template} has no {DEFAULT_KEY!r} entry")
+        return document[DEFAULT_KEY]
+
+    @classmethod
     def level_ids(cls) -> list[int]:
         """Return the stage's levels: its template's, else those of ``level_table``."""
-        if cls.config_template is not None:
-            document = json.loads(cls.config_template.read_text(encoding="utf-8"))
-            default = document.get(DEFAULT_KEY, {})
-            if LEVELS_KEY in default:
-                return [row["id"] for row in default[LEVELS_KEY]]
+        template = cls.template()
+        if template is not None and LEVELS_KEY in template:
+            return [row["id"] for row in template[LEVELS_KEY]]
         return cls.level_table.get(DEFAULT_KEY, [])
 
     @classmethod
@@ -38,28 +56,13 @@ class Scene(ABC):
     ) -> dict[str, Any]:
         """Return this stage's default for a run configured with ``stage_configs``.
 
-        It is the default of the document cogmote sent for this stage, else of the
-        stage's ``config.json`` template. Raises ``ValueError`` for a document with
-        entries besides the default: an animal's own defaults belong in its
-        ``AnimalConfig.stages`` (#307).
+        It is the configuration given for this stage, else its template. Raises
+        ``ValueError`` when there is neither.
         """
-        document = stage_configs.get(cls.name())
-        if document is None:
-            if cls.config_template is None:
-                raise ValueError(f"stage {cls.name()} has no config template")
-            document = json.loads(cls.config_template.read_text(encoding="utf-8"))
-        extra = sorted(set(document) - {DEFAULT_KEY})
-        if extra:
-            raise ValueError(
-                f"the configuration of stage {cls.name()} has entries "
-                f"{', '.join(extra)}; an animal's own defaults belong in its "
-                "AnimalConfig.stages"
-            )
-        if DEFAULT_KEY not in document:
-            raise ValueError(
-                f"the configuration of stage {cls.name()} has no {DEFAULT_KEY!r} entry"
-            )
-        return dict(document[DEFAULT_KEY])
+        config = stage_configs.get(cls.name(), cls.template())
+        if config is None:
+            raise ValueError(f"stage {cls.name()} has no config template")
+        return dict(config)
 
     @classmethod
     def config_document(cls) -> dict[str, Any]:

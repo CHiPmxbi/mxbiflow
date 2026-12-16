@@ -4,9 +4,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
+from subjects import make_subject
+
 from mxbiflow.driver import MXBIModel
 from mxbiflow.infra.data_logger import DataLogger, DataLoggerType
-from mxbiflow.models.animal import Animal, AnimalConfig, StageState
+from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import (
     RuntimeStateStore,
     Session,
@@ -16,7 +18,7 @@ from mxbiflow.models.session import (
 
 
 def make_session(*, session_id: int = 7) -> Session:
-    animal_config = AnimalConfig(
+    animal_config = make_subject(
         rfid_tag="rfid-1",
         name="animal-1",
         stage="stage-1",
@@ -25,14 +27,14 @@ def make_session(*, session_id: int = 7) -> Session:
     return Session(
         config=SessionConfig(
             unknown_animal_as=animal_config.name,
-            animals=(animal_config,),
+            subjects=(animal_config,),
         ),
         mxbi_config=MXBIModel(),
         state=SessionState(
             session_id=session_id,
             animals={
                 animal_config.name: Animal(
-                    config=animal_config,
+                    subject=animal_config,
                     current_stage_name=stage.stage_name,
                     stages={stage.stage_name: stage},
                 )

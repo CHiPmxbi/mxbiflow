@@ -1,0 +1,22 @@
+"""Subjects for tests."""
+
+from typing import Any
+
+from mxbiflow.models.subject import Subject, SubjectConfig
+
+
+def make_subject(
+    name: str,
+    rfid_tag: str,
+    *,
+    stage: str = "idle",
+    level: int = 0,
+    stages: dict[str, dict[str, Any]] | None = None,
+    id: str | None = None,
+) -> Subject:
+    return Subject(
+        id=id,
+        name=name,
+        rfid_tag=rfid_tag,
+        config=SubjectConfig(stage=stage, level=level, stages=stages or {}),
+    )

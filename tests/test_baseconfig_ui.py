@@ -1,4 +1,3 @@
-import json
 import os
 import tempfile
 import unittest
@@ -11,9 +10,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.database import MXBIDatabase
+from mxbiflow.models.session import SessionConfig
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
 
@@ -41,31 +42,29 @@ class BaseConfigTests(unittest.TestCase):
         self._temporary_directory.cleanup()
 
     def test_panel_edits_the_experiment_config(self) -> None:
-        config_path = get_mxbi_config_path()
-        self.assertEqual(
-            config_path, Path(self._temporary_directory.name) / "config" / "mxbi.json"
-        )
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(
-            '{"mxbi_id": "outdated", "screen_size": [1024, 600]}', encoding="utf-8"
-        )
+        path = get_run_config_path()
+        Configuration(
+            session=SessionConfig(note="kept"),
+            hardware=MXBIModel(screen_size=(640, 480)),
+        ).write(path)
 
         panel = MXBIPanel()
         QTest.mouseClick(panel.save_button, Qt.MouseButton.LeftButton)
 
-        saved = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertNotIn("mxbi_id", saved)
+        saved = Configuration.read(path)
+        self.assertEqual(saved.hardware.screen_size, (640, 480))
+        self.assertEqual(saved.session.note, "kept")
         panel.close()
 
-    def test_missing_mxbi_config_is_written_on_continue(self) -> None:
-        # Regression: on a fresh machine without config/mxbi.json, the
+    def test_a_missing_configuration_is_written_on_continue(self) -> None:
+        # Regression: on a fresh machine without config/run.json, the
         # wizard must be able to generate a default config instead of
         # crashing on required fields.
         panel = MXBIPanel()
-        config_path = get_mxbi_config_path()
+        config_path = get_run_config_path()
         self.assertFalse(config_path.exists())
         panel.continue_button.click()
-        MXBIModel.model_validate_json(config_path.read_text(encoding="utf-8"))
+        Configuration.read(config_path)
         panel.close()
 
     def test_legacy_database_options_are_ignored(self) -> None:

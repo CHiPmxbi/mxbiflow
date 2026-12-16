@@ -1,16 +1,15 @@
 """A run from cogmote: the cogmote source of a run (#286, #301, #309).
 
-The experiment and the hardware come only from the device configuration cogmote
-composed: the file ``--config`` names, so the run works as a systemd user
-service that cogmote starts and stops, or cogmote's answer to the panels' last
-save. The run reads it once and never asks cogmoteGO for it (#334). When it is
-missing, has no experiment, hardware preset or device name, or cannot start a
-run, such as for an unknown stage, the refusal is sent as a critical
-notification and exits with status 1. Each subject starts from the configuration
-cogmote sent: its stage, level and own defaults; nothing is kept locally. A
-completed run writes every subject's configuration back to cogmote as the first
-step after it (:mod:`mxbiflow.cogsoma.config.subject_configs`, #307); an aborted
-or crashed run writes nothing back.
+The configuration has a ``cogmote`` section
+(:class:`~mxbiflow.cogsoma.dto.cogmote.CogmoteSection`): it is the file
+``--config`` names, so the run works as a systemd user service that cogmote
+starts and stops, or cogmote's answer to the panels' last save. The run reads it
+once and never asks cogmoteGO for it (#334). When it cannot start a run, the
+refusal is sent as a critical notification and exits with status 1. Each subject
+starts from the configuration cogmote sent; nothing is kept locally. A completed
+run writes every subject's configuration back to cogmote as the first step after
+it (:mod:`mxbiflow.cogsoma.config.subject_configs`, #307); an aborted or crashed
+run writes nothing back.
 
 Around the run it does the CogSoma work: it clears the last run's trials,
 reports the run start, creates the CogMatrix session when the experiment
@@ -34,19 +33,20 @@ step (:mod:`mxbiflow.cogsoma.report.run_end`). The report is sent when the sessi
 config's ``send_email`` asks for it, however the run ended.
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from threading import Thread
 from typing import Any
 
 from ..bootstrap import RunConfig
+from ..core.configuration import Configuration
 from ..core.context import MXBIFlow, get_mxbiflow
 from ..core.path import get_base_path
 from ..errors import RunRefused
 from ..infra.post_processing import run_summary
 from ..models.session import Session
-from ..scene import SceneManager
 from ..ui.run_end_screen import show_run_end
 from ..utils.logger import logger
 from .archive.camera_recording import (
@@ -56,13 +56,12 @@ from .archive.camera_recording import (
 )
 from .archive.cogmatrix_sync import CogMatrixSync
 from .config.cogmote_config import (
-    DeviceConfig,
-    cogmote_operator_name,
-    experiment_config,
+    CogMatrixTarget,
+    cogmatrix_target,
+    cogmote_section,
+    subject_ids,
 )
-from .config.hardware_config import cogmote_device_name, cogmote_hardware_config
 from .config.manifest import experiment_name
-from .config.session_conversion import session_config_from_experiment
 from .config.subject_configs import SubjectWriteBack
 from .dto.cogmatrix import CogMatrixSession
 from .live.remote_control import RemoteControl
@@ -78,69 +77,56 @@ from .report.run_end import (
 from .report.session_report import build_session_report, deliver_session_report
 
 
-def cogmote_run_config(
-    stages: Sequence[str],
-    config: Mapping[str, object],
-    *,
-    uploads_results: bool = False,
-) -> tuple[RunConfig, SubjectWriteBack]:
-    """Return the configuration of a run from cogmote and where it writes back.
+@dataclass(frozen=True)
+class Recording:
+    """A run the experiment wants in CogMatrix, and what it is recorded with."""
 
-    ``config`` is the device configuration. The experimenter is its operator, the
-    person who last saved the configuration in cogmote, for whom cogmote creates the
-    CogMatrix session (#318). The run publishes its trials and takes remote commands
-    through cogmoteGO. Raises
-    :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` or
-    :class:`~mxbiflow.infra.hardware_config.HardwareConfigError` when it has no
-    experiment, configuration ID, hardware preset or device name, or one that cannot
-    start a run.
-    """
-    hardware = cogmote_hardware_config(config)
-    device_name = cogmote_device_name(config)
-    experiment = experiment_config(config)
-    session = session_config_from_experiment(
-        experiment,
-        experimenter=cogmote_operator_name(config) or "auto",
-        stages=stages,
-    )
-    run = RunConfig(
-        session=session,
-        hardware=hardware,
-        device_name=device_name,
-        uploads_results=uploads_results,
-        trial_publisher=TrialPublisher,
-        remote_control=RemoteControl,
-    )
-    return run, SubjectWriteBack.of(config, experiment)
+    declaration: CogMatrixSession
+    target: CogMatrixTarget
 
 
 class CogmoteRun:
     """A run from cogmote: configured by it, reported to cogmote and CogMatrix.
 
-    ``device_config`` is the configuration cogmote composed for this run.
-    ``cogmatrix_session`` is the experiment's declaration that the run is
-    recorded in CogMatrix; without it no session is created. A run started by
-    hand with the operator signed in is the same run, after the panels saved
-    the configuration (:mod:`mxbiflow.cogsoma.rig`, #318). Raises what
-    :func:`cogmote_run_config` raises.
+    ``configuration`` has a ``cogmote`` section. ``cogmatrix_session`` is the
+    experiment's declaration that the run is recorded in CogMatrix; without it no
+    session is created. A run started by hand with the operator signed in is the
+    same run, after the panels saved the configuration
+    (:mod:`mxbiflow.cogsoma.rig`, #318). Raises
+    :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when the
+    section is invalid, a subject has no CogMatrix ID, or a run to record lacks
+    what CogMatrix needs.
     """
 
     def __init__(
         self,
-        scene_manager: SceneManager,
+        configuration: Configuration,
         *,
-        device_config: DeviceConfig,
         cogmatrix: CogMatrixSync,
         cogmatrix_session: CogMatrixSession | None,
     ) -> None:
-        self.config, self._write_back = cogmote_run_config(
-            list(scene_manager.scenes),
-            device_config,
-            uploads_results=cogmatrix_session is not None,
+        cogmote = cogmote_section(configuration)
+        session = configuration.session
+        self._write_back = SubjectWriteBack(
+            configuration_id=cogmote.configuration_id,
+            subject_ids=subject_ids(session),
         )
-        self._device_config = device_config
+        self._recording = (
+            None
+            if cogmatrix_session is None
+            else Recording(
+                declaration=cogmatrix_session, target=cogmatrix_target(session, cogmote)
+            )
+        )
+        self.config = RunConfig(
+            session=session,
+            hardware=configuration.hardware,
+            device_name=cogmote.device_name,
+            uploads_results=cogmatrix_session is not None,
+            trial_publisher=TrialPublisher,
+            remote_control=RemoteControl,
+        )
         self._cogmatrix = cogmatrix
-        self._cogmatrix_session = cogmatrix_session
         self._session: Session | None = None
         self._camera: CameraRecording | None = None
 
@@ -152,9 +138,8 @@ class CogmoteRun:
         try:
             self._camera = _start_recording(
                 session,
-                device_config=self._device_config,
                 cogmatrix=self._cogmatrix,
-                cogmatrix_session=self._cogmatrix_session,
+                recording=self._recording,
             )
         except RunRefused as error:
             _abort_unstarted_run(self._cogmatrix, session, str(error))
@@ -191,13 +176,12 @@ def reported_to_cogmote() -> Iterator[None]:
 def _start_recording(
     session: Session,
     *,
-    device_config: DeviceConfig,
     cogmatrix: CogMatrixSync,
-    cogmatrix_session: CogMatrixSession | None,
+    recording: Recording | None,
 ) -> CameraRecording | None:
     """Create the CogMatrix session; return the recording camera, None without one."""
-    if cogmatrix_session is not None:
-        cogmatrix.start(session, cogmatrix_session, device_config=device_config)
+    if recording is not None:
+        cogmatrix.start(session, recording.declaration, target=recording.target)
     # Earlier runs' uploads, recordings among them, must not delay this one.
     Thread(target=cogmatrix.retry_pending, name="cogmatrix-retry", daemon=True).start()
     if not session.config.record_camera:

@@ -13,8 +13,8 @@ All shortcuts are registered centrally in
 | `l` | Simulate the current animal leaving | Only effective with a mock detector. |
 | `[` | Level down | Manually decreases the current animal's current stage level; requires a current animal. |
 | `]` | Level up | Manually increases the current animal's current stage level; requires a current animal. |
-| `,` | Previous stage | Moves to the previous stage in the current animal's configured `stage_order` list; no-op when unavailable. |
-| `.` | Next stage | Moves to the next stage in the current animal's configured `stage_order` list; no-op when unavailable. |
+| `,` | Previous stage | Moves to the previous stage in the session's `stage_order` list; no-op when unavailable. |
+| `.` | Next stage | Moves to the next stage in the session's `stage_order` list; no-op when unavailable. |
 
 The same actions are available remotely through cogmoteGO; see
 [remote-control.md](remote-control.md).

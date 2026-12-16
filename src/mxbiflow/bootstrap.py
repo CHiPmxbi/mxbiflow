@@ -14,7 +14,6 @@ from functools import partial
 from typing import Protocol
 
 from .commands import CommandRegistry
-from .core.config_store import ConfigStore
 from .core.context import MXBIFlow, TrialPublisher
 from .core.path import get_runtime_state_path
 from .driver import MXBI, MXBIModel
@@ -33,9 +32,7 @@ from .utils.logger import logger
 class RunConfig:
     """Everything a run is configured with, from one source.
 
-    ``store`` keeps the animals' configurations once the run completes
-    (:meth:`~mxbiflow.models.session.Session.save_animal_configs`); without one
-    they stay in memory. ``uploads_results`` lets the experiment name files to upload
+    ``uploads_results`` lets the experiment name files to upload
     with the run's results. ``trial_publisher`` and ``remote_control`` build
     the optional parts of the run: one reports each trial, the other runs
     commands from outside the rig; a run without them does neither.
@@ -44,7 +41,6 @@ class RunConfig:
     session: SessionConfig
     hardware: MXBIModel
     device_name: str
-    store: ConfigStore[SessionConfig] | None = None
     uploads_results: bool = False
     trial_publisher: Callable[[Session], TrialPublisher] | None = None
     remote_control: Callable[[CommandRegistry], RemoteControl] | None = None
@@ -110,7 +106,6 @@ def init_gameloop(
     session = init_session(
         config.session,
         config.hardware,
-        config_store=config.store,
         device_name=config.device_name,
     )
     session.set_stage_definitions(
@@ -125,10 +120,7 @@ def init_gameloop(
     )
     session.set_uploads_results(config.uploads_results)
 
-    animals_map = {
-        animal.config.rfid_tag: animal.config.name
-        for animal in session.animals.values()
-    }
+    animals_map = {animal.rfid_tag: animal.name for animal in session.animals.values()}
     detector_bridge = DetectorBridge(mxbi.detector, animals_map)
 
     return Game(
@@ -150,25 +142,23 @@ def init_session(
     session_config: SessionConfig,
     mxbi_config: MXBIModel,
     *,
-    config_store: ConfigStore[SessionConfig] | None = None,
     device_name: str = "mxbi",
 ) -> Session:
     store = RuntimeStateStore(get_runtime_state_path())
 
     animal_dict: dict[str, Animal] = {}
-    for animal_config in session_config.animals:
-        train_state = StageState(
-            stage_name=animal_config.stage,
-            initial_level=animal_config.level,
-            level=animal_config.level,
+    for subject in session_config.subjects:
+        stage = StageState(
+            stage_name=subject.config.stage,
+            initial_level=subject.config.level,
+            level=subject.config.level,
         )
-        animal_state = Animal(
-            config=animal_config,
-            current_stage_name=train_state.stage_name,
-            stages={train_state.stage_name: train_state},
-            own_defaults=dict(animal_config.stages),
+        animal_dict[subject.name] = Animal(
+            subject=subject,
+            current_stage_name=stage.stage_name,
+            stages={stage.stage_name: stage},
+            own_defaults=dict(subject.config.stages),
         )
-        animal_dict[animal_config.name] = animal_state
 
     session = Session(
         config=session_config,
@@ -177,7 +167,5 @@ def init_session(
         device_name=device_name,
     )
     session.set_session_store(store)
-    if config_store is not None:
-        session.set_config_store(config_store)
 
     return session

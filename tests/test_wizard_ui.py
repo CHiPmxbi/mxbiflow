@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QDialog
+from subjects import make_subject
 
 from mxbiflow.core.path import set_base_path
 from mxbiflow.ui.application import require_application
@@ -128,7 +129,6 @@ class AnimalCardTests(unittest.TestCase):
             QApplication([])
 
     def test_saving_keeps_the_animals_own_defaults(self) -> None:
-        from mxbiflow.models.animal import AnimalConfig
         from mxbiflow.ui.components.animal import AnimalCard, AnimalOption
 
         card = AnimalCard(
@@ -136,7 +136,7 @@ class AnimalCardTests(unittest.TestCase):
             [AnimalOption(name="Mira", rfid_tag="t1")],
             {"detect": {"default": [1, 2]}},
         )
-        config = AnimalConfig(
+        config = make_subject(
             rfid_tag="t1",
             name="Mira",
             stage="detect",

@@ -41,7 +41,7 @@ class MXBIPanel(QDialog):
 
     With a ``rig`` it shows who is signed in and lets the operator sign in and
     out (#318); signed in, it reads and saves cogmote's hardware preset instead
-    of ``config/mxbi.json``. Without one it uses the file only.
+    of ``config/run.json``. Without one it uses the file only.
     """
 
     _REWARDER_CARD_FACTORIES: ClassVar[dict[str, type[QWidget]]] = {

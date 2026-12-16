@@ -1,41 +1,35 @@
 """The experiment manifest that ``run_experiment --manifest`` prints (CHiPmxbi/mxbiflow#201).
 
-It describes what cogmote needs of an installed experiment: its framework, its settings
-with their JSON Schemas (the rig hardware configuration per device, #210, and the
-experiment configuration per run), and its stages in registration order with titles,
-levels, configuration schema and ``config.json`` template. It is written at deploy
-time, so building it touches no window, hardware or run.
+It describes what cogmote needs of an installed experiment: its framework, the JSON
+Schemas of a configuration's ``session`` and ``hardware``
+(:class:`~mxbiflow.core.configuration.Configuration`), and its stages in registration
+order with titles, levels, configuration schema and template, the default in
+``config.json``. The
+schemas are pydantic's, as they are. It is written at deploy time, so building it
+touches no window, hardware or run.
 """
 
-import json
 import tomllib
 from pathlib import Path
 from typing import Any
 
 from ...driver import MXBIModel
+from ...models.session import SessionConfig
 from ...models.stage_config import StageLevel
 from ...scene import Scene, SceneManager
 from ...scene.idle.idle import IDLE
-from ..dto.cogmote import experiment_config_schema
 from ..dto.manifest import (
     ExperimentManifest,
-    ManifestSetting,
-    SettingScope,
     StageManifest,
 )
-from ..dto.schema import inlined_json_schema
 
-MANIFEST_VERSION = 2
+MANIFEST_VERSION = 3
 
 
 def experiment_manifest(
     scene_manager: SceneManager, base_path: Path
 ) -> ExperimentManifest:
-    """Return the manifest of the experiment at ``base_path`` with its registered stages.
-
-    The run settings declare each subject's configuration with the stages'
-    schemas, every field optional, for its own defaults (#307).
-    """
+    """Return the manifest of the experiment at ``base_path`` with its registered stages."""
     project = _project(base_path)
     stages = tuple(
         stage_manifest(scene)
@@ -47,24 +41,8 @@ def experiment_manifest(
         framework="mxbiflow",
         name=project["name"],
         version=project["version"],
-        settings=(
-            ManifestSetting(
-                key="hardware",
-                scope=SettingScope.DEVICE,
-                config_schema=inlined_json_schema(MXBIModel),
-            ),
-            ManifestSetting(
-                key="session",
-                scope=SettingScope.RUN,
-                config_schema=experiment_config_schema(
-                    {
-                        stage.name: stage.config_schema
-                        for stage in stages
-                        if stage.config_schema is not None
-                    }
-                ),
-            ),
-        ),
+        session=SessionConfig.model_json_schema(),
+        hardware=MXBIModel.model_json_schema(),
         stages=stages,
     )
 
@@ -87,13 +65,9 @@ def stage_manifest(scene: type[Scene]) -> StageManifest:
         description=scene.description,
         levels=tuple(StageLevel(id=id) for id in scene.level_ids()),
         config_schema=(
-            inlined_json_schema(scene.config_model)
+            scene.config_model.model_json_schema()
             if scene.config_model is not None
             else None
         ),
-        template=(
-            json.loads(scene.config_template.read_text(encoding="utf-8"))
-            if scene.config_template is not None
-            else None
-        ),
+        template=scene.template(),
     )

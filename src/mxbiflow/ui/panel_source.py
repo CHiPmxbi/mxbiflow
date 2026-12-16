@@ -1,19 +1,23 @@
 """Where the wizard's panels read and save their configuration (#318).
 
 A run started by hand goes through the same two panels whether it is offline or
-connected to cogmote. Offline they use the experiment's own files
+connected to cogmote. Offline they use the experiment's own file
 (:class:`LocalPanelSource`). Once the operator signs in at the rig, a
 :class:`Rig` hands them cogmote instead
 (:class:`mxbiflow.cogsoma.rig.CogmotePanelSource`); the core never imports it.
 """
 
+from collections.abc import Mapping
 from typing import Protocol
 
+from pydantic import BaseModel
 from PySide6.QtWidgets import QWidget
 
-from ..core.config_store import ConfigStore
-from ..core.path import get_config_session_path, get_database_path, get_mxbi_config_path
+from ..core.config_store import ConfigStore, InvalidConfigError
+from ..core.configuration import Configuration
+from ..core.path import get_database_path, get_run_config_path
 from ..driver import MXBIModel
+from ..driver.audioplayer.frequency_response_table import FrequencyResponseTable
 from ..models.database import MXBIDatabase
 from ..models.session import SessionConfig
 from .components.animal import AnimalOption
@@ -91,15 +95,28 @@ class Rig(Protocol):
 
 
 class LocalPanelSource:
-    """The experiment's own files: ``config/mxbi.json``, ``config/session.json``, ``db.json``.
+    """The experiment's own ``config/run.json``, with the animals of ``db.json``.
+
+    The frequency response table comes from its own file, shared by the
+    experiments, when there is one.
 
     Raises :class:`~mxbiflow.core.config_store.InvalidConfigError` for a file
     that exists but cannot be read.
     """
 
     def __init__(self) -> None:
-        self._hardware = ConfigStore(get_mxbi_config_path(), MXBIModel)
-        self._session = ConfigStore(get_config_session_path(), SessionConfig)
+        self._path = get_run_config_path()
+        self._configuration = (
+            Configuration.read(self._path)
+            if self._path.exists()
+            else Configuration(session=SessionConfig(), hardware=MXBIModel())
+        )
+        try:
+            self._table = FrequencyResponseTable.from_file()
+        except ValueError as error:
+            raise InvalidConfigError(
+                f"the frequency response table is invalid: {error}"
+            ) from error
         self._database = ConfigStore(get_database_path(), MXBIDatabase).value
 
     @property
@@ -115,10 +132,14 @@ class LocalPanelSource:
         return ""
 
     def hardware(self) -> MXBIModel:
-        return self._hardware.value
+        return self._configuration.hardware
 
     def save_hardware(self, hardware: MXBIModel) -> None:
-        self._hardware.save(hardware)
+        if self._table is not None:
+            hardware = hardware.model_copy(
+                update={"frequency_response_table": self._table.root}
+            )
+        self._save({"hardware": hardware})
 
     def experimenters(self) -> list[str]:
         return list(self._database.experimenter)
@@ -129,7 +150,11 @@ class LocalPanelSource:
         )
 
     def session(self) -> SessionConfig:
-        return self._session.value
+        return self._configuration.session
 
     def save_session(self, config: SessionConfig) -> None:
-        self._session.save(config)
+        self._save({"session": config})
+
+    def _save(self, changed: Mapping[str, BaseModel]) -> None:
+        self._configuration = self._configuration.model_copy(update=changed)
+        self._configuration.write(self._path)

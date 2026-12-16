@@ -17,13 +17,16 @@ from cogmatrix import (
     SessionFileOutcome,
     UnregisteredDeviceError,
 )
-from pydantic import JsonValue
+from cogmatrix.resources.sessions import config_operator, device_subjects
 from test_session import make_session
 
 from mxbiflow.cogsoma.archive.camera_recording import CameraVideo, ExportError
 from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, UploadRecord
-from mxbiflow.cogsoma.config.cogmote_config import CogmoteConfigError
+from mxbiflow.cogsoma.config.cogmote_config import (
+    CogMatrixTarget,
+)
 from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
+from mxbiflow.cogsoma.dto.cogmote import OperatorIdentity
 from mxbiflow.cogsoma.report.run_end import (
     RunEnd,
     RunEndStep,
@@ -34,18 +37,14 @@ from mxbiflow.models.session import Session
 
 PROTOCOL = "44444444-4444-4444-8444-444444444444"
 REPOSITORY = "55555555-5555-4555-8555-555555555555"
-START: dict[str, JsonValue] = {"stage": "s", "level": 1}
-CONFIG: dict[str, JsonValue] = {
-    "device": {"code": "mxbi3", "name": "mxbi3", "kind": "mxbi"},
-    "animal": None,
-    "experiment": {
-        "protocol": {"id": PROTOCOL, "name": "Habituation"},
-        "repository": {"id": REPOSITORY, "name": "Lab S3"},
-        "subjects": [{"id": "a1", "name": "animal-1", "config": START}],
-    },
-    "operator": {"issuer": "https://id.example", "subject": "s-1", "name": "R"},
-    "cogmatrix": {"url": "https://matrix.example/api/graphql"},
-}
+SUBJECT = "66666666-6666-4666-8666-666666666666"
+TARGET = CogMatrixTarget(
+    url="https://matrix.example/api/graphql",
+    operator=OperatorIdentity(issuer="https://id.example", subject="s-1"),
+    protocol_id=UUID(PROTOCOL),
+    repository_id=UUID(REPOSITORY),
+    subject_ids=(UUID(SUBJECT),),
+)
 SUBJECT_CONFIGS = {"a1": {"stage": "s", "level": 2, "stages": {"s": {"p1": 0.4}}}}
 COGMATRIX_SESSION = CogMatrixSession()
 CODE = CodeVersion(
@@ -183,7 +182,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     ) -> Session:
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
@@ -235,7 +234,14 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         create = self.fake.calls[0][1]
         self.assertEqual(create["protocol_id"], UUID(PROTOCOL))
-        self.assertEqual(create["config"], CONFIG)
+        # What the CogMatrix client reads of a device configuration.
+        self.assertEqual(
+            [str(id) for id in device_subjects(create["config"])], [SUBJECT]
+        )
+        operator = config_operator(create["config"])
+        self.assertEqual(
+            (operator.issuer, operator.subject), ("https://id.example", "s-1")
+        )
         self.assertEqual(create["code"], CODE)
         self.assertEqual(self.fake.endpoints[0], "https://matrix.example/api/graphql")
         end = self.fake.calls[2][1]
@@ -268,34 +274,10 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_an_animal_that_is_not_a_subject_refuses_the_start(self) -> None:
-        config: dict[str, JsonValue] = {
-            **CONFIG,
-            "experiment": {
-                **CONFIG["experiment"],  # type: ignore[dict-item]
-                "subjects": [{"id": "b2", "name": "Kiwi", "config": START}],
-            },
-        }
-        session = make_session()
-        session.start(self.root / "data")
-
-        with self.assertRaisesRegex(CogmoteConfigError, "animal-1 not among.*Kiwi"):
-            self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=config)
-        self.assertEqual(self.names(), [])
-
-    def test_a_config_without_cogmatrix_refuses_the_start(self) -> None:
-        config: dict[str, JsonValue] = {"experiment": CONFIG["experiment"]}
-        session = make_session()
-        session.start(self.root / "data")
-
-        with self.assertRaisesRegex(CogmoteConfigError, "no experiment or cogmatrix"):
-            self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=config)
-        self.assertEqual(self.names(), [])
-
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        self.cogmatrix().start(session, COGMATRIX_SESSION, target=TARGET)
 
         self.assertEqual(self.names(), ["create", "upload_data"])
         self.assertEqual(self.data_calls()[0]["complete"], False)
@@ -491,7 +473,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         session.end()
         cogmatrix.finish(session, aborted=True)
 
@@ -503,7 +485,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         session.end()
         cogmatrix.finish(session, aborted=True)
 
@@ -561,7 +543,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_run_that_never_ended_is_ended_as_aborted_at_the_next_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        self.cogmatrix().start(session, COGMATRIX_SESSION, target=TARGET)
         session.set_current_animal("animal-1")
         DataLogger(session, animal="animal-1", stage="s", upload=True).save(
             {"trial": 1}
@@ -583,7 +565,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_run_that_died_before_any_result_ends_after_its_start(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        self.cogmatrix().start(session, COGMATRIX_SESSION, target=TARGET)
         # The process dies before any trial; the next start ends it as aborted.
 
         self.cogmatrix().retry_pending()
@@ -609,7 +591,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def run_named(self, cogmatrix: CogMatrixSync) -> Path:
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         path = self.named_file(session)
         session.end()
         cogmatrix.finish(session)
@@ -630,7 +612,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         self.named_file(session)
 
-        self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        self.cogmatrix().start(session, COGMATRIX_SESSION, target=TARGET)
 
         [record_dir] = list(self.state.iterdir())
         self.assertIn(
@@ -672,7 +654,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_crashed_run_uploads_its_named_files(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        self.cogmatrix().start(session, COGMATRIX_SESSION, target=TARGET)
         path = self.named_file(session)
         # The process dies here; there is no result.jsonl, only the named file.
 
@@ -690,7 +672,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session = make_session()
         session.start(self.root / "data")
         cogmatrix = self.cogmatrix()
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         self.named_file(session).unlink()
         kept = self.named_file(session, "kept.csv")
         session.end()
@@ -715,7 +697,7 @@ class CogMatrixSyncTests(unittest.TestCase):
                 session = make_session()
                 session.start(self.root / "data")
                 cogmatrix = self.cogmatrix()
-                cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+                cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
                 logger = DataLogger(
                     session,
                     animal="animal-1",
@@ -739,7 +721,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session = make_session()
         session.start(self.root / "data")
         cogmatrix = self.cogmatrix()
-        cogmatrix.start(session, COGMATRIX_SESSION, device_config=CONFIG)
+        cogmatrix.start(session, COGMATRIX_SESSION, target=TARGET)
         DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
         session.end()
 

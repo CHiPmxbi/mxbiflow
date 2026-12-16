@@ -6,8 +6,9 @@ file, ``MXBIFlow.upload_file``, and the session snapshot, which every recorded
 run uploads.
 
 The node writes as itself with the CogMatrix token cogmoteGO serves on loopback
-(``cogmatrix.auth.CogmoteTokenAuth``). The cogmote ``mxbi`` config names the
-endpoint, the protocol, the storage repository and the operator; all its
+(``cogmatrix.auth.CogmoteTokenAuth``). The run's configuration names the
+endpoint, the protocol, the storage repository and the operator
+(:class:`~mxbiflow.cogsoma.config.cogmote_config.CogMatrixTarget`); all its
 subjects are the session's subjects. CogMatrix links the session to the device
 of the token, which an administrator must have created; until then every sync
 fails with ``UnregisteredDeviceError`` and the record waits for the next start. Every step is kept in a local record under
@@ -59,14 +60,13 @@ from cogmatrix import (
 from cogmatrix.auth import CogmoteTokenAuth
 from cogmatrix.git import code_version
 from cogmatrix.transfer import STORAGE_TIMEOUT
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.path import get_base_path, get_internal_state_path
 from ...models.session import SNAPSHOT_ASSET, SUBJECT_CONFIGS_ASSET, Session
 from ...utils.logger import logger
-from ..config.cogmote_config import CogmoteConfigError, DeviceConfig
+from ..config.cogmote_config import CogMatrixTarget, CogmoteConfigError
 from ..dto.cogmatrix import CogMatrixSession
-from ..dto.cogmote import ExperimentSubject
 from ..report.run_end import (
     COGMATRIX_STEPS,
     RunEnd,
@@ -98,8 +98,7 @@ class UploadRecord(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    endpoint: str
-    config: DeviceConfig
+    target: CogMatrixTarget
     code: CodeVersion
     started_at: datetime
     title: str
@@ -159,24 +158,15 @@ class CogMatrixSync:
         session: Session,
         cogmatrix_session: CogMatrixSession,
         *,
-        device_config: DeviceConfig,
+        target: CogMatrixTarget,
     ) -> None:
         """Record the started run and create its CogMatrix session.
 
         ``cogmatrix_session`` is the experiment's declaration, so a run that
-        cannot be recorded does not start; ``device_config`` is the run's
-        configuration from cogmote. Raises
+        cannot be recorded does not start. Raises
         :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when
-        the configuration has no experiment or CogMatrix section, when the experiment has no git version, or when an animal of
-        the run is not a subject of the cogmote experiment.
+        the experiment has no git version.
         """
-        experiment = device_config.get("experiment")
-        cogmatrix = device_config.get("cogmatrix")
-        if not isinstance(experiment, dict) or not isinstance(cogmatrix, dict):
-            raise CogmoteConfigError(
-                "cannot record the run in CogMatrix: the cogmote config has no "
-                "experiment or cogmatrix section"
-            )
         try:
             code = code_version(get_base_path())
         except Exception as error:
@@ -186,17 +176,8 @@ class CogMatrixSync:
             ) from error
         if session.start_at is None or session.data_path is None:
             raise RuntimeError("Session is not started")
-        ids = [subject.name for subject in _subjects(device_config)]
-        strangers = sorted(set(session.animals) - set(ids))
-        if strangers:
-            raise CogmoteConfigError(
-                f"{', '.join(strangers)} not among the subjects of the cogmote "
-                f"experiment: {', '.join(ids)}"
-            )
-
         record = UploadRecord(
-            endpoint=str(cogmatrix["url"]),
-            config=device_config,
+            target=target,
             code=code,
             started_at=_milliseconds(session.start_at),
             title=(
@@ -276,14 +257,14 @@ class CogMatrixSync:
                 httpx.Client(
                     timeout=STORAGE_TIMEOUT, event_hooks={"response": [count_sent]}
                 ) as storage,
-                self._client_factory(record.endpoint, storage) as client,
+                self._client_factory(record.target.url, storage) as client,
             ):
                 if steps is not None:
                     steps.start(RunEndStep.END_SESSION)
                 if record.session_id is None:
                     created = client.sessions.create_from_device(
-                        record.config,
-                        protocol_id=_protocol_id(record.config),
+                        _device_config(record.target),
+                        protocol_id=record.target.protocol_id,
                         code=record.code,
                         started_at=record.started_at,
                         title=record.title,
@@ -316,12 +297,12 @@ class CogMatrixSync:
                 if steps is not None:
                     steps.done(
                         RunEndStep.END_SESSION,
-                        url=session_url(record.endpoint, record.session_id),
+                        url=session_url(record.target.url, record.session_id),
                     )
                 files = _result_files(record)
                 if steps is not None:
                     steps.start(RunEndStep.UPLOAD_RESULTS, done=0, total=len(files))
-                repository_id = _repository_id(record.config)
+                repository_id = record.target.repository_id
                 client.sessions.upload_data(
                     session_id,
                     files,
@@ -443,25 +424,12 @@ def _milliseconds(moment: datetime) -> datetime:
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
-def _experiment(config: dict[str, JsonValue]) -> dict[str, Any]:
-    experiment = config["experiment"]
-    assert isinstance(experiment, dict)
-    return experiment
-
-
-def _subjects(config: dict[str, JsonValue]) -> list[ExperimentSubject]:
-    return [
-        ExperimentSubject.model_validate(subject)
-        for subject in _experiment(config).get("subjects", [])
-    ]
-
-
-def _protocol_id(config: dict[str, JsonValue]) -> UUID:
-    return UUID(str(_experiment(config)["protocol"]["id"]))
-
-
-def _repository_id(config: dict[str, JsonValue]) -> UUID:
-    return UUID(str(_experiment(config)["repository"]["id"]))
+def _device_config(target: CogMatrixTarget) -> dict[str, Any]:
+    """The part of cogmote's former device configuration the CogMatrix client reads."""
+    return {
+        "operator": target.operator.model_dump(),
+        "experiment": {"subjects": [{"id": str(id)} for id in target.subject_ids]},
+    }
 
 
 def _save(record_dir: Path, record: UploadRecord) -> None:

@@ -38,8 +38,8 @@ curl -X POST http://127.0.0.1:9011/api/proxies/mxbiflow/requests \
 | --- | --- | --- |
 | `level_up` | | Level up the current animal's stage. |
 | `level_down` | | Level down; no-op at level 0. |
-| `next_stage` | | Next stage in the animal's `stage_order`. |
-| `prev_stage` | | Previous stage in the animal's `stage_order`. |
+| `next_stage` | | Next stage in the session's `stage_order`. |
+| `prev_stage` | | Previous stage in the session's `stage_order`. |
 | `switch_stage` | `stage`: one of the registered stages | Move the current animal to any registered stage. |
 | `reward` | `duration_ms`: 1–10000 | Give a manual reward on rewarder 0. |
 | `screenshot` | | Save a screenshot to the session screenshot directory. |

@@ -1,14 +1,12 @@
 """Stage configurations: fixed fields plus a level table (CHiPmxbi/mxbiflow#201).
 
 A stage's ``config.json`` maps ``"default"`` to the stage configuration. An
-animal's own defaults, its ``AnimalConfig.stages`` entry for the stage (#307),
+animal's own defaults, its ``SubjectConfig.stages`` entry for the stage (#307),
 hold only the fields that differ from the default and are merged over it before
 pydantic validates the result. ``levels``, the level table, is a list of rows
 with an ``id``; own defaults name only the rows they change, and rows merge by
-``id`` (#340). Every other list is replaced as a whole. cogmote's stage editor
-(cagelab/cogmote#427) generates its form from the stage schema in the manifest,
-where ``x-mxbi-levels`` marks the level table, and fields carry ``title``,
-``description`` and ``unit`` metadata.
+``id`` (#340). Every other list is replaced as a whole. cogmote edits the
+configuration as JSON, with the stage's schema from the manifest as help (#343).
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -16,8 +14,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
-
-from ..cogsoma.dto.schema import LEVELS_MARKER
 
 DEFAULT_KEY = "default"
 LEVELS_KEY = "levels"
@@ -39,7 +35,6 @@ class StageConfig[LevelT: StageLevel](BaseModel):
     levels: tuple[LevelT, ...] = Field(
         title="Levels",
         description="One row per level, difficulty increasing with the level",
-        json_schema_extra={LEVELS_MARKER: True},
     )
 
     @field_validator("levels")
@@ -73,11 +68,14 @@ def for_animal[T: BaseModel](
 def merge_overrides(
     default: Mapping[str, Any], override: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Merge a stage's ``override`` over its ``default``, the level table by row."""
+    """Merge a stage's ``override`` over its ``default``, the level table by row.
+
+    Raises ``ValueError`` for a level without an ``id``.
+    """
     merged = _merge(default, override)
     if LEVELS_KEY in default and LEVELS_KEY in override:
-        rows = {row["id"]: row for row in default[LEVELS_KEY]}
-        for row in override[LEVELS_KEY]:
+        rows = {row["id"]: row for row in _rows(default[LEVELS_KEY])}
+        for row in _rows(override[LEVELS_KEY]):
             rows[row["id"]] = _merge(rows.get(row["id"], {}), row)
         merged[LEVELS_KEY] = list(rows.values())
     return merged
@@ -99,6 +97,15 @@ def overrides_of(
         else:
             del overrides[LEVELS_KEY]
     return overrides
+
+
+def _rows(levels: Any) -> list[dict[str, Any]]:
+    """``levels`` as rows with an ``id``; raises ``ValueError`` for anything else."""
+    if isinstance(levels, list) and all(
+        isinstance(row, dict) and isinstance(row.get("id"), int) for row in levels
+    ):
+        return levels
+    raise ValueError(f"{LEVELS_KEY} must be a list of levels, each with an id")
 
 
 def _merge(default: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:

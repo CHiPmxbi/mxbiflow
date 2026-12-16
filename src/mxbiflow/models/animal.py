@@ -11,6 +11,8 @@ from pydantic import (
     field_serializer,
 )
 
+from .subject import Subject
+
 type ContextMap = dict[str, SerializeAsAny[BaseModel]]
 
 
@@ -34,29 +36,6 @@ class ContextState(BaseModel):
                 f"Expected {context_type.__name__}, got {type(context).__name__}"
             )
         return context
-
-
-class AnimalConfig(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    # An MXBI animal carries exactly one RFID tag (#300).
-    rfid_tag: str = Field(min_length=1)
-    name: str = "mock"
-    stage: str = "idle"
-    level: int = Field(default=0, ge=0)
-    # Ordered stage names for manual next/prev navigation; empty disables it.
-    stage_order: tuple[str, ...] = ()
-    # The animal's own defaults (#307): stage name to the fields of that
-    # stage's configuration that differ from the stage's default.
-    stages: dict[str, dict[str, Any]] = Field(default_factory=dict)
-
-    def with_start(
-        self, *, stage: str, level: int, stages: dict[str, dict[str, Any]]
-    ) -> AnimalConfig:
-        """The configuration the animal's next run starts from."""
-        return self.model_validate(
-            {**self.model_dump(), "stage": stage, "level": level, "stages": stages}
-        )
 
 
 class AnimalBaseInfo(BaseModel):
@@ -112,7 +91,7 @@ class AnimalSessionState(BaseModel):
 
 
 class Animal(ContextState):
-    config: AnimalConfig = Field(frozen=True, exclude=True)
+    subject: Subject = Field(frozen=True, exclude=True)
 
     trial_id: int = Field(default=0, ge=0)
     current_stage_name: str = "idle"
@@ -128,12 +107,12 @@ class Animal(ContextState):
     @computed_field
     @property
     def rfid_tag(self) -> str:
-        return self.config.rfid_tag
+        return self.subject.rfid_tag
 
     @computed_field
     @property
     def name(self) -> str:
-        return self.config.name
+        return self.subject.name
 
     @property
     def current_stage(self) -> StageState:
@@ -149,7 +128,7 @@ class Animal(ContextState):
             raise ValueError("Animal session is not started")
 
         return AnimalBaseInfo(
-            animal=self.config.name,
+            animal=self.subject.name,
             trial_id=self.trial_id,
             level=self.current_stage.level,
             level_trial_id=self.current_stage.level_trial_id,

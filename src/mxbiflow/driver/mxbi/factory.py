@@ -2,7 +2,6 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, Field
 
-from ...cogsoma.dto.schema import MAPPING_COLUMNS_MARKER
 from ..audioplayer.frequency_response_table import FrequencyResponseTable
 from ..detector import (
     BeambreakContinuousDetector,
@@ -46,11 +45,7 @@ class MXBIModel(BaseModel):
     frequency_response_table: dict[int, Annotated[int, Field(ge=0, le=100)]] = Field(
         default_factory=dict,
         title="Frequency response table",
-        description="Master volume for each tone frequency, for this rig's speaker",
-        json_schema_extra={
-            "propertyNames": {"pattern": "^[1-9][0-9]*$"},
-            MAPPING_COLUMNS_MARKER: ["Frequency (Hz)", "Master volume (%)"],
-        },
+        description="Tone frequency (Hz) to master volume (%), for this rig's speaker",
     )
 
 

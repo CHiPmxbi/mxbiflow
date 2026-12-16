@@ -1,0 +1,50 @@
+"""Report the start of a run to systemd (``Type=notify``, #343).
+
+cogmoteGO's ``systemctl start`` waits until the run is ready or has exited, and
+reads the reason of a refused run from the unit's status text. Outside a unit of
+that type there is no ``NOTIFY_SOCKET`` and nothing is sent.
+"""
+
+import os
+import select
+import socket
+
+from .logger import logger
+
+BARRIER_TIMEOUT_S = 5.0
+
+
+def notify_ready() -> None:
+    """The run accepted its configuration and is about to play."""
+    _notify("READY=1")
+
+
+def notify_failed(reason: str) -> None:
+    """The run does not start; ``reason`` becomes the unit's status text, on one line."""
+    _notify(f"STATUS={' '.join(reason.split())}")
+
+
+def _notify(message: str) -> None:
+    """Send ``message`` and wait until systemd has read it, also when the process exits next."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):  # an abstract socket
+        address = "\0" + address[1:]
+    read_end, write_end = os.pipe()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify_socket:
+            notify_socket.connect(address)
+            notify_socket.send(message.encode())
+            # systemd closes the pipe once it has read what came before it.
+            socket.send_fds(notify_socket, [b"BARRIER=1"], [write_end])
+        os.close(write_end)
+        write_end = -1
+        if not select.select([read_end], [], [], BARRIER_TIMEOUT_S)[0]:
+            logger.warning("systemd did not confirm %r", message)
+    except OSError:
+        logger.exception("cannot report %r to systemd", message)
+    finally:
+        os.close(read_end)
+        if write_end >= 0:
+            os.close(write_end)

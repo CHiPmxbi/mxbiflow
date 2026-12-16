@@ -7,11 +7,11 @@ from typing import Any
 from unittest.mock import patch
 
 from pydantic import BaseModel, ValidationError
+from subjects import make_subject
 
 from mxbiflow.bootstrap import init_session
-from mxbiflow.core.config_store import ConfigStore
 from mxbiflow.driver import MXBIModel
-from mxbiflow.models.animal import Animal, AnimalConfig, StageSnapshot, StageState
+from mxbiflow.models.animal import Animal, StageSnapshot, StageState
 from mxbiflow.models.session import (
     RuntimeState,
     RuntimeStateStore,
@@ -22,6 +22,7 @@ from mxbiflow.models.session import (
     SessionState,
 )
 from mxbiflow.models.stage_config import StageConfig, StageDefinition, StageLevel
+from mxbiflow.models.subject import Subject
 
 
 class ExampleContext(BaseModel):
@@ -37,24 +38,12 @@ class RecordingSnapshotStore(SessionSnapshotStore):
         self.snapshots.append(dict(snapshot))
 
 
-class RecordingConfigStore:
-    def __init__(self, config: SessionConfig) -> None:
-        self.value = config
-        self.saved: list[SessionConfig] = []
-
-    def save(self, data: SessionConfig | None = None) -> None:
-        if data is None:
-            return
-        self.value = data
-        self.saved.append(data)
-
-
 def make_session(
     *,
     stages: dict[str, dict[str, Any]] | None = None,
     uploads_results: bool = True,
 ) -> Session:
-    animal_config = AnimalConfig(
+    animal_config = make_subject(
         stages=stages or {},
         rfid_tag="rfid-1",
         name="animal-1",
@@ -62,21 +51,21 @@ def make_session(
         level=2,
     )
     stage = StageState(
-        stage_name=animal_config.stage,
-        initial_level=animal_config.level,
-        level=animal_config.level,
+        stage_name=animal_config.config.stage,
+        initial_level=animal_config.config.level,
+        level=animal_config.config.level,
     )
     animal = Animal(
-        config=animal_config,
+        subject=animal_config,
         current_stage_name=stage.stage_name,
         stages={stage.stage_name: stage},
-        own_defaults=dict(animal_config.stages),
+        own_defaults=dict(animal_config.config.stages),
     )
     config = SessionConfig(
         experimenter="tester",
         send_email=True,
         unknown_animal_as=animal_config.name,
-        animals=(animal_config,),
+        subjects=(animal_config,),
     )
     session = Session(
         config=config,
@@ -226,90 +215,39 @@ class RuntimeStateStoreTests(unittest.TestCase):
 
 
 class SessionModelTests(unittest.TestCase):
-    def test_animal_config_requires_one_rfid_tag(self) -> None:
+    def test_a_subject_requires_one_rfid_tag(self) -> None:
         for data in ({"name": "a"}, {"name": "a", "rfid_tag": ""}):
             with self.assertRaisesRegex(ValidationError, "rfid_tag"):
-                AnimalConfig.model_validate(data)
+                Subject.model_validate(data)
 
     def test_session_config_requires_a_configured_fallback_animal(self) -> None:
-        animal = AnimalConfig(rfid_tag="animal-1-tag", name="animal-1")
+        animal = make_subject(rfid_tag="animal-1-tag", name="animal-1")
 
         self.assertEqual(SessionConfig().unknown_animal_as, "")
         for name, message in [
             ("", "must be set"),
-            ("animal-2", "must match"),
+            ("animal-2", "'animal-2' is not one of the subjects: animal-1"),
         ]:
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
-                SessionConfig(unknown_animal_as=name, animals=(animal,))
+                SessionConfig(unknown_animal_as=name, subjects=(animal,))
 
-    def test_session_config_with_animals_returns_validated_copy(self) -> None:
-        animal = AnimalConfig(rfid_tag="animal-1-tag", name="animal-1")
-        replacement = animal.with_start(stage="stage_b", level=3, stages={})
-        config = SessionConfig(
-            experimenter="tester",
-            send_email=True,
-            note="note",
-            default_scene="default",
-            fault_fallback="fallback",
-            hide_cursor=True,
-            fullscreen=True,
-            unknown_animal_as=animal.name,
-            animals=(animal,),
+    def test_subjects_are_told_apart(self) -> None:
+        mira = make_subject("Mira", "t1", id="s1")
+        for other, message in (
+            (make_subject("Mira", "t2", id="s2"), "names must be unique.*Mira"),
+            (make_subject("Kiwi", "t1", id="s2"), "RFID tags must be unique.*t1"),
+            (make_subject("Kiwi", "t2", id="s1"), "IDs must be unique.*s1"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                SessionConfig(unknown_animal_as="Mira", subjects=(mira, other))
+        # Without CogMatrix no subject has an ID.
+        SessionConfig(
+            unknown_animal_as="Mira",
+            subjects=(make_subject("Mira", "t1"), make_subject("Kiwi", "t2")),
         )
-
-        updated = config.with_animals((replacement,))
-
-        self.assertEqual(updated.animals, (replacement,))
-        self.assertEqual(updated.experimenter, config.experimenter)
-        self.assertEqual(updated.reward_type, config.reward_type)
-        self.assertEqual(updated.send_email, config.send_email)
-        self.assertEqual(updated.note, config.note)
-        self.assertEqual(updated.default_scene, config.default_scene)
-        self.assertEqual(updated.fault_fallback, config.fault_fallback)
-        self.assertEqual(updated.hide_cursor, config.hide_cursor)
-        self.assertEqual(updated.fullscreen, config.fullscreen)
-        self.assertEqual(config.animals, (animal,))
-
-    def test_animal_config_stage_order_roundtrip(self) -> None:
-        config = AnimalConfig(
-            rfid_tag="tag",
-            name="animal-1",
-            stage="stage_a",
-            stage_order=("stage_a", "stage_b"),
-        )
-
-        parsed = AnimalConfig.model_validate_json(config.model_dump_json())
-
-        self.assertEqual(parsed.stage_order, ("stage_a", "stage_b"))
-        self.assertEqual(AnimalConfig(rfid_tag="tag").stage_order, ())
-
-    def test_animal_config_with_start_returns_validated_copy(self) -> None:
-        config = AnimalConfig(
-            rfid_tag="rfid-1",
-            name="animal-1",
-            stage="stage_a",
-            level=2,
-            stage_order=("stage_a", "stage_b"),
-        )
-
-        updated = config.with_start(
-            stage="stage_b", level=3, stages={"stage_b": {"reward_ms": 9}}
-        )
-
-        self.assertEqual(updated.stage, "stage_b")
-        self.assertEqual(updated.level, 3)
-        self.assertEqual(updated.stages, {"stage_b": {"reward_ms": 9}})
-        self.assertEqual(updated.rfid_tag, config.rfid_tag)
-        self.assertEqual(updated.name, config.name)
-        self.assertEqual(updated.stage_order, config.stage_order)
-        self.assertEqual(config.stage, "stage_a")
-        self.assertEqual(config.level, 2)
-
-        with self.assertRaises(ValidationError):
-            config.with_start(stage="stage_b", level=-1, stages={})
 
     def test_bootstrap_reuses_animal_config(self) -> None:
-        animal_config = AnimalConfig(
+        animal_config = make_subject(
             rfid_tag="rfid-1",
             name="animal-1",
             stage="vocalization_discriminate",
@@ -324,13 +262,13 @@ class SessionModelTests(unittest.TestCase):
             session = init_session(
                 SessionConfig(
                     unknown_animal_as=animal_config.name,
-                    animals=(animal_config,),
+                    subjects=(animal_config,),
                 ),
                 mxbi_config,
             )
         animal = session.animals["animal-1"]
 
-        self.assertIs(animal.config, session.config.animals[0])
+        self.assertIs(animal.subject, session.config.subjects[0])
         self.assertIs(session.mxbi_config, mxbi_config)
         self.assertEqual(animal.rfid_tag, "rfid-1")
         self.assertEqual(animal.name, "animal-1")
@@ -372,17 +310,17 @@ class SessionModelTests(unittest.TestCase):
 
         session.set_current_animal("animal-1")
         self.assertIs(session.require_current_animal(), animal)
-        self.assertEqual(animal.rfid_tag, animal.config.rfid_tag)
-        self.assertEqual(animal.name, animal.config.name)
+        self.assertEqual(animal.rfid_tag, animal.subject.rfid_tag)
+        self.assertEqual(animal.name, animal.subject.name)
         self.assertNotIn("rfid_tag", Animal.model_fields)
         self.assertNotIn("name", Animal.model_fields)
 
         with self.assertRaises(ValidationError):
             session.config.experimenter = "changed"  # type: ignore[misc]
         with self.assertRaises(ValidationError):
-            animal.config = AnimalConfig(rfid_tag="tag")  # type: ignore[misc]
+            animal.subject = make_subject("other", "tag")  # type: ignore[misc]
         with self.assertRaises(ValidationError):
-            animal.config.name = "changed"  # type: ignore[misc]
+            animal.subject.name = "changed"  # type: ignore[misc]
 
     def test_snapshot_has_only_config_and_state_at_the_top_level(self) -> None:
         session = make_session()
@@ -400,14 +338,16 @@ class SessionModelTests(unittest.TestCase):
         self.assertNotIn("unknown_animal_fallback", config)
         self.assertNotIn("unknown_animal_fallback_animal", config)
         self.assertEqual(
-            config["animals"][0],
+            config["subjects"][0],
             {
-                "rfid_tag": "rfid-1",
+                "id": None,
                 "name": "animal-1",
-                "stage": "vocalization_discriminate",
-                "level": 2,
-                "stage_order": [],
-                "stages": {},
+                "rfid_tag": "rfid-1",
+                "config": {
+                    "stage": "vocalization_discriminate",
+                    "level": 2,
+                    "stages": {},
+                },
             },
         )
         self.assertEqual(animal["rfid_tag"], "rfid-1")
@@ -571,21 +511,21 @@ class SessionModelTests(unittest.TestCase):
     def test_participant_snapshots_are_synchronized(self) -> None:
         with TemporaryDirectory() as directory:
             session = make_session()
-            second_config = AnimalConfig(
+            second_config = make_subject(
                 rfid_tag="rfid-2",
                 name="animal-2",
                 stage="vocalization_discriminate",
             )
             second_stage = StageState(
-                stage_name=second_config.stage,
-                initial_level=second_config.level,
-                level=second_config.level,
+                stage_name=second_config.config.stage,
+                initial_level=second_config.config.level,
+                level=second_config.config.level,
             )
             session.config = session.config.model_copy(
-                update={"animals": (*session.config.animals, second_config)}
+                update={"subjects": (*session.config.subjects, second_config)}
             )
             session.state.animals[second_config.name] = Animal(
-                config=second_config,
+                subject=second_config,
                 current_stage_name=second_stage.stage_name,
                 stages={second_stage.stage_name: second_stage},
             )
@@ -680,65 +620,43 @@ class SessionModelTests(unittest.TestCase):
             ExampleContext(value=4),
         )
 
-    def test_a_completed_runs_configurations_are_kept_for_the_next(self) -> None:
-        with TemporaryDirectory() as directory:
-            config_path = Path(directory) / "config" / "session.json"
-            animal_config = AnimalConfig(
-                rfid_tag="rfid-1",
-                name="animal-1",
-                stage="stage_a",
-                level=2,
-                stage_order=("stage_a", "stage_b"),
-            )
-            other_config = AnimalConfig(
-                rfid_tag="animal-2-tag", name="animal-2", stage="other", level=4
-            )
-            config = SessionConfig(
-                unknown_animal_as=animal_config.name,
-                animals=(animal_config, other_config),
-            )
-            config_store = ConfigStore(config_path, SessionConfig)
-            config_store.save(config)
-            mxbi_config = MXBIModel()
-
-            with patch(
+    def test_the_subjects_are_where_the_next_run_starts(self) -> None:
+        subjects = (
+            make_subject("animal-1", "rfid-1", stage="stage_a", level=2, id="s1"),
+            make_subject("animal-2", "rfid-2", stage="other", level=4),
+        )
+        config = SessionConfig(
+            unknown_animal_as="animal-1",
+            subjects=subjects,
+            stage_order=("stage_a", "stage_b"),
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch(
                 "mxbiflow.bootstrap.get_runtime_state_path",
                 return_value=Path(directory) / "runtime.json",
-            ):
-                session = init_session(
-                    config_store.value,
-                    mxbi_config,
-                    config_store=config_store,
-                )
-                session.set_current_animal("animal-1")
-                session.level_up()
-                # Nothing is written until the run completes (#307).
-                self.assertEqual(ConfigStore(config_path, SessionConfig).value, config)
-                session.save_animal_configs()
+            ),
+        ):
+            session = init_session(config, MXBIModel())
+            session.set_current_animal("animal-1")
+            session.go_next_stage()
+            session.level_up()
 
-                persisted = ConfigStore(config_path, SessionConfig).value
-                self.assertEqual(persisted.animals[0].stage, "stage_a")
-                self.assertEqual(persisted.animals[0].level, 3)
-                self.assertEqual(persisted.animals[0].rfid_tag, "rfid-1")
-                self.assertEqual(
-                    persisted.animals[0].stage_order, ("stage_a", "stage_b")
-                )
-                self.assertEqual(persisted.animals[1], other_config)
+            moved, unmoved = session.subjects()
+            self.assertEqual(
+                moved,
+                make_subject("animal-1", "rfid-1", stage="stage_b", level=1, id="s1"),
+            )
+            self.assertEqual(unmoved, subjects[1])
+            self.assertEqual(session.config.subjects, subjects)
 
-                session.go_next_stage()
-                session.level_up()
-                session.save_animal_configs()
+            restarted = init_session(
+                config.model_copy(update={"subjects": session.subjects()}), MXBIModel()
+            )
 
-                reloaded_store = ConfigStore(config_path, SessionConfig)
-                restarted = init_session(
-                    reloaded_store.value,
-                    mxbi_config,
-                    config_store=reloaded_store,
-                )
-
-            restarted_animal = restarted.animals["animal-1"]
-            self.assertEqual(restarted_animal.current_stage_name, "stage_b")
-            self.assertEqual(restarted_animal.current_stage.level, 1)
+        animal = restarted.animals["animal-1"]
+        self.assertEqual(animal.current_stage_name, "stage_b")
+        self.assertEqual(animal.current_stage.level, 1)
 
 
 class Level(StageLevel):
@@ -775,7 +693,7 @@ class StageConfigTests(unittest.TestCase):
         session.set_stage_config(changed)
 
         self.assertEqual(
-            session.animal_configs()[0].stages,
+            session.subjects()[0].config.stages,
             {"vocalization_discriminate": {"levels": [{"id": 1, "target_size": 0.3}]}},
         )
         self.assertEqual(
@@ -786,16 +704,16 @@ class StageConfigTests(unittest.TestCase):
         session.set_stage_config(
             config, animal="animal-1", stage="vocalization_discriminate"
         )
-        self.assertEqual(session.animal_configs()[0].stages, {})
+        self.assertEqual(session.subjects()[0].config.stages, {})
 
     def test_the_animals_own_defaults_start_from_its_config(self) -> None:
         own = {"vocalization_discriminate": {"reward_ms": 9}}
         session = self._session(stages=own)
 
-        (config,) = session.animal_configs()
-        self.assertEqual(config.stages, own)
-        self.assertEqual(config.stage, "vocalization_discriminate")
-        self.assertEqual(config.level, 2)
+        (subject,) = session.subjects()
+        self.assertEqual(subject.config.stages, own)
+        self.assertEqual(subject.config.stage, "vocalization_discriminate")
+        self.assertEqual(subject.config.level, 2)
 
     def test_set_stage_config_takes_only_the_stages_model(self) -> None:
         session = self._session()
@@ -803,19 +721,6 @@ class StageConfigTests(unittest.TestCase):
             session.set_stage_config(Level(id=1, target_size=0.1))
         with self.assertRaisesRegex(ValueError, "no configuration model"):
             session.set_stage_config(TouchConfig.model_validate(DEFAULT), stage="other")
-
-    def test_completed_run_writes_the_configurations_to_the_store(self) -> None:
-        session = self._session()
-        store = RecordingConfigStore(session.config)
-        session.set_config_store(store)
-        session.level_up()
-        self.assertEqual(store.saved, [])
-
-        session.save_animal_configs()
-
-        (saved,) = store.saved
-        self.assertEqual(saved.animals[0].level, 3)
-        self.assertEqual(saved.animals[0].stage, "vocalization_discriminate")
 
 
 class StageNavigationTests(unittest.TestCase):
@@ -825,21 +730,21 @@ class StageNavigationTests(unittest.TestCase):
         stage: str = "stage_a",
         stage_order: tuple[str, ...] = (),
     ) -> tuple[Session, Animal]:
-        animal_config = AnimalConfig(
+        animal_config = make_subject(
             rfid_tag="tag",
             name="animal-1",
             stage=stage,
-            stage_order=stage_order,
         )
         animal = Animal(
-            config=animal_config,
+            subject=animal_config,
             current_stage_name=stage,
             stages={stage: StageState(stage_name=stage)},
         )
         session = Session(
             config=SessionConfig(
                 unknown_animal_as=animal_config.name,
-                animals=(animal_config,),
+                subjects=(animal_config,),
+                stage_order=stage_order,
             ),
             mxbi_config=MXBIModel(),
             state=SessionState(animals={animal.name: animal}),

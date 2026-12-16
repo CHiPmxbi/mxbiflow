@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from pydantic import (
     BaseModel,
@@ -19,9 +19,9 @@ from pydantic import (
 
 from mxbiflow.driver import MXBIModel
 
+from ..cogsoma.dto.schema import COGMATRIX_MARKER, STAGE_MARKER, SUBJECT_MARKER
 from .animal import (
     Animal,
-    AnimalConfig,
     AnimalSessionState,
     ContextState,
     StageSnapshot,
@@ -30,62 +30,108 @@ from .animal import (
 )
 from .reward import RewardEnum
 from .stage_config import StageDefinition, overrides_of
+from .subject import Subject, SubjectConfig
+
+
+class RecordRef(BaseModel):
+    """A record a run belongs to; ``id`` is its CogMatrix ID, absent without CogMatrix."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str | None = Field(default=None, min_length=1)
+    name: str = ""
 
 
 class SessionConfig(BaseModel):
+    """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
+
+    cogmote shows a picker for the fields that carry a marker of
+    :mod:`mxbiflow.cogsoma.dto.schema` and JSON for the rest.
+    """
+
     model_config = ConfigDict(frozen=True)
 
     experimenter: str = "auto"
+    protocol: RecordRef | None = Field(
+        default=None, json_schema_extra={COGMATRIX_MARKER: "protocol"}
+    )
+    # TODO: find a better place for the repository; only the CogMatrix upload uses it.
+    repository: RecordRef | None = Field(
+        default=None, json_schema_extra={COGMATRIX_MARKER: "repository"}
+    )
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
-    send_email: bool = False
+    send_email: bool = Field(default=False, description="Send the session report")
     note: str = Field(default="", max_length=1000)
 
-    default_scene: str = ""
-    unknown_animal_as: str = ""
-    fault_fallback: str = ""
+    default_scene: str = Field(
+        default="",
+        description="Scene shown when no subject is present; empty uses idle",
+        json_schema_extra={STAGE_MARKER: True},
+    )
+    unknown_animal_as: str = Field(
+        default="",
+        description=(
+            "Subject that runs when the RFID read fails or the tag is not configured; "
+            "its trials are recorded under this subject"
+        ),
+        json_schema_extra={SUBJECT_MARKER: True},
+    )
+    fault_fallback: str = Field(
+        default="",
+        description="Scene shown on a detector fault; empty uses idle",
+        json_schema_extra={STAGE_MARKER: True},
+    )
+    stage_order: tuple[str, ...] = Field(
+        default=(),
+        description="Stages in the order of the next and previous stage commands; empty disables them",
+    )
 
-    hide_cursor: bool = False
-    fullscreen: bool = False
+    hide_cursor: bool = True
+    fullscreen: bool = True
 
-    animals: tuple[AnimalConfig, ...] = ()
+    record_camera: bool = Field(
+        default=False, description="Record the rig camera; only in a run from cogmote"
+    )
+    capture_latency_ms: int = Field(
+        default=0,
+        ge=0,
+        le=1000,
+        description="Camera-to-MediaMTX delay that the trial subtitles correct for",
+    )
 
-    record_camera: bool = False
-    capture_latency_ms: int = Field(default=0, ge=0)
-
-    # Stage configuration documents from cogmote by stage name; a stage
-    # without one uses its config.json template.
-    stage_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
-
-    def with_animals(self, animals: tuple[AnimalConfig, ...]) -> SessionConfig:
-        return SessionConfig(
-            experimenter=self.experimenter,
-            reward_type=self.reward_type,
-            send_email=self.send_email,
-            note=self.note,
-            default_scene=self.default_scene,
-            unknown_animal_as=self.unknown_animal_as,
-            fault_fallback=self.fault_fallback,
-            hide_cursor=self.hide_cursor,
-            fullscreen=self.fullscreen,
-            animals=animals,
-            record_camera=self.record_camera,
-            capture_latency_ms=self.capture_latency_ms,
-            stage_configs=self.stage_configs,
-        )
+    subjects: tuple[Subject, ...] = ()
+    stage_configs: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "Stage name to its configuration; a stage without one uses the default "
+            "in its config.json"
+        ),
+    )
 
     @model_validator(mode="after")
-    def _validate_unknown_animal_as(self) -> SessionConfig:
-        if not self.animals:
+    def _validate_subjects(self) -> SessionConfig:
+        if not self.subjects:
             return self
-
+        for label, values in (
+            ("names", [subject.name for subject in self.subjects]),
+            ("RFID tags", [subject.rfid_tag for subject in self.subjects]),
+            ("IDs", [subject.id for subject in self.subjects if subject.id]),
+        ):
+            repeated = sorted({value for value in values if values.count(value) > 1})
+            if repeated:
+                raise ValueError(
+                    f"subject {label} must be unique, repeated: {', '.join(repeated)}"
+                )
         if not self.unknown_animal_as:
             raise ValueError(
-                "unknown_animal_as must be set when animals are configured"
+                "unknown_animal_as must be set when subjects are configured"
             )
-
-        animal_names = {animal.name for animal in self.animals}
-        if self.unknown_animal_as not in animal_names:
-            raise ValueError("unknown_animal_as must match a configured animal name")
+        names = [subject.name for subject in self.subjects]
+        if self.unknown_animal_as not in names:
+            raise ValueError(
+                f"unknown_animal_as {self.unknown_animal_as!r} is not one of the "
+                f"subjects: {', '.join(names)}"
+            )
         return self
 
 
@@ -103,13 +149,6 @@ def upload_name(path: Path, data_root: Path, data_path: Path) -> str:
         if parts[start:end] == run and len(parts) > end:
             return "-".join(parts[:start] + parts[end:])
     raise ValueError(f"{path} is outside the run's data directory")
-
-
-class SessionConfigStore(Protocol):
-    @property
-    def value(self) -> SessionConfig: ...
-
-    def save(self, data: SessionConfig | None = None) -> None: ...
 
 
 class SessionState(ContextState):
@@ -216,7 +255,6 @@ class Session(BaseModel):
     """The device name in cogmote, the rig's name in reports."""
 
     _session_store: RuntimeStateStore | None = PrivateAttr(default=None)
-    _config_store: SessionConfigStore | None = PrivateAttr(default=None)
     _stage_definitions: Mapping[str, StageDefinition] = PrivateAttr(
         default_factory=dict
     )
@@ -400,10 +438,6 @@ class Session(BaseModel):
     def set_session_store(self, store: RuntimeStateStore) -> None:
         self._session_store = store
 
-    def set_config_store(self, store: SessionConfigStore) -> None:
-        """Keep the animals' configurations in ``store`` when the run completes: a local run."""
-        self._config_store = store
-
     def set_stage_definitions(self, stages: Mapping[str, StageDefinition]) -> None:
         """The stages with a configuration model, by stage name."""
         self._stage_definitions = stages
@@ -450,23 +484,20 @@ class Session(BaseModel):
             if name in animal.own_defaults
         }
 
-    def animal_configs(self) -> tuple[AnimalConfig, ...]:
-        """Each animal's configuration now: the one its next run starts from."""
+    def subjects(self) -> tuple[Subject, ...]:
+        """Each subject with its configuration now: the one its next run starts from."""
         return tuple(
-            animal.config.with_start(
-                stage=animal.current_stage_name,
-                level=animal.current_stage.level,
-                stages=dict(animal.own_defaults),
+            animal.subject.model_copy(
+                update={
+                    "config": SubjectConfig(
+                        stage=animal.current_stage_name,
+                        level=animal.current_stage.level,
+                        stages=dict(animal.own_defaults),
+                    )
+                }
             )
             for animal in self.state.animals.values()
         )
-
-    def save_animal_configs(self) -> None:
-        """Write the animals' configurations to the config store, if the run has one."""
-        store = self._config_store
-        if store is None:
-            return
-        store.save(store.value.with_animals(self.animal_configs()))
 
     def set_snapshot_store(self, store: SessionSnapshotStore) -> None:
         self._snapshot_store = store
@@ -584,7 +615,7 @@ class Session(BaseModel):
         if animal is None:
             return None
 
-        stage_order = animal.config.stage_order
+        stage_order = self.config.stage_order
         if not stage_order:
             return None
         try:

@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 from pydantic import Field, ValidationError
 
 from mxbiflow import run
-from mxbiflow.cogsoma.dto.schema import inlined_json_schema
 from mxbiflow.core.path import set_base_path
+from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.stage_config import (
     StageConfig,
@@ -33,7 +33,7 @@ TEMPLATE: dict[str, Any] = {
     "Apollo": {"levels": [{"id": 2, "target_size": 0.35}]},
 }
 # A stage's config.json holds the default only; an animal's own defaults are in
-# its AnimalConfig.stages (#307).
+# its SubjectConfig.stages (#307).
 STAGE_TEMPLATE: dict[str, Any] = {"default": TEMPLATE["default"]}
 
 
@@ -105,13 +105,10 @@ class StageConfigTests(unittest.TestCase):
         )
         self.assertEqual(default, {"a": {"b": 1, "c": 2}})
 
-    def test_schema_marks_the_level_table(self) -> None:
-        schema = inlined_json_schema(TouchConfig)
-        levels = schema["properties"]["levels"]
-        self.assertTrue(levels["x-mxbi-levels"])
-        self.assertEqual(levels["type"], "array")
-        self.assertEqual(levels["items"]["required"], ["id", "target_size"])
-        self.assertEqual(schema["properties"]["reward_ms"]["unit"], "ms")
+    def test_levels_without_an_id_cannot_be_merged(self) -> None:
+        for levels in ([{"target_size": 0.3}], {"1": {}}, [1]):
+            with self.subTest(levels), self.assertRaisesRegex(ValueError, "an id"):
+                merge_overrides(TEMPLATE["default"], {"levels": levels})
 
     def test_overrides_are_what_differs_from_the_default(self) -> None:
         default = TEMPLATE["default"]
@@ -134,9 +131,9 @@ class StageConfigTests(unittest.TestCase):
             context.session.stage_config_document.return_value = {}
             with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
                 self.assertEqual(Touch.config_document(), STAGE_TEMPLATE)
-                cogmote = {"default": {**TEMPLATE["default"], "reward_ms": 5}}
+                cogmote = {**TEMPLATE["default"], "reward_ms": 5}
                 context.session.config = SessionConfig(stage_configs={"touch": cogmote})
-                self.assertEqual(Touch.config_document(), cogmote)
+                self.assertEqual(Touch.config_document(), {"default": cogmote})
 
     def test_config_document_takes_the_animals_own_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,7 +154,7 @@ class StageConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Touch.config_template = Path(tmp) / "config.json"
             Touch.config_template.write_text(json.dumps(TEMPLATE))
-            with self.assertRaisesRegex(ValueError, "Apollo.*AnimalConfig.stages"):
+            with self.assertRaisesRegex(ValueError, "Apollo.*SubjectConfig.stages"):
                 Touch.config_default({})
 
 
@@ -182,52 +179,43 @@ class DescribeTests(unittest.TestCase):
                 run.run_experiment(scenes, argv=["--manifest"])
 
         manifest = json.loads(out.getvalue())
-        self.assertEqual(manifest["manifest_version"], 2)
+        self.assertEqual(manifest["manifest_version"], 3)
         self.assertEqual(manifest["framework"], "mxbiflow")
-        for removed in ("config_schema", "hardware_schema", "mxbiflow_version"):
-            self.assertNotIn(removed, manifest)
-        settings = {setting["key"]: setting for setting in manifest["settings"]}
-        self.assertEqual(settings["hardware"]["scope"], "device")
-        self.assertEqual(settings["session"]["scope"], "run")
+        self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
+        self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
         self.assertEqual(
             (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
         )
-        subject = settings["session"]["schema"]["properties"]["subjects"]["items"]
-        own = subject["properties"]["config"]["properties"]["stages"]
-        # One optional property per stage with a schema, every field optional (#307).
-        self.assertEqual(list(own["properties"]), ["touch"])
-        self.assertFalse(own["additionalProperties"])
-        touch_own = own["properties"]["touch"]
-        self.assertNotIn("required", touch_own)
-        self.assertEqual(touch_own["properties"]["levels"]["items"]["required"], ["id"])
-        self.assertEqual(json.dumps(own).count('"required"'), 1)
-        self.assertIn("reward_ms", own["properties"]["touch"]["properties"])
         touch, plain = manifest["stages"]
         self.assertEqual(touch["name"], "touch")
         self.assertEqual(touch["title"], "Touchscreen training")
         self.assertEqual(touch["description"], "Touch a single target.")
         self.assertEqual(touch["levels"], [{"id": 1}, {"id": 2}])
-        self.assertTrue(touch["schema"]["properties"]["levels"]["x-mxbi-levels"])
-        self.assertEqual(touch["template"], STAGE_TEMPLATE)
+        self.assertEqual(touch["schema"], TouchConfig.model_json_schema())
+        self.assertEqual(touch["template"], STAGE_TEMPLATE["default"])
         self.assertEqual(plain["title"], "Plain")
         self.assertEqual(plain["levels"], [{"id": 1}, {"id": 2}, {"id": 3}])
         self.assertIsNone(plain["schema"])
-        hardware = settings["hardware"]["schema"]
+
+    def test_the_session_schema_marks_what_is_picked(self) -> None:
+        schema = SessionConfig.model_json_schema()
+        markers = {
+            name: {key: value for key, value in field.items() if key.startswith("x-")}
+            for definition in (schema, *schema["$defs"].values())
+            for name, field in definition.get("properties", {}).items()
+        }
+
         self.assertEqual(
-            set(hardware["properties"]),
+            {name: marker for name, marker in markers.items() if marker},
             {
-                "screen_size",
-                "rewarders",
-                "detectors",
-                "eyetrackers",
-                "frequency_response_table",
+                "protocol": {"x-cogmatrix": "protocol"},
+                "repository": {"x-cogmatrix": "repository"},
+                "id": {"x-cogmatrix": "subject"},
+                "default_scene": {"x-mxbi-stage": True},
+                "fault_fallback": {"x-mxbi-stage": True},
+                "stage": {"x-mxbi-stage": True},
+                "unknown_animal_as": {"x-mxbi-subject": True},
             },
-        )
-        self.assertNotIn("$defs", hardware)
-        self.assertNotIn("$ref", json.dumps(hardware))
-        self.assertEqual(
-            hardware["properties"]["detectors"]["items"]["discriminator"],
-            {"propertyName": "type"},
         )
 
 
