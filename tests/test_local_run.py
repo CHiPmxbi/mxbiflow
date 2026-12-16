@@ -152,12 +152,63 @@ def run_main(manager: SceneManager) -> None:
         config = load_config(manager)
         assert config is not None
         game = init_gameloop(manager, config.session, config.hardware)
-        config.save_locally(game.session)
         game.play()
-        config.save_locally(game.session)
         show_summary(game)
 
     main()
+
+
+class Promote(Train):
+    """Moves the animal one level up, then quits or crashes."""
+
+    level_table: ClassVar[dict[str, list[int]]] = {"default": [0, 1]}
+    crashes: ClassVar[bool] = False
+
+    def update(self, dt_s: float) -> None:
+        if not self._trial_done:
+            self._trial_done = True
+            get_mxbiflow().session.level_up()
+            if self.crashes:
+                raise RuntimeError("boom")
+            pygame.event.post(Event(pygame.QUIT))
+
+
+class SavedConfigurationTests(TemporaryHome):
+    """``play`` leaves the run's configuration for a next start by hand."""
+
+    def play(self) -> None:
+        manager = SceneManager()
+        manager.register({"idle": Idle, "train": Promote})
+        manager.default_scene = "idle"
+        configuration = Configuration.model_validate(CONFIGURATION)
+        with patch.object(core.context, "_current_mxbiflow", None):
+            game = init_gameloop(manager, configuration.session, configuration.hardware)
+            self.addCleanup(pygame.display.quit)
+            self.assertFalse(get_run_config_path().exists())
+            game.play()
+
+    def saved_level(self) -> int:
+        saved = Configuration.read(get_run_config_path())
+        self.assertEqual(saved.hardware.model_dump(), self.hardware())
+        return saved.session.subjects[0].config.level
+
+    @staticmethod
+    def hardware() -> dict[str, Any]:
+        return Configuration.model_validate(CONFIGURATION).hardware.model_dump()
+
+    def test_a_run_leaves_its_configuration_with_the_progress(self) -> None:
+        self.play()
+
+        self.assertEqual(self.saved_level(), 1)
+
+    def test_a_crashed_run_leaves_where_it_started(self) -> None:
+        with (
+            patch.object(Promote, "crashes", True),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            self.play()
+
+        self.assertEqual(self.saved_level(), 0)
 
 
 class LocalRunTests(TemporaryHome):

@@ -9,7 +9,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 from subjects import make_subject
@@ -151,7 +151,6 @@ class MainTests(unittest.TestCase):
         self.init_gameloop = Mock(return_value=self.game)
         self.show_summary = Mock()
         self.read = self.patch_configuration("read", return_value=FROM_COGMOTE)
-        self.write = self.patch_configuration("write", autospec=True)
 
     def patch_configuration(self, method: str, **kwargs: Any) -> Mock:
         patcher = patch.object(RemoteConfiguration, method, **kwargs)
@@ -178,7 +177,6 @@ class MainTests(unittest.TestCase):
             if config is None:
                 return
             game = self.init_gameloop(self.scenes, config.session, config.hardware)
-            config.save_locally(game.session)
             cogmote = cogmatrix = camera = None
             if (remote := config.remote) is not None:
                 cogmote = Cogmote(game, remote.cogmote)
@@ -192,7 +190,6 @@ class MainTests(unittest.TestCase):
 
             game.play()
 
-            config.save_locally(game.session)
             if cogmote is None:
                 self.show_summary(game)
             else:
@@ -277,19 +274,9 @@ class RemoteRunTests(MainTests):
         self.mocks["CameraRecording"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
-    def test_a_run_from_cogmote_is_what_a_local_start_finds(self) -> None:
-        moved = SUBJECT.model_copy(
-            update={"config": SUBJECT.config.model_copy(update={"level": 3})}
-        )
-        self.session.subjects.side_effect = [(SUBJECT,), (moved,)]
-
+    def test_the_animals_and_experimenter_go_to_the_rigs_database(self) -> None:
         self.run_main()
 
-        path = get_run_config_path()
-        self.assertEqual(
-            self.write.mock_calls,
-            [call(LOCAL, path), call(LOCAL.with_subjects([moved]), path)],
-        )
         self.assertEqual(
             json.loads(get_database_path().read_text())["animals"], {"t1": "Mira"}
         )
@@ -553,15 +540,12 @@ class LocalRunTests(MainTests):
         ):
             self.mocks[name].assert_not_called()
 
-    def test_a_run_by_hand_keeps_its_subjects_in_the_experiments_file(self) -> None:
+    def test_a_run_by_hand_starts_from_the_experiments_file(self) -> None:
         self.read.return_value = LOCAL
 
         self.run_main(None)
 
         self.read.assert_called_once_with(get_run_config_path())
-        self.assertEqual(
-            self.write.mock_calls, [call(LOCAL, get_run_config_path())] * 2
-        )
         self.assertFalse(get_database_path().exists())  # it came from there
         self.show_summary.assert_called_once_with(self.game)
         self.assert_reports_nothing()
@@ -572,10 +556,6 @@ class LocalRunTests(MainTests):
         self.run_main()
 
         self.mocks["run_rig_wizard"].assert_not_called()
-        # The file itself stays as it is.
-        self.assertEqual(
-            self.write.mock_calls, [call(LOCAL, get_run_config_path())] * 2
-        )
         self.assert_reports_nothing()
 
     def test_an_invalid_file_exits_1_without_a_notification(self) -> None:
@@ -587,14 +567,13 @@ class LocalRunTests(MainTests):
         self.assertEqual(raised.exception.code, 1)
         self.assert_reports_nothing()
 
-    def test_a_crash_leaves_where_the_run_started(self) -> None:
+    def test_a_crash_is_only_logged(self) -> None:
         self.read.return_value = LOCAL
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
             self.run_main()
 
-        self.write.assert_called_once_with(LOCAL, get_run_config_path())
         self.assert_reports_nothing()
 
     def test_closing_the_panels_starts_nothing(self) -> None:
