@@ -1,9 +1,9 @@
 import json
-import tempfile
 import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace, TracebackType
 from typing import Any, Self
 from unittest.mock import Mock, patch
@@ -21,7 +21,11 @@ from cogmatrix.resources.sessions import config_operator, device_subjects
 from test_session import make_session
 
 from mxbiflow.cogsoma.archive.camera_recording import CameraVideo, ExportError
-from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, UploadRecord
+from mxbiflow.cogsoma.archive.cogmatrix_sync import (
+    CogMatrixSync,
+    UploadRecord,
+    files_by_asset,
+)
 from mxbiflow.cogsoma.config.cogmote_config import (
     CogMatrixTarget,
 )
@@ -32,8 +36,6 @@ from mxbiflow.cogsoma.report.run_end import (
 )
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
-    RESULT,
-    DataFile,
     DataLogger,
 )
 from mxbiflow.models.session import Session
@@ -50,7 +52,6 @@ TARGET = CogMatrixTarget(
 )
 SUBJECT_CONFIGS = {"a1": {"stage": "s", "level": 2, "stages": {"s": {"p1": 0.4}}}}
 TITLE = "rig-3 session 1"
-FIT = DataFile(name="fit")
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
 )
@@ -149,7 +150,7 @@ class FakeCogMatrix:
 
 class CogMatrixSyncTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._temporary_directory = tempfile.TemporaryDirectory()
+        self._temporary_directory = TemporaryDirectory()
         self.root = Path(self._temporary_directory.name)
         set_base_path(self.root)
         self.state = self.root / "state"
@@ -159,6 +160,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         code.start()
         self.addCleanup(code.stop)
+        notify = patch("mxbiflow.cogsoma.archive.cogmatrix_sync.notify")
+        self.notify = notify.start()
+        self.addCleanup(notify.stop)
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
@@ -186,14 +190,21 @@ class CogMatrixSyncTests(unittest.TestCase):
     ) -> Session:
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT])
+        cogmatrix.start(session, target=TARGET, title=TITLE)
         session.set_current_animal("animal-1")
-        DataLogger(session, animal="animal-1", stage="s", file=RESULT).save(
+        DataLogger(session, animal="animal-1", stage="s", name="result").save(
             {"trial": 1}
         )
         session.end()
         cogmatrix.finish(
             session,
+            files=files_by_asset(
+                session,
+                [
+                    session.animal_data_path("animal-1") / "s" / "result.jsonl",
+                    session.snapshot_path,
+                ],
+            ),
             camera_video=camera_video,
             subject_configs=subject_configs,
             steps=steps,
@@ -281,7 +292,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE, uploads=[RESULT])
+        self.cogmatrix().start(session, target=TARGET, title=TITLE)
 
         self.assertEqual(self.names(), ["create", "upload_data"])
         self.assertEqual(self.data_calls()[0]["complete"], False)
@@ -451,7 +462,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         session.end()
 
-        self.cogmatrix().finish(session, camera_video=camera_video)
+        self.cogmatrix().finish(session, files={}, camera_video=camera_video)
 
         self.assertEqual(self.names(), [])
         self.assertTrue(camera_video.segments[0].is_file())
@@ -473,28 +484,39 @@ class CogMatrixSyncTests(unittest.TestCase):
         ]
         self.assertEqual(json.loads(uploaded["content"]), SUBJECT_CONFIGS)
 
-    def test_an_aborted_run_uploads_no_configurations(self) -> None:
+    def test_an_aborted_run_ends_and_uploads_nothing(self) -> None:
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT])
+        cogmatrix.start(session, target=TARGET, title=TITLE)
+        DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
-        cogmatrix.finish(session, aborted=True)
+        steps = self.steps(Mock())
+        cogmatrix.abort(session, steps=steps)
 
-        self.assertEqual(self.names()[2], "end")
+        # Its list stays open, so CogMatrix does not take the data as complete.
+        self.assertEqual(self.names(), ["create", "upload_data", "end"])
+        self.assertFalse(self.data_calls()[0]["complete"])
         self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
-        self.assertNotIn("subject-configs.json", self.data_calls()[1]["names"])
+        self.assertEqual(steps.steps[0].state, "done")
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.notify.assert_not_called()  # the crash report tells them
 
-    def test_aborted_runs_end_as_aborted(self) -> None:
+    def test_an_aborted_run_offline_ends_at_the_next_start(self) -> None:
+        self.fake.offline = True
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
-        cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT])
+        cogmatrix.start(session, target=TARGET, title=TITLE)
         session.end()
-        cogmatrix.finish(session, aborted=True)
+        cogmatrix.abort(session)
+        self.fake.offline = False
 
-        end = self.fake.calls[2][1]
-        self.assertEqual(end.status, ExperimentSessionStatus.aborted)
+        self.cogmatrix().retry_pending()
+
+        self.assertEqual(self.names(), ["create", "upload_data", "end"])
+        self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
+        self.notify.assert_not_called()
 
     def steps(self, client: Mock) -> RunEnd:
         return RunEnd(
@@ -544,87 +566,58 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         self.assertEqual((export.state, upload.state), ("failed", "failed"))
 
-    def test_a_run_that_never_ended_is_ended_as_aborted_at_the_next_start(self) -> None:
+    def test_a_run_that_never_ended_is_aborted_and_told_at_the_next_start(
+        self,
+    ) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE, uploads=[RESULT])
+        self.cogmatrix().start(session, target=TARGET, title=TITLE)
         session.set_current_animal("animal-1")
-        DataLogger(session, animal="animal-1", stage="s", file=RESULT).save(
-            {"trial": 1}
-        )
-        # The process dies here; the next start completes the run.
+        logger = DataLogger(session, animal="animal-1", stage="s", name="result")
+        logger.save({"trial": 1})
+        # The process dies here.
 
         self.cogmatrix().retry_pending()
 
-        self.assertEqual(
-            self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
-        )
+        self.assertEqual(self.names(), ["create", "upload_data", "end"])
         end = self.fake.calls[2][1]
         self.assertEqual(end.status, ExperimentSessionStatus.aborted)
         assert session.start_at is not None
         self.assertGreaterEqual(end.ended_at, session.start_at.replace(microsecond=0))
-        self.assertEqual(self.data_calls()[1]["names"], ["animal-1/s/result.jsonl"])
+        self.assertEqual(self.fake.uploads, [])
+        self.assertTrue(logger.path.is_file())
         self.assertEqual(list(self.state.iterdir()), [])
+        self.notify.assert_called_once()
+        title, body = self.notify.call_args.args
+        self.assertIn(TITLE, title)
+        self.assertIn(str(session.absolute_data_path), body)
 
-    def test_a_run_that_died_before_any_result_ends_after_its_start(self) -> None:
+    def test_an_interrupted_run_waits_until_someone_can_be_told(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE, uploads=[RESULT])
-        # The process dies before any trial; the next start ends it as aborted.
+        self.cogmatrix().start(session, target=TARGET, title=TITLE)
+        self.notify.side_effect = ConnectionError("no cogmoteGO")
+
+        with self.assertLogs("mxbiflow", "WARNING"):
+            self.cogmatrix().retry_pending()
+        self.assertEqual(self.names(), ["create", "upload_data"])
+
+        self.notify.side_effect = None
+        self.cogmatrix().retry_pending()
+
+        self.assertEqual(self.names()[2:], ["end"])
+        self.assertEqual(self.notify.call_count, 2)
+
+    def test_a_run_that_died_at_once_ends_after_its_start(self) -> None:
+        session = make_session()
+        session.start(self.root / "data")
+        self.cogmatrix().start(session, target=TARGET, title=TITLE)
 
         self.cogmatrix().retry_pending()
 
-        self.assertEqual(
-            self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
+        self.assertGreater(
+            self.fake.calls[2][1].ended_at, self.fake.calls[0][1]["started_at"]
         )
-        self.assertEqual(self.data_calls()[-1]["complete"], True)
-        end = self.fake.calls[2][1]
-        self.assertEqual(end.status, ExperimentSessionStatus.aborted)
-        create = self.fake.calls[0][1]
-        self.assertGreater(end.ended_at, create["started_at"])
-        self.assertEqual(list(self.state.iterdir()), [])
-
-    def test_every_animals_and_stages_copy_of_a_named_file_uploads(self) -> None:
-        session = make_session()
-        session.start(self.root / "data")
-        cogmatrix = self.cogmatrix()
-        cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT, FIT])
-        for stage in ("s", "t"):
-            for file in (RESULT, FIT, DataFile(name="notes")):
-                logger = DataLogger(session, animal="animal-1", stage=stage, file=file)
-                logger.save({"trial": 1})
-        session.end()
-        cogmatrix.finish(session)
-
-        # `notes` was not named, so it stays on the rig.
-        self.assertEqual(
-            sorted(u["name"] for u in self.fake.uploads),
-            [
-                "animal-1/s/fit.jsonl",
-                "animal-1/s/result.jsonl",
-                "animal-1/t/fit.jsonl",
-                "animal-1/t/result.jsonl",
-                "session.json",
-            ],
-        )
-        self.assertEqual(list(self.state.iterdir()), [])
-
-    def test_another_runs_files_stay_with_it(self) -> None:
-        self.run_session(self.cogmatrix())
-        self.fake.uploads.clear()
-        self.fake.arrived.clear()
-        session = make_session()
-        session.state.session_id = 2
-        session.start(self.root / "data")
-        cogmatrix = self.cogmatrix()
-        cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT])
-        session.end()
-
-        with self.assertLogs("mxbiflow", "WARNING") as logs:
-            cogmatrix.finish(session)
-
-        self.assertIn("no result.jsonl to upload", "".join(logs.output))
-        self.assertEqual([u["name"] for u in self.fake.uploads], ["session.json"])
 
     def test_a_record_in_another_format_is_kept_and_not_completed(self) -> None:
         self.fake.fail = {"upload"}
@@ -632,7 +625,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         [record_dir] = list(self.state.iterdir())
         path = record_dir / "run.json"
         record = json.loads(path.read_text())
-        record["named_files"] = record.pop("data_files")
+        record["run_files"] = record.pop("files")
         path.write_text(json.dumps(record))
         self.fake.fail = set()
         calls = len(self.fake.calls)
@@ -644,13 +637,62 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(len(self.fake.calls), calls)
         self.assertTrue(path.is_file())
 
-    def test_the_snapshot_is_the_session_at_the_end(self) -> None:
-        self.fake.fail = {"upload"}
-        session = self.run_session(self.cogmatrix())
 
-        [record_dir] = list(self.state.iterdir())
-        snapshot = json.loads((record_dir / "session.json").read_text())
-        self.assertEqual(snapshot, json.loads(json.dumps(session.snapshot())))
+class FilesByAssetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.session = make_session()
+        self.session.start(Path(directory.name) / "data")
+
+    def write(self, path: Path) -> Path:
+        assert self.session.data_root is not None
+        file = self.session.data_root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"x")
+        return file
+
+    def test_assets_are_named_without_the_date_and_number(self) -> None:
+        stage = self.session.animal_data_path("animal-1") / "s"
+        photos = self.session.screenshot_data_path
+        result = self.write(stage / "result.jsonl")
+        self.write(stage / "notes.jsonl")  # not listed
+        first = self.write(photos / "a.png")
+        second = self.write(photos / "late" / "b.png")
+
+        files = files_by_asset(
+            self.session,
+            [self.session.snapshot_path, stage / "result.jsonl", photos],
+        )
+
+        assert self.session.data_root is not None
+        self.assertEqual(
+            files,
+            {
+                "session.json": self.session.data_root / self.session.snapshot_path,
+                "animal-1/s/result.jsonl": result,
+                "screenshot/a.png": first,
+                "screenshot/late/b.png": second,
+            },
+        )
+
+    def test_what_was_not_written_is_skipped_and_logged(self) -> None:
+        missing = self.session.animal_data_path("animal-1") / "s" / "result.jsonl"
+
+        with self.assertLogs("mxbiflow", "INFO") as logs:
+            self.assertEqual(files_by_asset(self.session, [missing]), {})
+
+        self.assertIn(str(missing), "".join(logs.output))
+
+    def test_a_path_outside_the_run_is_refused(self) -> None:
+        assert self.session.absolute_data_path is not None
+        for path in (
+            Path("result.jsonl"),
+            Path("animal-1/20000101/1/s/result.jsonl"),
+            self.session.absolute_data_path,
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "not in"):
+                files_by_asset(self.session, [path])
 
 
 if __name__ == "__main__":

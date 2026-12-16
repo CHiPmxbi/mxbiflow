@@ -1,6 +1,5 @@
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 
 from ..models.session import Session
@@ -8,34 +7,11 @@ from ..models.session import Session
 type LogRecord = Mapping[str, object]
 
 
-@dataclass(frozen=True, kw_only=True)
-class DataFile:
-    """A JSON Lines file in a stage's data directory, one per animal and stage.
-
-    Stages write it with :class:`DataLogger`. The experiment's ``main``
-    hands the same object to whatever takes the data further, so neither repeats
-    its name.
-    """
-
-    name: str
-    """Without the extension."""
-
-    @property
-    def filename(self) -> str:
-        return f"{self.name}.jsonl"
-
-
-RESULT = DataFile(name="result")
-"""The trial records of a stage, ``result.jsonl``."""
-
-
 class DataLogger:
-    """Appends records to ``file`` in the stage's data directory."""
+    """Appends records to ``<name>.jsonl`` in the stage's data directory."""
 
-    def __init__(
-        self, session: Session, *, animal: str, stage: str, file: DataFile
-    ) -> None:
-        self._path = session.absolute_animal_data_path(animal) / stage / file.filename
+    def __init__(self, session: Session, *, animal: str, stage: str, name: str) -> None:
+        self._path = session.absolute_animal_data_path(animal) / stage / f"{name}.jsonl"
 
     @property
     def path(self) -> Path:

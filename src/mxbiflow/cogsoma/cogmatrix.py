@@ -1,18 +1,18 @@
 """CogMatrix, as an experiment's ``main`` uses it (#350).
 
-Opening :class:`CogMatrix` creates the run's session there and names the data to
-upload; :meth:`CogMatrix.upload` ends the session and uploads it. An experiment
-that does not open it records nothing in CogMatrix.
+Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.upload`
+ends it and uploads the files ``main`` lists. An experiment that does not open it
+records nothing in CogMatrix.
 """
 
 from collections.abc import Sequence
+from pathlib import Path
 from threading import Thread
 
 from ..gameloop.game import Game
-from ..infra.data_logger import DataFile
 from .active_run import active_run
 from .archive.camera_recording import CameraVideo
-from .archive.cogmatrix_sync import CogMatrixSync
+from .archive.cogmatrix_sync import CogMatrixSync, files_by_asset
 from .config.cogmote_config import cogmatrix_target, subject_ids
 from .dto.remote import CogMatrixConfig
 from .report.run_end import FinishStep, RunEnd, RunEndStep
@@ -21,9 +21,9 @@ from .report.run_end import FinishStep, RunEnd, RunEndStep
 class CogMatrix:
     """Records the run ``game`` is about to play in CogMatrix.
 
-    ``uploads`` are the data files to upload, each from every animal and stage
-    that wrote it. They are kept from the start, so a run that loses power uploads
-    them at the next start, when this also completes earlier runs in the background.
+    This also completes the uploads of earlier runs in the background. A run that
+    crashed or lost power uploads nothing: its session ends as aborted and its data
+    stays on the rig, for a person to look at.
 
     Raises :class:`~mxbiflow.errors.RunRefused` when the run cannot be recorded, such
     as without a protocol. CogMatrix itself may be out of reach.
@@ -35,13 +35,12 @@ class CogMatrix:
         config: CogMatrixConfig,
         *,
         title: str,
-        uploads: Sequence[DataFile],
     ) -> None:
         self._session = game.session
         self._subject_ids = subject_ids(game.session.config)
         target = cogmatrix_target(config, self._subject_ids)
         self._sync = CogMatrixSync()
-        self._sync.start(game.session, target=target, title=title, uploads=uploads)
+        self._sync.start(game.session, target=target, title=title)
         active_run().cogmatrix = self
         # Earlier runs' uploads, recordings among them, must not delay this one.
         Thread(
@@ -49,12 +48,19 @@ class CogMatrix:
         ).start()
 
     def upload(
-        self, video: CameraVideo | None = None, *, aborted: bool = False
+        self, files: Sequence[Path], video: CameraVideo | None = None
     ) -> FinishStep:
-        """End the session and upload the data files, then ``video``.
+        """End the session and upload ``files``, then ``video``.
 
-        What fails is completed in the background of a later run.
+        ``files`` are paths in the session's data directory, as
+        :meth:`~mxbiflow.models.session.Session.animal_data_path` gives; a directory
+        stands for every file in it, and one that does not exist is skipped. A file
+        uploads under its path without the date and session number.
+
+        What fails is completed in the background of a later run. Raises
+        :class:`ValueError` for a path outside this run's directories.
         """
+        uploads = files_by_asset(self._session, files)
         names = (RunEndStep.END_SESSION, RunEndStep.UPLOAD_RESULTS)
         if video is not None:
             names += (RunEndStep.EXPORT_RECORDING, RunEndStep.UPLOAD_RECORDING)
@@ -62,13 +68,21 @@ class CogMatrix:
         def run(run_end: RunEnd) -> None:
             self._sync.finish(
                 self._session,
-                aborted=aborted,
+                files=uploads,
                 camera_video=video,
-                subject_configs=None if aborted else self._subject_configs(),
+                subject_configs=self._subject_configs(),
                 steps=run_end,
             )
 
         return FinishStep(names, run)
+
+    def abort(self) -> FinishStep:
+        """End the session as aborted and upload nothing."""
+
+        def run(run_end: RunEnd) -> None:
+            self._sync.abort(self._session, steps=run_end)
+
+        return FinishStep((RunEndStep.END_SESSION,), run)
 
     def _subject_configs(self) -> dict[str, object]:
         return {

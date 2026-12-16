@@ -3,9 +3,10 @@
 import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
 from uuid import UUID
@@ -26,7 +27,7 @@ from mxbiflow.cogsoma import (
     report_failures,
     start,
 )
-from mxbiflow.cogsoma.archive.camera_recording import CameraStartError
+from mxbiflow.cogsoma.archive.camera_recording import CameraStartError, CameraVideo
 from mxbiflow.cogsoma.config.cogmote_config import CogMatrixTarget, CogmoteConfigError
 from mxbiflow.cogsoma.dto.remote import (
     CameraConfig,
@@ -42,7 +43,6 @@ from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
-from mxbiflow.infra import RESULT
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.validation import UnfitConfigError
@@ -64,6 +64,13 @@ REMOTE = RemoteConfig(
     ),
 )
 FROM_COGMOTE = RemoteConfiguration(session=SESSION, hardware=HARDWARE, remote=REMOTE)
+SNAPSHOT = Path("20261216/7/session.json")
+VIDEO = CameraVideo(
+    segments=[],
+    stopped=datetime.now(UTC),
+    trials=[],
+    capture_latency=timedelta(milliseconds=40),
+)
 LOCAL = RemoteConfiguration(session=SESSION, hardware=HARDWARE)
 
 
@@ -76,7 +83,19 @@ RECORDED = with_remote(camera=CameraConfig(capture_latency_ms=40))
 
 class MainTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.session = Mock(config=SESSION, end_at=None, session_id=7)
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.data = Path(directory.name)
+        (self.data / SNAPSHOT).parent.mkdir(parents=True)
+        (self.data / SNAPSHOT).write_text("{}")
+        self.session = Mock(
+            config=SESSION,
+            end_at=None,
+            session_id=7,
+            data_root=self.data,
+            data_path=SNAPSHOT.parent,
+            absolute_data_path=self.data / SNAPSHOT.parent,
+        )
         self.session.subjects.return_value = (SUBJECT,)
         self.scenes = SceneManager()
         self.game = Mock(session=self.session)
@@ -154,7 +173,6 @@ class MainTests(unittest.TestCase):
                         game,
                         remote.cogmatrix,
                         title="rig-3 session 7",
-                        uploads=[RESULT],
                     )
                 camera = Camera(game, remote.camera)
 
@@ -165,7 +183,7 @@ class MainTests(unittest.TestCase):
                 cogmote.finish(
                     [
                         cogmote.write_back(),
-                        cogmatrix.upload(video)
+                        cogmatrix.upload([SNAPSHOT], video)
                         if cogmatrix is not None
                         else camera.export(video),
                         cogmote.send_report(),
@@ -210,7 +228,6 @@ class RemoteRunTests(MainTests):
                 subject_ids=(MIRA,),
             ),
             title="rig-3 session 7",
-            uploads=[RESULT],
         )
         # The configurations go back to cogmote first, then to CogMatrix (#307).
         self.assertEqual(
@@ -227,7 +244,7 @@ class RemoteRunTests(MainTests):
         )
         self.sync.finish.assert_called_once_with(
             self.session,
-            aborted=False,
+            files={"session.json": self.data / SNAPSHOT},
             camera_video=None,
             subject_configs={str(MIRA): SUBJECT.config.model_dump(mode="json")},
             steps=self.steps,
@@ -417,7 +434,7 @@ class RefusedRunTests(MainTests):
         self.assert_refused("MediaMTX refused")
 
         self.assert_shown_failed("MediaMTX refused")
-        self.assertTrue(self.sync.finish.call_args.kwargs["aborted"])
+        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
 
 
 class CrashedRunTests(MainTests):
@@ -430,9 +447,9 @@ class CrashedRunTests(MainTests):
         with self.assertRaises(type(error)):
             self.run_main()
 
-    def test_a_crash_is_reported_and_keeps_its_data(self) -> None:
+    def test_a_crash_is_reported_and_its_data_stays_on_the_rig(self) -> None:
         self.read.return_value = RECORDED
-        self.camera.stop.return_value = "recorded"
+        self.camera.stop.return_value = VIDEO
         error = RuntimeError("boom")
 
         self.crash(error)
@@ -441,12 +458,12 @@ class CrashedRunTests(MainTests):
             error, self.session, device_name="rig-3"
         )
         self.session.end.assert_called_once_with()
-        self.sync.finish.assert_called_once_with(
-            self.session,
-            aborted=True,
-            camera_video="recorded",
-            subject_configs=None,
-            steps=self.steps,
+        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.finish.assert_not_called()
+        self.mocks["export_recording"].assert_called_once()
+        video, directory = self.mocks["export_recording"].call_args.args
+        self.assertEqual(
+            (video, directory), (VIDEO, self.data / SNAPSHOT.parent / "camera")
         )
         self.steps.fail.assert_called_once_with(
             [RunEndStep.RUN], "the run crashed; see the crash report", retry=False
