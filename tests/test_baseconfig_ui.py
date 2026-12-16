@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel
+from mxbiflow.driver.screen import get_screen_size
 from mxbiflow.models.database import MXBIDatabase
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.ui.mxbi_panel import MXBIPanel
@@ -43,16 +44,19 @@ class BaseConfigTests(unittest.TestCase):
 
     def test_panel_edits_the_experiment_config(self) -> None:
         path = get_run_config_path()
+        # One the panel offers; which ones depends on the machine (#345).
+        screen = get_screen_size()[-1]
+        size = (screen.width, screen.height)
         Configuration(
             session=SessionConfig(note="kept"),
-            hardware=MXBIModel(screen_size=(640, 480)),
+            hardware=MXBIModel(screen_size=size),
         ).write(path)
 
         panel = MXBIPanel()
         QTest.mouseClick(panel.save_button, Qt.MouseButton.LeftButton)
 
         saved = Configuration.read(path)
-        self.assertEqual(saved.hardware.screen_size, (640, 480))
+        self.assertEqual(saved.hardware.screen_size, size)
         self.assertEqual(saved.session.note, "kept")
         panel.close()
 
