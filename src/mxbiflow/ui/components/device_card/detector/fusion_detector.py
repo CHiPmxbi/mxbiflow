@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (
 
 from mxbiflow.driver.detector import FusionContinuousDetectorModel
 
-from .....utils.serial import get_all_ports, get_baudrates
+from .....utils.serial import get_baudrates
 from ..device_card import DeviceCard
+from .port_combo import PortCombo
 
 
 class FusionDetectorCard(DeviceCard[FusionContinuousDetectorModel]):
@@ -28,8 +29,7 @@ class FusionDetectorCard(DeviceCard[FusionContinuousDetectorModel]):
         self._line_pin.setPlaceholderText("Pin Number")
         self._line_pin.setMaximumWidth(64)
 
-        self._combo_port = QComboBox()
-        self._combo_port.addItems(get_all_ports())
+        self._combo_port = PortCombo()
 
         self._combo_baudrate = QComboBox()
         for text, value in get_baudrates():
@@ -98,12 +98,15 @@ class FusionDetectorCard(DeviceCard[FusionContinuousDetectorModel]):
         self.checkbox_enabled.setChecked(model.enabled)
         self.line_device_id.setText(str(model.id))
         self._line_pin.setText(str(model.pin))
-        self._combo_port.setCurrentText(model.port)
+        self._combo_port.select(model.port)
         self._combo_baudrate.setCurrentText(str(model.baudrate))
         self._line_poll_interval.setText(str(model.poll_interval))
         self._line_rfid_timeout.setText(str(model.rfid_timeout))
         self._checkbox_leave_filter.setChecked(model.beam_break_filter_enabled)
         self._spin_leave_filter_duration.setValue(model.beam_break_filter_duration)
+
+    def problem(self) -> str:
+        return self._combo_port.problem()
 
     @property
     def result(self) -> FusionContinuousDetectorModel:
@@ -111,7 +114,7 @@ class FusionDetectorCard(DeviceCard[FusionContinuousDetectorModel]):
             enabled=self.checkbox_enabled.isChecked(),
             id=int(self.line_device_id.text()),
             pin=int(self._line_pin.text()),
-            port=self._combo_port.currentText(),
+            port=self._combo_port.port,
             baudrate=int(self._combo_baudrate.currentData()),
             poll_interval=float(self._line_poll_interval.text()),
             rfid_timeout=float(self._line_rfid_timeout.text()),

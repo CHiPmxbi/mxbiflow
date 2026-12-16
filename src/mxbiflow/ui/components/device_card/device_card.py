@@ -67,6 +67,10 @@ class DeviceCard[T](CardFrame):
     def load_config(self, model: T) -> None:
         raise NotImplementedError
 
+    def problem(self) -> str:
+        """Look for the hardware again; why the device cannot run, or empty."""
+        return ""
+
     @property
     def result(self) -> T:
         raise NotImplementedError

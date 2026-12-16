@@ -1,6 +1,6 @@
 from typing import ClassVar
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -34,6 +34,7 @@ from .components.fit_screen import ContentScrollArea, fit_to_screen
 from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
 
 ERROR_STYLE = "color: #F44336;"
+DEVICE_CHECK_MS = 1000
 
 
 class MXBIPanel(QDialog):
@@ -61,6 +62,11 @@ class MXBIPanel(QDialog):
         self._local = LocalPanelSource() if rig is None else None
         self._panel_config = ConfigStore(get_mxbi_panel_config_path(), MXBIPanelConfig)
         self._config: MXBIModel | None = None
+        self._editable = False
+        # A countdown that a missing device stopped, to start again once it is there.
+        self._countdown_waits = False
+        self._device_timer = QTimer(self)
+        self._device_timer.setInterval(DEVICE_CHECK_MS)
 
         self._build_ui()
         self.base_config.load_auto_accept_timeout(
@@ -106,6 +112,9 @@ class MXBIPanel(QDialog):
         self.label_error = QLabel(self, wordWrap=True)
         self.label_error.setStyleSheet(ERROR_STYLE)
         self._layout_main.addWidget(self.label_error)
+        self.label_devices = QLabel(self, wordWrap=True)
+        self.label_devices.setStyleSheet(ERROR_STYLE)
+        self._layout_main.addWidget(self.label_devices)
         self._layout_main.addLayout(self._build_buttons_layout())
 
     def _build_device_groups(self) -> None:
@@ -167,9 +176,26 @@ class MXBIPanel(QDialog):
             self.base_config.load_from_model(self._config)
             self.rewarders_group.load_models(self._config.rewarders)
             self.detectors_group.load_models(self._config.detectors)
-        editable = self._config is not None and not source.read_only
-        self.save_button.setEnabled(editable)
-        self.continue_button.setEnabled(editable)
+        self._editable = self._config is not None and not source.read_only
+        self.save_button.setEnabled(self._editable)
+        self._check_devices()
+
+    def _check_devices(self) -> None:
+        """Refuse to continue while an enabled device is missing (#345)."""
+        problems = self.rewarders_group.problems() + self.detectors_group.problems()
+        self.label_devices.setText("\n".join(problems))
+        self.label_devices.setVisible(bool(problems))
+        self.continue_button.setEnabled(self._editable and not problems)
+        if problems and self._countdown.is_active():
+            self._countdown.stop()
+            self._countdown.hide()
+            self._countdown_waits = True
+        elif self._countdown_waits and self.continue_button.isEnabled():
+            self._start_auto_accept_countdown()
+
+    def _stop_countdown(self) -> None:
+        self._countdown.stop()
+        self._countdown_waits = False
 
     def _collect_result(self) -> MXBIModel:
         assert self._config is not None
@@ -188,7 +214,7 @@ class MXBIPanel(QDialog):
             self.source.save_hardware(config)
         except PanelError as error:
             # The operator reads why before anything is saved again.
-            self._countdown.stop()
+            self._stop_countdown()
             if error.reloaded:
                 self._load_hardware()
             self.label_error.setText(str(error))
@@ -199,18 +225,19 @@ class MXBIPanel(QDialog):
         return True
 
     def _on_continue(self) -> None:
-        if self._on_save():
+        self._check_devices()
+        if self.continue_button.isEnabled() and self._on_save():
             self.accept()
 
     def _on_sign_in(self) -> None:
         assert self._rig is not None
-        self._countdown.stop()
+        self._stop_countdown()
         self._rig.sign_in(self)
         self._load_hardware()
 
     def _on_sign_out(self) -> None:
         assert self._rig is not None
-        self._countdown.stop()
+        self._stop_countdown()
         try:
             self._rig.sign_out()
         except PanelError as error:
@@ -226,6 +253,7 @@ class MXBIPanel(QDialog):
         self._panel_config.save()
 
     def _start_auto_accept_countdown(self) -> None:
+        self._countdown_waits = False
         self._countdown.start(self._panel_config.value.auto_accept_timeout_seconds)
 
     def _bind_events(self) -> None:
@@ -235,6 +263,7 @@ class MXBIPanel(QDialog):
         self.button_sign_in.clicked.connect(self._on_sign_in)
         self.button_sign_out.clicked.connect(self._on_sign_out)
         self._countdown.timeout.connect(self._on_continue)
+        self._device_timer.timeout.connect(self._check_devices)
 
     def _on_cancel(self) -> None:
         self.reject()
@@ -243,9 +272,12 @@ class MXBIPanel(QDialog):
         super().showEvent(event)
         fit_to_screen(self)
         # A panel that cannot continue does not count down to it.
-        if self.continue_button.isEnabled():
+        if self._editable:
             self._start_auto_accept_countdown()
+            self._check_devices()
+        self._device_timer.start()
 
     def done(self, result: int) -> None:
-        self._countdown.stop()
+        self._device_timer.stop()
+        self._stop_countdown()
         super().done(result)

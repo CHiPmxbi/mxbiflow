@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
 from mxbiflow.driver import MXBIModel
 from mxbiflow.driver.screen import get_screen_size
 
+MISSING_STYLE = "QComboBox { color: #B26A00; }"
+
 
 class BaseConfig(QGroupBox):
     def __init__(self, parent: QWidget | None) -> None:
@@ -25,10 +27,10 @@ class BaseConfig(QGroupBox):
         self._label_screen = QLabel("screen:")
         self._combo_screen = QComboBox()
 
-        for screen in get_screen_size():
-            self._combo_screen.addItem(
-                f"{screen.width} * {screen.height}", (screen.width, screen.height)
-            )
+        self._screens = [(s.width, s.height) for s in get_screen_size()]
+        for width, height in self._screens:
+            self._combo_screen.addItem(f"{width} * {height}", (width, height))
+        self._combo_screen.currentIndexChanged.connect(self._mark_screen)
         self._layout.addRow(self._label_screen, self._combo_screen)
 
         self._label_auto_accept = QLabel("auto accept (s):")
@@ -46,10 +48,20 @@ class BaseConfig(QGroupBox):
         return self._spin_auto_accept.value()
 
     def load_from_model(self, model: MXBIModel) -> None:
-        for i in range(self._combo_screen.count()):
-            if self._combo_screen.itemData(i) == tuple(model.screen_size):
-                self._combo_screen.setCurrentIndex(i)
-                break
+        # The list is only what the display reports; another size runs too, so it
+        # is kept and marked, not refused.
+        size = model.screen_size
+        sizes = [
+            self._combo_screen.itemData(i) for i in range(self._combo_screen.count())
+        ]
+        if size not in sizes:
+            sizes.append(size)
+            self._combo_screen.addItem(f"{size[0]} * {size[1]} (missing)", size)
+        self._combo_screen.setCurrentIndex(sizes.index(size))
+
+    def _mark_screen(self) -> None:
+        found = self._combo_screen.currentData() in self._screens
+        self._combo_screen.setStyleSheet("" if found else MISSING_STYLE)
 
     def load_auto_accept_timeout(self, timeout_seconds: int) -> None:
         self._spin_auto_accept.setValue(timeout_seconds)

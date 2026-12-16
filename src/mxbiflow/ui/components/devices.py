@@ -54,6 +54,16 @@ class Devices[T: (RewarderModel, DetectorModel)](QGroupBox):
     def results(self) -> list[T]:
         return [card.result for card in self._cards]
 
+    def problems(self) -> list[str]:
+        """Why enabled devices cannot run; a disabled one is not used, so not asked."""
+        found: list[str] = []
+        for card in self._cards:
+            problem = card.problem()
+            if problem and card.checkbox_enabled.isChecked():
+                title, id = card.label_title.text(), card.line_device_id.text()
+                found.append(f"{title} {id}: {problem}")
+        return found
+
     def clear(self) -> None:
         for card in self.cards:
             self._on_remove_requested(card)
