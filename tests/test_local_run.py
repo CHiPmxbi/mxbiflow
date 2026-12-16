@@ -152,8 +152,9 @@ def run_main(manager: SceneManager) -> None:
         config = load_config(manager)
         assert config is not None
         game = init_gameloop(manager, config.session, config.hardware)
+        config.save_locally(game.session)
         game.play()
-        config.keep_subjects(game.session)
+        config.save_locally(game.session)
         show_summary(game)
 
     main()

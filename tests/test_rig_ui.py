@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma.dto.remote import RemoteConfiguration
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
-from mxbiflow.core.path import get_run_config_path, set_base_path
+from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.ui.components.animal import AnimalCard
 from mxbiflow.ui.experiment_panel import ExperimentPanel
@@ -163,6 +163,9 @@ class Panels(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        home = patch.dict(os.environ, {"HOME": directory.name})
+        home.start()
+        self.addCleanup(home.stop)
         set_base_path(Path(directory.name))
         self.fake = FakeCogmoteGO()
         self.client = Client(transport=httpx.MockTransport(self.fake.handle))
@@ -342,6 +345,14 @@ class ConnectedPanelTests(Panels):
         [body] = self.fake.saved
         self.assertEqual(
             [s["id"] for s in body["session"]["subjects"]], ["s1", "s2", "s3"]
+        )
+
+    def test_the_animals_offered_are_there_offline_later(self) -> None:
+        self.experiment_panel(self.rig())
+
+        self.assertEqual(
+            json.loads(get_database_path().read_text())["animals"],
+            {"t1": "Mira", "t2": "Nico", "t3": "Oli"},
         )
 
     def test_an_animal_without_exactly_one_tag_is_not_offered(self) -> None:

@@ -40,7 +40,7 @@ Implement your experiment as a set of scenes, register them, and launch:
 ```python
 from pathlib import Path
 
-from mxbiflow import SceneManager, init_gameloop, set_base_path
+from mxbiflow import Scene, SceneManager, init_gameloop, set_base_path
 from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
@@ -54,7 +54,7 @@ from mxbiflow.models.session import Session
 from mxbiflow.ui.run_end_screen import show_summary
 from mxbiflow.utils.logger import setup_logging
 
-STAGES = [Detect, Discriminate]
+STAGES: list[type[Scene]] = [Detect, Discriminate]
 
 
 def files_to_upload(session: Session) -> list[Path]:
@@ -84,6 +84,7 @@ def main() -> None:
         return
 
     game = init_gameloop(scenes, config.session, config.hardware, max_fps=120)
+    config.save_locally(game.session)  # what a next start by hand starts from
     cogmote = cogmatrix = camera = None
     if (remote := config.remote) is not None:
         cogmote = Cogmote(game, remote.cogmote)
@@ -98,7 +99,11 @@ def main() -> None:
     game.play()
 
     # Finish
-    if cogmote is not None and cogmatrix is not None and camera is not None:
+    config.save_locally(game.session)  # with the animals' progress
+    if cogmote is None:
+        show_summary(game)
+    else:
+        assert cogmatrix is not None and camera is not None  # opened with cogmote
         video = camera.stop()
         files = files_to_upload(game.session)
         cogmote.finish(
@@ -108,9 +113,6 @@ def main() -> None:
                 cogmote.send_report(),
             ]
         )
-    else:
-        config.keep_subjects(game.session)
-        show_summary(game)
 
 
 if __name__ == "__main__":
@@ -153,7 +155,8 @@ stages (`mxbiflow.validation`) before it opens anything, then starts the session
 open `Cogmote`, the game loop refuses to play rather than run unseen.
 
 `@report_failures` handles a run that does not start
-(`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. It
+(`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. A
+`main` that opened `Cogmote` and returns without `cogmote.finish()` is a crash too. It
 tells systemd and cogmote the reason, ends the CogMatrix session as `aborted` and
 shows the device as failed. Nothing is uploaded or written back: the data stays on
 the rig, where a person decides whether it is worth keeping.
@@ -161,7 +164,11 @@ the rig, where a person decides whether it is worth keeping.
 ### Local run
 
 `uv run main.py`, not signed in, opens the wizard: the MXBI panel edits the hardware, the
-experiment panel the session. It needs no cogmoteGO, cogmote or CogMatrix, for
+experiment panel the session. They start from the last run on this rig, also when
+cogmote started it: `config.save_locally(game.session)` in `main` leaves every run's
+configuration in `config/run.json`, without `remote`, so a local run never uploads or
+reports. The other way does not exist: cogmote does not learn of a local run, and its
+next run overwrites the file, with the progress cogmote knows. A local run needs no cogmoteGO, cogmote or CogMatrix, for
 developing and testing an experiment on your own machine:
 
 | What | Where |
@@ -172,7 +179,11 @@ developing and testing an experiment on your own machine:
 | Frequency response table | `~/.config/mxbi/frequency_response_table.json` |
 
 `db.json` lists the experimenters and maps each RFID tag to an animal's name;
-the experiment panel saves only animals listed there. An animal has exactly one
+the experiment panel saves only animals listed there. It is the rig's copy of the
+animals in CogMatrix, for when that is out of reach. A run from cogmote adds its
+animals and experimenter, and the panels add the animals CogMatrix offers to a
+signed-in operator. CogMatrix wins: an animal replaces those with its name or its
+tag. Nothing is removed, so an animal deleted in CogMatrix stays until you delete it. An animal has exactly one
 RFID tag: a name under more than one tag refuses the run.
 
 ```json
@@ -361,11 +372,11 @@ animal and stage by default, raises `TypeError` unless `new_config` is an
 instance of the stage's `config_model`, and keeps the fields that differ from
 the stage default as the animal's own defaults. A completed run writes every
 animal's configuration back: a run from cogmote to cogmote through cogmoteGO
-(`PUT /subjects`), the first step after the run; a local run to
-the file it came from. The last write wins. An aborted or crashed run writes
+(`PUT /subjects`), the first step after the run, and every run to
+`config/run.json`. The last write wins. An aborted or crashed run writes
 nothing back, so the next run starts where it did.
 
-The rig never queries CogMatrix for animals: a run takes the subjects of its
+A run never queries CogMatrix for animals: it takes the subjects of its
 configuration.
 
 RFID isn't reliable, and every animal at the device gets a task: a failed read
@@ -376,8 +387,7 @@ gives a configured animal, the run moves to it at the end of the running trial.
 
 A run from cogmote is one session: it takes the configuration once, from the
 `--config` file or from the panels' last save. It never asks cogmoteGO for the
-configuration afterwards, and nothing is kept or merged locally or falls back to a
-local file. When the run cannot start, it sends the reason as a critical
+configuration afterwards, and never merges it with a local file or falls back to one. When the run cannot start, it sends the reason as a critical
 notification and exits with status 1. Each run clears the `trials` broadcast first,
 so the cogmote views do not replay the previous run.
 

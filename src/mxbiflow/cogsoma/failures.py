@@ -2,7 +2,8 @@
 
 An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
-Ctrl+C among them, is logged and raised. In both, systemd gets the reason unless the
+Ctrl+C among them, is logged and raised; so is a ``main`` that opened
+:class:`~mxbiflow.cogsoma.cogmote.Cogmote` and returned without finishing it. In both, systemd gets the reason unless the
 run had started, and what ``main`` opened is closed: cogmote is told, the CogMatrix
 session ends as aborted, and the device shows the failure. Nothing is uploaded or
 written back to the subjects: the data, the camera recording among it, stays in the
@@ -30,6 +31,11 @@ def report_failures(main: Callable[[], None]) -> Callable[[], None]:
         run = new_run()
         try:
             main()
+            if run.cogmote is not None and not run.cogmote.finished:
+                raise RuntimeError(
+                    "main opened Cogmote but did not call cogmote.finish() after the "
+                    "run: nothing was saved in cogmote or uploaded"
+                )
         except RunRefused as error:
             logger.error("run not started: %s", error)
             # First: the rest may outlast systemd's patience.
