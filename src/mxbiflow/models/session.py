@@ -12,13 +12,13 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
-    ValidationError,
     field_serializer,
     model_validator,
 )
 
 from mxbiflow.driver import MXBIModel
 
+from ..errors import RunRefused, reasons
 from .animal import (
     Animal,
     AnimalSessionState,
@@ -165,6 +165,12 @@ def _atomic_write(path: Path, text: str) -> None:
 
 @dataclass
 class RuntimeStateStore:
+    """Counts the sessions of a day in the file ``path``.
+
+    An unreadable file raises :class:`~mxbiflow.errors.RunRefused`: counting from 1
+    again would repeat the numbers of the day's earlier runs.
+    """
+
     path: Path
 
     def _today(self) -> str:
@@ -176,8 +182,11 @@ class RuntimeStateStore:
 
         try:
             return RuntimeState.model_validate_json(self.path.read_text())
-        except ValueError, ValidationError:
-            return RuntimeState()
+        except (OSError, ValueError) as error:
+            raise RunRefused(
+                f"cannot read the session counter {self.path}, repair or delete it: "
+                f"{'; '.join(reasons(error))}"
+            ) from error
 
     def _save(self, state: RuntimeState) -> None:
         _atomic_write(self.path, state.model_dump_json())
@@ -413,17 +422,34 @@ class Session(BaseModel):
             store.save(snapshot)
 
     def start(self, data_root: Path) -> None:
+        """Give the run its number and its place under ``data_root``.
+
+        Raises :class:`~mxbiflow.errors.RunRefused` when an earlier run has the same
+        date and number, as after its counter was lost: the records of both would
+        end up in the same files.
+        """
         if self.state.start_at is not None:
             raise RuntimeError("Session is already started")
 
         if self._session_store is not None and self.state.session_id == 0:
             self.state.session_id = self._session_store.session_id
 
-        self.state.start_at = datetime.now(UTC)
-        self._data_root = data_root.resolve()
-        self.state.data_path = Path(self.state.start_at.strftime("%Y%m%d")) / str(
-            self.state.session_id
+        start_at = datetime.now(UTC)
+        root = data_root.resolve()
+        data_path = Path(start_at.strftime("%Y%m%d")) / str(self.state.session_id)
+        # An animal's data is in <root>/<animal>/<data path>, the run's in <root>/<data path>.
+        taken = next(
+            (p for p in (root / data_path, *root.glob(f"*/{data_path}")) if p.exists()),
+            None,
         )
+        if taken is not None:
+            raise RunRefused(
+                f"session {data_path} already has data in {taken}; "
+                "start again to take the next number"
+            )
+        self.state.start_at = start_at
+        self._data_root = root
+        self.state.data_path = data_path
 
         self.checkpoint()
 
