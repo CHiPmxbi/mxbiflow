@@ -1,10 +1,12 @@
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
+from mxbiflow.errors import RunRefused
 from mxbiflow.infra.data_logger import RESULT, DataFile, DataLogger
 from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import (
@@ -64,6 +66,37 @@ class SessionDataPathTests(unittest.TestCase):
                 session.absolute_data_path,
                 data_root.resolve() / session.data_path,
             )
+
+    def test_a_number_that_has_data_is_refused(self) -> None:
+        """After a lost counter, the day's first run would be appended to."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "data"
+            counter = Path(directory) / "runtime.json"
+
+            def start() -> Session:
+                session = make_session(session_id=0)
+                session.set_session_store(RuntimeStateStore(counter))
+                session.start(root)
+                session.set_current_animal("animal-1")
+                return session
+
+            first = start()
+            counter.unlink()
+
+            with self.assertRaisesRegex(RunRefused, "already has data"):
+                start()
+            self.assertEqual((first.session_id, start().session_id), (1, 2))
+
+    def test_the_runs_own_directory_counts_as_data(self) -> None:
+        with TemporaryDirectory() as directory:
+            session = make_session()
+            now = datetime.now(UTC).strftime("%Y%m%d")
+            (Path(directory) / now / "7").mkdir(parents=True)
+
+            with self.assertRaisesRegex(RunRefused, "already has data"):
+                session.start(Path(directory))
+
+            self.assertIsNone(session.start_at)
 
     def test_json_dump_contains_session_data_path_as_string(self) -> None:
         with TemporaryDirectory() as directory:

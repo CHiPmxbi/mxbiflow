@@ -11,6 +11,7 @@ from subjects import make_subject
 
 from mxbiflow.bootstrap import init_session
 from mxbiflow.driver import MXBIModel
+from mxbiflow.errors import RunRefused
 from mxbiflow.models.animal import Animal, StageSnapshot, StageState
 from mxbiflow.models.session import (
     RuntimeState,
@@ -102,14 +103,15 @@ class RuntimeStateStoreTests(unittest.TestCase):
 
             self.assertEqual(store.session_id, 1)
 
-    def test_missing_or_invalid_file_uses_default_state(self) -> None:
+    def test_an_unreadable_file_is_refused_and_kept(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "runtime.json"
-            store = RuntimeStateStore(path)
-            self.assertEqual(store.session_id, 1)
-
             path.write_text("invalid", encoding="utf-8")
-            self.assertEqual(store.session_id, 1)
+
+            with self.assertRaisesRegex(RunRefused, "repair or delete it"):
+                _ = RuntimeStateStore(path).session_id
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "invalid")
 
     def test_legacy_state_files_are_ignored(self) -> None:
         with TemporaryDirectory() as directory:
