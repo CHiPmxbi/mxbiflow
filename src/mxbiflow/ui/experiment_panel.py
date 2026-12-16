@@ -14,8 +14,11 @@ from ..core.config_store import ConfigStore
 from ..core.path import get_mxbi_panel_config_path
 from ..models.panel import MXBIPanelConfig
 from ..models.session import SessionConfig
+from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY, rows_of
+from ..models.subject import Subject
 from ..scene import SceneManager
-from .components.animal import AnimalOption
+from ..validation import unknown_stages
+from .components.animal import AnimalOption, StageLevelTables
 from .components.countdown import AutoAcceptCountdown
 from .components.experiment_groups import (
     ExperimentAnimalsGroup,
@@ -28,12 +31,24 @@ from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
 ERROR_STYLE = "color: #F44336;"
 
 
+def _configured_levels(config: SessionConfig) -> StageLevelTables:
+    """The levels of the stages ``config`` configures, in place of their template's."""
+    try:
+        return {
+            stage: {DEFAULT_KEY: [row["id"] for row in rows_of(values[LEVELS_KEY])]}
+            for stage, values in config.stage_configs.items()
+            if LEVELS_KEY in values
+        }
+    except ValueError as error:
+        raise PanelError(f"the stage configurations are invalid: {error}") from error
+
+
 class ExperimentPanel(QDialog):
     """The experiment panel, the wizard's second: the run settings and the animals.
 
     With a ``rig`` it uses the rig's source: cogmote once the operator signed in
     on the device panel (#318), who is then the experimenter. Without one it
-    uses ``config/session.json`` and ``db.json`` only.
+    uses ``config/run.json`` and ``db.json`` only.
     """
 
     def __init__(self, scene_manager: SceneManager, rig: Rig | None = None) -> None:
@@ -43,6 +58,7 @@ class ExperimentPanel(QDialog):
         )
         self._stage_level_tables = scene_manager.stage_level_tables
         self._animals: tuple[AnimalOption, ...] = ()
+        self._config = SessionConfig()
 
         self.setWindowTitle("Experiment Panel")
 
@@ -98,7 +114,14 @@ class ExperimentPanel(QDialog):
                 widget.deleteLater()
         self.label_error.setText(self._source.read_only)
         try:
-            config = self._source.session()
+            config = self._config = self._source.session()
+            unknown = unknown_stages(config, self._stage_level_tables)
+            if unknown:
+                raise PanelError(
+                    f"unknown stages {', '.join(unknown)}; this experiment registers "
+                    f"{', '.join(sorted(self._stage_level_tables))}"
+                )
+            levels = self._stage_level_tables | _configured_levels(config)
             self._animals = self._source.animals()
             experimenters = self._source.experimenters()
         except PanelError as error:
@@ -118,7 +141,7 @@ class ExperimentPanel(QDialog):
         self.group_animals = ExperimentAnimalsGroup(
             self,
             animals=self._animals,
-            stage_level_tables=self._stage_level_tables,
+            stage_level_tables=levels,
         )
         for group in (self.group_config, self.group_scene, self.group_animals):
             self._layout_groups.addWidget(group)
@@ -133,15 +156,17 @@ class ExperimentPanel(QDialog):
         self._button_save.setEnabled(editable)
         self.button_continue.setEnabled(editable)
 
-    def _collect_result(self) -> SessionConfig:
+    def _collect_result(self, subjects: list[Subject]) -> SessionConfig:
+        """The loaded configuration with what the panel edits."""
         session_config = self.group_config.result()
         scene_result = self.group_scene.result()
-        data = session_config.model_dump()
+        data = self._config.model_dump()
         data.update(
+            session_config.model_dump(exclude_unset=True),
             default_scene=scene_result.default_scene,
-            unknown_animal_as=scene_result.unknown_animal_as,
+            unknown_animal_as=scene_result.unknown_animal_as if subjects else "",
             fault_fallback=scene_result.fault_fallback,
-            animals=self.group_animals.result(),
+            subjects=subjects,
         )
         return SessionConfig.model_validate(data)
 
@@ -149,21 +174,23 @@ class ExperimentPanel(QDialog):
         """Save the configuration, or say why it cannot be saved."""
         if not self._button_save.isEnabled():
             return False
+        origin = self._source.animals_origin
+        cards = self.group_animals.result()
+        subjects = [subject for subject in cards if subject is not None]
+        if len(subjects) < len(cards):
+            self.label_error.setText(
+                f"every animal card needs an animal; they come from {origin}"
+            )
+            return False
         try:
-            config = self._collect_result()
+            config = self._collect_result(subjects)
         except ValidationError as error:
             self.label_error.setText(
                 "; ".join(detail["msg"] for detail in error.errors())
             )
             return False
-        origin = self._source.animals_origin
-        if any(not animal.name for animal in config.animals):
-            self.label_error.setText(
-                f"every animal card needs an animal; they come from {origin}"
-            )
-            return False
         offered = {animal.name for animal in self._animals}
-        missing = [a.name for a in config.animals if a.name not in offered]
+        missing = [s.name for s in config.subjects if s.name not in offered]
         if missing:
             self.label_error.setText(
                 f"{', '.join(missing)} not in {origin}: add them there or remove "

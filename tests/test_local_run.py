@@ -16,35 +16,36 @@ import pygame
 from pygame import Event, Surface
 from pymotego import Client
 from PySide6.QtWidgets import QApplication
+from subjects import make_subject
 
 from mxbiflow import core, local_run, run
 from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma import run as cogsoma_run
 from mxbiflow.cogsoma.rig import SavedLocally
-from mxbiflow.core.config_store import ConfigStore, InvalidConfigError
+from mxbiflow.core.config_store import InvalidConfigError
+from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.context import get_mxbiflow
 from mxbiflow.core.path import (
-    get_config_session_path,
     get_data_dir_path,
     get_database_path,
-    get_mxbi_config_path,
+    get_run_config_path,
     set_base_path,
 )
 from mxbiflow.infra.data_logger import DataLogger
-from mxbiflow.models.animal import AnimalConfig
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 
-MIRA = AnimalConfig(name="Mira", rfid_tag="t1", stage="train")
-SESSION = SessionConfig(unknown_animal_as="Mira", animals=(MIRA,))
+MIRA = make_subject(name="Mira", rfid_tag="t1", stage="train")
+SESSION = SessionConfig(unknown_animal_as="Mira", subjects=(MIRA,))
 HARDWARE: dict[str, Any] = {
     "screen_size": [320, 240],
     "rewarders": [{"type": "mock", "enabled": True}],
     "detectors": [{"type": "mock", "enabled": True}],
 }
+CONFIGURATION = {"session": SESSION.model_dump(mode="json"), "hardware": HARDWARE}
 
 
 def signed_out_cogmote(request: httpx.Request) -> httpx.Response:
@@ -135,8 +136,7 @@ class Train(Scene):
 
 class LocalRunTests(TemporaryHome):
     def test_a_session_completes_without_any_request(self) -> None:
-        self.write(get_mxbi_config_path(), HARDWARE)
-        self.write(get_config_session_path(), SESSION.model_dump(mode="json"))
+        self.write(get_run_config_path(), CONFIGURATION)
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Train})
         manager.default_scene = "idle"
@@ -175,20 +175,27 @@ class LocalRunTests(TemporaryHome):
             [1],
         )
         self.assertEqual(summaries[0].animals[0].trials, 1)
+        # The file keeps the rest of the configuration and where the subject is now.
+        self.assertEqual(
+            Configuration.read(get_run_config_path()),
+            Configuration.model_validate(CONFIGURATION),
+        )
 
     def test_a_crash_is_raised_without_a_notification(self) -> None:
-        self.write(get_mxbi_config_path(), HARDWARE)
+        self.write(get_run_config_path(), CONFIGURATION)
+        manager = SceneManager()
+        manager.register({"train": Train})
         with (
             patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
             patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
             self.assertRaisesRegex(ValueError, "boom"),
         ):
-            run.run_experiment(SceneManager(), argv=[])
+            run.run_experiment(manager, argv=[])
 
         send_crash_report.assert_not_called()
 
-    def test_a_missing_hardware_file_exits_1_without_a_notification(self) -> None:
+    def test_a_missing_configuration_exits_1_without_a_notification(self) -> None:
         with (
             patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(cogsoma_run, "notify") as notify,
@@ -199,8 +206,8 @@ class LocalRunTests(TemporaryHome):
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
 
-    def test_an_invalid_hardware_file_in_the_wizard_exits_1(self) -> None:
-        self.write(get_mxbi_config_path(), {"screen_size": "big"})
+    def test_an_invalid_configuration_in_the_wizard_exits_1(self) -> None:
+        self.write(get_run_config_path(), {"session": {}, "hardware": {"screen": 1}})
         with (
             patch("mxbiflow.ui.wizard.require_application"),
             patch.object(cogsoma_run, "notify") as notify,
@@ -229,14 +236,19 @@ class Panels(TemporaryHome):
 class SessionLoadingTests(Panels):
     def setUp(self) -> None:
         super().setUp()
-        self.write(get_config_session_path(), SESSION.model_dump(mode="json"))
+        self.write(get_run_config_path(), CONFIGURATION)
+
+    def open_panel(self) -> ExperimentPanel:
+        manager = SceneManager()
+        manager.register([Train])
+        return ExperimentPanel(manager)
 
     def saved(self) -> SessionConfig:
-        return ConfigStore(get_config_session_path(), SessionConfig).value
+        return Configuration.read(get_run_config_path()).session
 
     def assert_survives_continue(self, panel: ExperimentPanel) -> None:
         panel.button_continue.click()
-        [animal] = self.saved().animals
+        [animal] = self.saved().subjects
         self.assertEqual(animal.name, "Mira")
         self.assertEqual(animal.rfid_tag, "t1")
         self.assertEqual(self.saved().unknown_animal_as, "Mira")
@@ -247,7 +259,7 @@ class SessionLoadingTests(Panels):
             get_database_path(),
             {"experimenter": ["me"], "animals": {"t1": "Mira", "t2": "Kiwi"}},
         )
-        panel = ExperimentPanel(SceneManager())
+        panel = self.open_panel()
 
         combo = panel.group_scene.combo_unknown_animal_as
         self.assertEqual(
@@ -256,14 +268,14 @@ class SessionLoadingTests(Panels):
         self.assert_survives_continue(panel)
 
     def test_a_saved_animal_missing_from_the_database_is_refused(self) -> None:
-        before = get_config_session_path().read_text(encoding="utf-8")
-        panel = ExperimentPanel(SceneManager())
+        before = get_run_config_path().read_text(encoding="utf-8")
+        panel = self.open_panel()
 
         panel.button_continue.click()
 
         self.assertEqual(panel.result(), 0)
         self.assertIn("Mira not in", panel.label_error.text())
-        self.assertEqual(get_config_session_path().read_text(encoding="utf-8"), before)
+        self.assertEqual(get_run_config_path().read_text(encoding="utf-8"), before)
         panel.close()
 
     def test_an_animal_under_several_tags_refuses_the_panel(self) -> None:
@@ -275,24 +287,24 @@ class SessionLoadingTests(Panels):
         with self.assertRaisesRegex(
             InvalidConfigError, r"(?s)db.json is invalid.*Kiwi \(t2, t3\)"
         ):
-            ExperimentPanel(SceneManager())
+            self.open_panel()
 
     def test_an_invalid_session_file_refuses_the_panel(self) -> None:
-        get_config_session_path().write_text("{", encoding="utf-8")
+        get_run_config_path().write_text("{", encoding="utf-8")
 
-        with self.assertRaisesRegex(InvalidConfigError, "session.json is invalid"):
-            ExperimentPanel(SceneManager())
+        with self.assertRaisesRegex(InvalidConfigError, "run.json is invalid"):
+            self.open_panel()
 
     def test_an_animal_card_without_an_animal_is_refused(self) -> None:
-        get_config_session_path().unlink()
-        panel = ExperimentPanel(SceneManager())
+        get_run_config_path().unlink()
+        panel = self.open_panel()
         panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
 
         panel.button_continue.click()
 
         self.assertEqual(panel.result(), 0)
-        self.assertFalse(get_config_session_path().exists())
-        self.assertTrue(panel.label_error.text())
+        self.assertFalse(get_run_config_path().exists())
+        self.assertIn("needs an animal", panel.label_error.text())
         panel.close()
 
 
@@ -306,12 +318,13 @@ class WizardAnimalsTests(Panels):
 
     def test_the_tag_comes_from_the_database(self) -> None:
         panel = ExperimentPanel(SceneManager())
-        stale = AnimalConfig(name="Mira", rfid_tag="old")
+        stale = make_subject(name="Mira", rfid_tag="old")
         panel.group_animals.load_config(
-            SessionConfig(unknown_animal_as=stale.name, animals=(stale,))
+            SessionConfig(unknown_animal_as=stale.name, subjects=(stale,))
         )
 
         animal = panel.group_animals.result()[-1]
+        assert animal is not None
         self.assertEqual(animal.name, "Mira")
         self.assertEqual(animal.rfid_tag, "t1")
         panel.close()
@@ -323,20 +336,20 @@ class WizardAnimalsTests(Panels):
         self.assertEqual(
             [combo.itemText(i) for i in range(combo.count())], ["Mira", "Kiwi"]
         )
-        kiwi = AnimalConfig(rfid_tag="Kiwi-tag", name="Kiwi")
-        config = SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
+        kiwi = make_subject(rfid_tag="Kiwi-tag", name="Kiwi")
+        config = SessionConfig(unknown_animal_as="Kiwi", subjects=(kiwi,))
         panel.group_scene.load_config(config)
         panel.group_animals.load_config(config)
         panel.button_continue.click()
-        saved = ConfigStore(get_config_session_path(), SessionConfig).value
+        saved = Configuration.read(get_run_config_path()).session
         self.assertEqual(saved.unknown_animal_as, "Kiwi")
         panel.close()
 
     def test_a_fallback_animal_without_a_card_is_refused_with_the_reason(self) -> None:
         panel = ExperimentPanel(SceneManager())
-        kiwi = AnimalConfig(rfid_tag="Kiwi-tag", name="Kiwi")
+        kiwi = make_subject(rfid_tag="Kiwi-tag", name="Kiwi")
         panel.group_animals.load_config(
-            SessionConfig(unknown_animal_as="Kiwi", animals=(kiwi,))
+            SessionConfig(unknown_animal_as="Kiwi", subjects=(kiwi,))
         )
         panel.group_scene.combo_unknown_animal_as.setCurrentText("Mira")
 
@@ -344,7 +357,7 @@ class WizardAnimalsTests(Panels):
 
         self.assertIn("unknown_animal_as", panel.label_error.text())
         self.assertEqual(panel.result(), 0)
-        self.assertFalse(get_config_session_path().exists())
+        self.assertFalse(get_run_config_path().exists())
         panel.close()
 
 

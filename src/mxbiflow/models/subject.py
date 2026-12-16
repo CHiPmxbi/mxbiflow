@@ -1,0 +1,37 @@
+"""The subjects of a run's configuration."""
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..cogsoma.dto.schema import COGMATRIX_MARKER, STAGE_MARKER
+
+
+class SubjectConfig(BaseModel):
+    """Where a subject's next run starts, and its own defaults (#307)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    stage: str = Field(default="idle", json_schema_extra={STAGE_MARKER: True})
+    level: int = Field(default=0, ge=0)
+    stages: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "Stage name to the fields of its configuration that differ for this "
+            "subject, merged over the stage's default"
+        ),
+    )
+
+
+class Subject(BaseModel):
+    """An animal that takes part; ``id`` is its CogMatrix ID, absent without CogMatrix."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str | None = Field(
+        default=None, min_length=1, json_schema_extra={COGMATRIX_MARKER: "subject"}
+    )
+    name: str = Field(min_length=1)
+    # An MXBI animal carries exactly one RFID tag (#300).
+    rfid_tag: str = Field(min_length=1)
+    config: SubjectConfig = Field(default_factory=SubjectConfig)

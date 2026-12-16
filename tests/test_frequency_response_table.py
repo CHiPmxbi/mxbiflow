@@ -10,18 +10,13 @@ import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
 
-from mxbiflow.cogsoma.config.hardware_config import cogmote_hardware_config
-from mxbiflow.cogsoma.dto.schema import inlined_json_schema
-from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.core.config_store import InvalidConfigError
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel, build_mxbi
 from mxbiflow.driver.audioplayer import AudioPlayer, PlayStatus, PureToneUnit
-from mxbiflow.infra.hardware_config import (
-    HardwareConfigError,
-    local_hardware_config,
-)
-from mxbiflow.ui.mxbi_panel import MXBIPanel
+from mxbiflow.ui.panel_source import LocalPanelSource
 
 DEVICES = {
     "rewarders": [{"type": "mock", "enabled": True}],
@@ -52,8 +47,16 @@ class PresetTableTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config), encoding="utf-8")
 
-    def test_the_preset_table_reaches_the_run(self) -> None:
-        config = cogmote_hardware_config({"hardware": PRESET})
+    def save_in_the_panel(self) -> dict[int, int]:
+        """Save the hardware unchanged; return the table the run then has."""
+        self.write(get_run_config_path(), {"session": {}, "hardware": PRESET})
+        source = LocalPanelSource()
+        source.save_hardware(source.hardware())
+        saved = Configuration.read(get_run_config_path())
+        return saved.hardware.frequency_response_table
+
+    def test_the_configured_table_reaches_the_run(self) -> None:
+        config = MXBIModel.model_validate(PRESET)
         table = build_mxbi(config).aplayer.frequency_response_table
 
         assert table is not None
@@ -61,54 +64,19 @@ class PresetTableTests(unittest.TestCase):
         self.assertEqual(table.get_volume_by_freq(1000), 60)
         self.assertEqual(table.get_volume_by_freq(1900), 40)
 
-    def test_a_run_from_cogmote_ignores_the_file(self) -> None:
+    def test_the_panel_saves_the_table_of_the_file(self) -> None:
         self.write(self.root / "table.json", {"500": 10})
 
-        self.assertEqual(
-            cogmote_hardware_config({"hardware": PRESET}).frequency_response_table,
-            {1000: 60, 2000: 40},
-        )
+        self.assertEqual(self.save_in_the_panel(), {500: 10})
 
-    def test_locally_the_file_replaces_the_table(self) -> None:
-        self.write(self.root / "table.json", {"500": 10})
-        self.write(get_mxbi_config_path(), PRESET)
+    def test_without_the_file_the_panel_keeps_the_table(self) -> None:
+        self.assertEqual(self.save_in_the_panel(), {1000: 60, 2000: 40})
 
-        self.assertEqual(local_hardware_config().frequency_response_table, {500: 10})
-
-    def test_locally_without_the_file_there_is_no_table(self) -> None:
-        self.write(get_mxbi_config_path(), PRESET)
-
-        config = local_hardware_config()
-
-        self.assertIsNone(build_mxbi(config).aplayer.frequency_response_table)
-
-    def test_locally_an_invalid_file_refuses_to_start(self) -> None:
+    def test_an_invalid_file_refuses_the_panel(self) -> None:
         self.write(self.root / "table.json", {"500": "loud"})
-        self.write(get_mxbi_config_path(), PRESET)
 
-        with self.assertRaisesRegex(HardwareConfigError, "frequency response table"):
-            local_hardware_config()
-
-    def test_the_wizard_panel_keeps_the_table(self) -> None:
-        application = QApplication.instance() or QApplication([])
-        self.write(get_mxbi_config_path(), PRESET)
-        panel = MXBIPanel()
-
-        panel.save_button.click()
-
-        saved = json.loads(get_mxbi_config_path().read_text(encoding="utf-8"))
-        self.assertEqual(saved["frequency_response_table"], {"1000": 60, "2000": 40})
-        panel.close()
-        application.processEvents()
-
-    def test_the_schema_describes_a_table_for_the_form(self) -> None:
-        field = inlined_json_schema(MXBIModel)["properties"]["frequency_response_table"]
-
-        self.assertEqual(field["title"], "Frequency response table")
-        self.assertEqual(field["additionalProperties"]["maximum"], 100)
-        self.assertEqual(
-            field["x-mxbi-mapping-columns"], ["Frequency (Hz)", "Master volume (%)"]
-        )
+        with self.assertRaisesRegex(InvalidConfigError, "frequency response table"):
+            LocalPanelSource()
 
     def test_a_volume_out_of_range_is_invalid(self) -> None:
         with self.assertRaises(ValueError):

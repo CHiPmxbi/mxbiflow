@@ -17,8 +17,9 @@ from PySide6.QtWidgets import QApplication, QDialog
 
 from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
-from mxbiflow.cogsoma.run import cogmote_run_config
-from mxbiflow.core.path import get_mxbi_config_path, set_base_path
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_run_config_path, set_base_path
+from mxbiflow.models.session import SessionConfig
 from mxbiflow.ui.components.animal import AnimalCard
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
@@ -43,29 +44,33 @@ def subject(id: str, name: str, tag: str, stage: str, level: int) -> dict[str, A
     return {
         "id": id,
         "name": name,
-        "rfid_tags": [tag],
+        "rfid_tag": tag,
         "config": {"stage": stage, "level": level, "stages": {"train": {"x": 1}}},
     }
 
 
-def device_config() -> dict[str, Any]:
+def rig_answer() -> dict[str, Any]:
     return {
         "revision": "r1",
-        "configuration": {"id": "c1"},
-        "device": {"name": "rig-1"},
-        "operator": {"subject": "u0", "name": "Bob"},
-        "hardware": HARDWARE,
-        "experiment": {
-            "experiment_name": "task",
-            "protocol": {"id": "p1", "name": "P"},
-            "repository": {"id": "r1", "name": "R"},
-            "subjects": [
-                subject("s1", "Mira", "t1", "train", 2),
-                subject("s2", "Nico", "t2", "idle", 0),
-            ],
-            "parameters": {"unknown_animal_as": "Mira", "note": "keep me"},
-            "recording": {"record_camera": True, "capture_latency_ms": 40},
-            "stages": {"train": {"default": {"x": 0}}},
+        "experiment": "task",
+        "configuration": {
+            "session": {
+                "experimenter": "Bob",
+                "protocol": {"id": "p1", "name": "P"},
+                "repository": {"id": "r1", "name": "R"},
+                "subjects": [
+                    subject("s1", "Mira", "t1", "train", 2),
+                    subject("s2", "Nico", "t2", "idle", 0),
+                ],
+                "unknown_animal_as": "Mira",
+                "note": "keep me",
+                "record_camera": True,
+                "capture_latency_ms": 40,
+                "stage_configs": {"train": {"x": 0}},
+                "stage_order": ["idle", "train"],
+            },
+            "hardware": HARDWARE,
+            "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
         },
     }
 
@@ -84,7 +89,7 @@ class FakeCogmoteGO:
 
     def __init__(self) -> None:
         self.operator: dict[str, Any] = {"state": "signed_out"}
-        self.config = device_config()
+        self.config = rig_answer()
         self.candidates: list[dict[str, Any]] = [
             {"id": "s3", "name": "Oli", "rfid_tags": ["t3"], "recent": True},
             {"id": "s4", "name": "Pax", "rfid_tags": ["t4", "t5"], "recent": False},
@@ -127,22 +132,16 @@ class FakeCogmoteGO:
             return problem(409, "revision_stale")
         self.saved.append(body)
         config = copy.deepcopy(self.config)
-        experiment = config["experiment"]
-        experiment.update(body["settings"])
-        known = {s["id"]: s for s in experiment["subjects"]}
-        known.update({c["id"]: c for c in self.candidates})
-        experiment["subjects"] = [
-            {
-                "id": s["id"],
-                "name": known[s["id"]]["name"],
-                "rfid_tags": known[s["id"]]["rfid_tags"],
-                "config": s["config"],
-            }
-            for s in body["subjects"]
-        ]
+        configuration = config["configuration"]
+        kept = configuration["session"]
+        configuration["session"] = {
+            **body["session"],
+            "protocol": kept["protocol"],
+            "repository": kept["repository"],
+            "experimenter": "Ada",
+        }
         if "hardware" in body:
-            config["hardware"] = body["hardware"]
-        config["operator"] = {"subject": "u1", "name": "Ada"}
+            configuration["hardware"] = body["hardware"]
         config["revision"] = f"r{len(self.saved) + 1}"
         self.config = config
         return httpx.Response(200, json=config)
@@ -173,7 +172,7 @@ class Panels(unittest.TestCase):
         self.scene_manager = Mock(stage_level_tables=TABLES)
 
     def rig(self) -> CogmoteRig:
-        return CogmoteRig(self.client, stages=STAGES)
+        return CogmoteRig(self.client)
 
     def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
         panel = ExperimentPanel(self.scene_manager, rig)
@@ -191,7 +190,7 @@ class SignInTests(Panels):
         self.assertFalse(panel.button_sign_in.isHidden())
         self.assertTrue(panel.button_sign_out.isHidden())
         panel.continue_button.click()
-        self.assertTrue(get_mxbi_config_path().exists())
+        self.assertTrue(get_run_config_path().exists())
         self.assertEqual(self.fake.saved, [])
 
     def test_a_held_sign_in_opens_connected(self) -> None:
@@ -215,7 +214,7 @@ class SignInTests(Panels):
         def refuse(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError("refused", request=request)
 
-        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)), stages=STAGES)
+        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)))
 
         self.assertFalse(rig.signed_in)
         self.assertIn("cannot be reached", rig.status())
@@ -287,10 +286,9 @@ class ConnectedPanelTests(Panels):
         [body] = self.fake.saved
         self.assertEqual(body["revision"], "r1")
         self.assertEqual(body["hardware"]["rewarders"][0]["type"], "mock")
-        self.assertEqual([s["id"] for s in body["subjects"]], ["s1", "s2"])
-        self.assertNotIn("protocol", body["settings"])
-        self.assertEqual(body["settings"]["parameters"]["note"], "keep me")
-        self.assertFalse(get_mxbi_config_path().exists())
+        self.assertEqual([s["id"] for s in body["session"]["subjects"]], ["s1", "s2"])
+        self.assertEqual(body["session"]["note"], "keep me")
+        self.assertFalse(get_run_config_path().exists())
 
     def test_the_experimenter_is_the_operator(self) -> None:
         panel = self.experiment_panel(self.rig())
@@ -305,17 +303,16 @@ class ConnectedPanelTests(Panels):
         [body] = self.fake.saved
         self.assertNotIn("hardware", body)
         self.assertEqual(
-            body["subjects"][0],
-            {
-                "id": "s1",
-                "config": {"stage": "train", "level": 2, "stages": {"train": {"x": 1}}},
-            },
+            body["session"],
+            SessionConfig.model_validate(
+                {
+                    **rig_answer()["configuration"]["session"],
+                    "experimenter": "Ada",
+                    "default_scene": "idle",
+                    "fault_fallback": "idle",
+                }
+            ).model_dump(mode="json"),
         )
-        settings = body["settings"]
-        self.assertEqual(set(settings), {"parameters", "recording", "stages"})
-        self.assertEqual(settings["parameters"]["note"], "keep me")
-        self.assertTrue(settings["recording"]["record_camera"])
-        self.assertEqual(settings["stages"], {"train": {"default": {"x": 0}}})
         self.assertEqual(panel.result(), QDialog.DialogCode.Accepted)
 
     def test_the_run_starts_from_the_configuration_of_the_last_save(self) -> None:
@@ -326,7 +323,8 @@ class ConnectedPanelTests(Panels):
         experiment.button_continue.click()
 
         self.assertEqual(len(self.fake.saved), 2)
-        self.assertEqual(rig.saved, SavedToCogmote(self.fake.config))
+        saved = Configuration.model_validate(self.fake.config["configuration"])
+        self.assertEqual(rig.saved, SavedToCogmote(saved))
 
     def test_signed_out_the_run_starts_from_the_files(self) -> None:
         self.fake.operator = {"state": "signed_out"}
@@ -345,7 +343,9 @@ class ConnectedPanelTests(Panels):
         panel.button_continue.click()
 
         [body] = self.fake.saved
-        self.assertEqual([s["id"] for s in body["subjects"]], ["s1", "s2", "s3"])
+        self.assertEqual(
+            [s["id"] for s in body["session"]["subjects"]], ["s1", "s2", "s3"]
+        )
 
     def test_an_animal_without_exactly_one_tag_is_not_offered(self) -> None:
         panel = self.experiment_panel(self.rig())
@@ -365,7 +365,7 @@ class ConnectedPanelTests(Panels):
     def test_a_stale_revision_reloads_and_says_so(self) -> None:
         panel = self.experiment_panel(self.rig())
         self.fake.config = {**self.fake.config, "revision": "r9"}
-        self.fake.config["experiment"]["parameters"]["note"] = "edited on the web"
+        self.fake.config["configuration"]["session"]["note"] = "edited on the web"
         panel.button_continue.click()
 
         self.assertIn("changed in cogmote", panel.label_error.text())
@@ -399,20 +399,23 @@ class ConnectedPanelTests(Panels):
             self.assertFalse(button.isEnabled())
             self.assertIn("control is needed", panel.label_error.text())
 
-    def test_a_missing_hardware_preset_blocks_the_device_panel(self) -> None:
-        del self.fake.config["hardware"]
+    def test_a_configuration_without_hardware_blocks_the_device_panel(self) -> None:
+        del self.fake.config["configuration"]["hardware"]
         panel = MXBIPanel(self.rig())
 
-        self.assertIn("no hardware preset", panel.label_error.text())
+        self.assertRegex(panel.label_error.text(), "(?s)invalid.*hardware")
         self.assertFalse(panel.continue_button.isEnabled())
 
+    def test_a_stage_the_experiment_lacks_blocks_the_experiment_panel(self) -> None:
+        session = self.fake.config["configuration"]["session"]
+        session["subjects"][0]["config"]["stage"] = "gone"
+        panel = self.experiment_panel(self.rig())
 
-class RunConfigTests(unittest.TestCase):
-    def test_the_experimenter_of_a_run_from_cogmote_is_its_operator(self) -> None:
-        run, _write_back = cogmote_run_config(STAGES, device_config())
+        self.assertIn("unknown stages gone", panel.label_error.text())
+        self.assertFalse(panel.button_continue.isEnabled())
 
-        self.assertEqual(run.session.experimenter, "Bob")
 
+class ClientTests(unittest.TestCase):
     def test_rig_uses_the_default_cogmotego_client(self) -> None:
         self.assertIs(rig.Client, Client)
 

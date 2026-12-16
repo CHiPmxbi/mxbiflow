@@ -1,87 +1,91 @@
-"""The device configuration that cogmote composes for a run (#334).
+"""What a run from cogmote needs besides a local run's configuration (#334, #343)."""
 
-A run starts from one complete object: the file cogmoteGO writes before it
-starts the experiment, or cogmote's answer to the panels' last save. Its
-``experiment`` key holds :class:`~mxbiflow.cogsoma.dto.cogmote.ExperimentConfig`
-with the configuration's subjects, each with its RFID tag and its configuration
-(cagelab/cogmote#344, #615). The rig never queries CogMatrix for them.
-"""
+from dataclasses import dataclass
+from uuid import UUID
 
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pydantic import ValidationError
 
-from pydantic import JsonValue, TypeAdapter, ValidationError
-
-from ...errors import RunRefused
-from ..dto.cogmote import ExperimentConfig, ExperimentSubject
-
-type DeviceConfig = dict[str, JsonValue]
-"""The complete configuration of one device, as cogmote composed it."""
-
-_DEVICE_CONFIG: TypeAdapter[DeviceConfig] = TypeAdapter(dict[str, JsonValue])
+from ...core.configuration import Configuration
+from ...errors import RunRefused, reasons
+from ...models.session import RecordRef, SessionConfig
+from ..dto.cogmote import CogmoteSection, OperatorIdentity
 
 
 class CogmoteConfigError(RunRefused):
     """The cogmote configuration cannot start a run; the message says why."""
 
 
-def subject_ids(subjects: Sequence[ExperimentSubject]) -> dict[str, str]:
-    """Each subject's CogMatrix ID, by its name, the animal's name in the run."""
-    return {subject.name: subject.id for subject in subjects}
+def cogmote_section(configuration: Configuration) -> CogmoteSection:
+    """Return the ``cogmote`` section.
 
-
-def read_device_config(path: Path) -> DeviceConfig:
-    """Return the device configuration in the file ``path``.
-
-    Raises :class:`CogmoteConfigError` when there is none or it is not a JSON
-    object.
+    Raises :class:`CogmoteConfigError` when it is missing or invalid.
     """
+    if configuration.cogmote is None:
+        raise CogmoteConfigError("the configuration has no cogmote section")
     try:
-        return _DEVICE_CONFIG.validate_json(path.read_bytes())
-    except OSError as error:
-        raise CogmoteConfigError(
-            f"cannot read the configuration file {path}: {error.strerror}"
-        ) from error
+        return CogmoteSection.model_validate(configuration.cogmote, extra="forbid")
     except ValidationError as error:
         raise CogmoteConfigError(
-            f"the configuration file {path} is invalid: {error}"
+            f"the cogmote section of the configuration is invalid: "
+            f"{'; '.join(reasons(error))}"
         ) from error
 
 
-def cogmote_operator_name(config: Mapping[str, object]) -> str | None:
-    """The name of the device configuration's operator, who last saved it; ``None`` without one."""
-    operator = config.get("operator")
-    name = operator.get("name") if isinstance(operator, Mapping) else None
-    return name if isinstance(name, str) and name else None
+def subject_ids(config: SessionConfig) -> dict[str, str]:
+    """Each subject's CogMatrix ID, by its name, the animal's name in the run.
 
-
-def experiment_config(config: Mapping[str, object]) -> ExperimentConfig:
-    """Return the experiment of the device configuration.
-
-    Raises :class:`CogmoteConfigError` when none is configured or mxbiflow
-    cannot read it.
+    Raises :class:`CogmoteConfigError` when there is no subject, or one without an ID.
     """
-    experiment = config.get("experiment")
-    if experiment is None:
+    ids = {subject.name: subject.id for subject in config.subjects if subject.id}
+    missing = [s.name for s in config.subjects if s.name not in ids]
+    if missing:
+        raise CogmoteConfigError(f"no CogMatrix ID for {', '.join(missing)}")
+    if not ids:
+        raise CogmoteConfigError("the configuration has no subjects")
+    return ids
+
+
+@dataclass(frozen=True)
+class CogMatrixTarget:
+    """What a run is recorded in CogMatrix with."""
+
+    url: str
+    operator: OperatorIdentity
+    protocol_id: UUID
+    repository_id: UUID
+    subject_ids: tuple[UUID, ...]
+
+
+def cogmatrix_target(config: SessionConfig, cogmote: CogmoteSection) -> CogMatrixTarget:
+    """Raises :class:`CogmoteConfigError` when the run cannot be recorded."""
+    if cogmote.cogmatrix_url is None or cogmote.operator is None:
         raise CogmoteConfigError(
-            "no experiment is configured for this device in cogmote"
+            "cannot record the run in CogMatrix: the cogmote section needs "
+            "cogmatrix_url and operator"
         )
-    try:
-        return ExperimentConfig.model_validate(experiment)
-    except ValidationError as error:
+    return CogMatrixTarget(
+        url=cogmote.cogmatrix_url,
+        operator=cogmote.operator,
+        protocol_id=_record_id("protocol", config.protocol),
+        repository_id=_record_id("repository", config.repository),
+        subject_ids=tuple(
+            _uuid(f"subject {name}", id) for name, id in subject_ids(config).items()
+        ),
+    )
+
+
+def _record_id(label: str, record: RecordRef | None) -> UUID:
+    if record is None or record.id is None:
         raise CogmoteConfigError(
-            f"the experiment in cogmote is invalid: {error}"
+            f"cannot record the run in CogMatrix: choose a {label} in cogmote"
+        )
+    return _uuid(label, record.id)
+
+
+def _uuid(label: str, id: str) -> UUID:
+    try:
+        return UUID(id)
+    except ValueError as error:
+        raise CogmoteConfigError(
+            f"cannot record the run in CogMatrix: the {label} ID {id!r} is not a UUID"
         ) from error
-
-
-def configuration_id(config: Mapping[str, object]) -> str:
-    """The ID of the configuration in cogmote that the device configuration carries.
-
-    A completed run writes the subjects' configurations back to it. Raises
-    :class:`CogmoteConfigError` without one.
-    """
-    configuration = config.get("configuration")
-    id = configuration.get("id") if isinstance(configuration, Mapping) else None
-    if not isinstance(id, str) or not id:
-        raise CogmoteConfigError("the cogmote configuration names no configuration ID")
-    return id

@@ -1,12 +1,13 @@
 import unittest
 
 from pygame import Event, Surface
+from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
 from mxbiflow.driver.detector.detector import DetectorEvent
 from mxbiflow.gameloop.detector_bridge import EVT_DETECTOR, DetectorMsg
 from mxbiflow.gameloop.scheduler import Scheduler
-from mxbiflow.models.animal import Animal, AnimalConfig, StageState
+from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import Session, SessionConfig, SessionState
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
@@ -80,19 +81,21 @@ class StageC(StageA):
 class UnknownAnimalTests(unittest.TestCase):
     def setUp(self) -> None:
         configs = (
-            AnimalConfig(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
-            AnimalConfig(rfid_tag="identified-tag", name="identified", stage="stage_b"),
+            make_subject(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
+            make_subject(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
         animals = {
             config.name: Animal(
-                config=config,
-                current_stage_name=config.stage,
-                stages={config.stage: StageState(stage_name=config.stage)},
+                subject=config,
+                current_stage_name=config.config.stage,
+                stages={
+                    config.config.stage: StageState(stage_name=config.config.stage)
+                },
             )
             for config in configs
         }
         self.session = Session(
-            config=SessionConfig(unknown_animal_as="fallback", animals=configs),
+            config=SessionConfig(unknown_animal_as="fallback", subjects=configs),
             mxbi_config=MXBIModel(),
             state=SessionState(animals=animals),
         )
@@ -166,22 +169,22 @@ class ManualControlTests(unittest.TestCase):
         level: int = 0,
         stage_order: tuple[str, ...] = (),
     ) -> tuple[Session, Animal]:
-        animal_config = AnimalConfig(
+        animal_config = make_subject(
             rfid_tag="tag",
             name="animal-a",
             stage=stage,
             level=level,
-            stage_order=stage_order,
         )
         animal = Animal(
-            config=animal_config,
+            subject=animal_config,
             current_stage_name=stage,
             stages={stage: StageState(stage_name=stage, level=level)},
         )
         session = Session(
             config=SessionConfig(
                 unknown_animal_as=animal_config.name,
-                animals=(animal_config,),
+                subjects=(animal_config,),
+                stage_order=stage_order,
             ),
             mxbi_config=MXBIModel(),
             state=SessionState(animals={animal.name: animal}),
@@ -300,19 +303,21 @@ class ManualControlTests(unittest.TestCase):
 class IdentityUpdateTests(unittest.TestCase):
     def setUp(self) -> None:
         configs = (
-            AnimalConfig(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
-            AnimalConfig(rfid_tag="identified-tag", name="identified", stage="stage_b"),
+            make_subject(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
+            make_subject(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
         animals = {
             config.name: Animal(
-                config=config,
-                current_stage_name=config.stage,
-                stages={config.stage: StageState(stage_name=config.stage)},
+                subject=config,
+                current_stage_name=config.config.stage,
+                stages={
+                    config.config.stage: StageState(stage_name=config.config.stage)
+                },
             )
             for config in configs
         }
         self.session = Session(
-            config=SessionConfig(unknown_animal_as="fallback", animals=configs),
+            config=SessionConfig(unknown_animal_as="fallback", subjects=configs),
             mxbi_config=MXBIModel(),
             state=SessionState(animals=animals),
         )

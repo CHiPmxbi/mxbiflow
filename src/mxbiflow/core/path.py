@@ -2,9 +2,8 @@ from pathlib import Path
 
 _base_path: Path | None = None
 
-CONFIG_SESSION_FILENAME = "session.json"
+RUN_CONFIG_FILENAME = "run.json"
 DATABASE_FILENAME = "db.json"
-MXBI_CONFIG_FILENAME = "mxbi.json"
 MXBI_PANEL_CONFIG_FILENAME = "mxbi_panel.json"
 DEFAULT_LOG_FILENAME = "mxbi.log"
 
@@ -24,17 +23,13 @@ def get_config_dir_path() -> Path:
     return get_base_path() / "config"
 
 
-def get_mxbi_config_path() -> Path:
-    """The experiment's own hardware configuration, used by a local run."""
-    return get_config_dir_path() / MXBI_CONFIG_FILENAME
-
-
 def get_mxbi_panel_config_path() -> Path:
     return get_config_dir_path() / MXBI_PANEL_CONFIG_FILENAME
 
 
-def get_config_session_path() -> Path:
-    return get_config_dir_path() / CONFIG_SESSION_FILENAME
+def get_run_config_path() -> Path:
+    """The experiment's own configuration, used by a local run."""
+    return get_config_dir_path() / RUN_CONFIG_FILENAME
 
 
 def get_database_path() -> Path:

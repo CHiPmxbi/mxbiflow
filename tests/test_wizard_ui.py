@@ -9,9 +9,16 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QDialog
+from subjects import make_subject
 
-from mxbiflow.core.path import set_base_path
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
+from mxbiflow.driver import MXBIModel
+from mxbiflow.models.database import MXBIDatabase
+from mxbiflow.models.session import SessionConfig
+from mxbiflow.scene import SceneManager
 from mxbiflow.ui.application import require_application
+from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.wizard import run_wizard
 
 
@@ -128,15 +135,14 @@ class AnimalCardTests(unittest.TestCase):
             QApplication([])
 
     def test_saving_keeps_the_animals_own_defaults(self) -> None:
-        from mxbiflow.models.animal import AnimalConfig
         from mxbiflow.ui.components.animal import AnimalCard, AnimalOption
 
         card = AnimalCard(
             None,
-            [AnimalOption(name="Mira", rfid_tag="t1")],
+            [AnimalOption("Mira", "t1"), AnimalOption("Kiwi", "t2")],
             {"detect": {"default": [1, 2]}},
         )
-        config = AnimalConfig(
+        config = make_subject(
             rfid_tag="t1",
             name="Mira",
             stage="detect",
@@ -147,3 +153,77 @@ class AnimalCardTests(unittest.TestCase):
         card.load_config(config)
 
         self.assertEqual(card.result, config)
+
+        # Another animal does not take them over.
+        card.combo_animal_name.setCurrentText("Kiwi")
+        assert card.result is not None
+        self.assertEqual(card.result.config.stages, {})
+
+    def test_a_level_outside_the_table_is_kept(self) -> None:
+        from mxbiflow.ui.components.animal import AnimalCard, AnimalOption
+
+        card = AnimalCard(
+            None, [AnimalOption("Mira", "t1")], {"detect": {"default": [1, 2]}}
+        )
+        config = make_subject("Mira", "t1", stage="detect", level=5)
+
+        card.load_config(config)
+
+        self.assertEqual(card.result, config)
+
+
+class LocalExperimentPanelTests(unittest.TestCase):
+    """The experiment panel on the experiment's own ``config/run.json``."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if QApplication.instance() is None:
+            QApplication([])
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        home = patch.dict(os.environ, {"HOME": directory.name})
+        home.start()
+        self.addCleanup(home.stop)
+        set_base_path(Path(directory.name))
+
+    def open_panel(
+        self, session: SessionConfig, animals: dict[str, str]
+    ) -> ExperimentPanel:
+        Configuration(session=session, hardware=MXBIModel()).write(
+            get_run_config_path()
+        )
+        get_database_path().parent.mkdir(parents=True, exist_ok=True)
+        get_database_path().write_text(
+            MXBIDatabase(experimenter=["auto"], animals=animals).model_dump_json()
+        )
+        return ExperimentPanel(SceneManager())
+
+    def test_saving_keeps_a_subject_with_its_id_and_the_runs_levels(self) -> None:
+        session = SessionConfig(
+            subjects=(make_subject("Mira", "t1", level=2, id="a1"),),
+            unknown_animal_as="Mira",
+            stage_configs={"idle": {"levels": [{"id": 1}, {"id": 2}, {"id": 3}]}},
+        )
+        panel = self.open_panel(session, {"t1": "Mira"})
+
+        panel.button_continue.click()
+
+        self.assertEqual(panel.label_error.text(), "")
+        saved = Configuration.read(get_run_config_path()).session
+        self.assertEqual(saved.subjects, session.subjects)
+
+    def test_without_subjects_there_is_no_fallback_animal(self) -> None:
+        panel = self.open_panel(SessionConfig(), {"t1": "Mira"})
+
+        panel.button_continue.click()
+
+        saved = Configuration.read(get_run_config_path()).session
+        self.assertEqual((saved.subjects, saved.unknown_animal_as), ((), ""))
+
+    def test_an_unknown_stage_blocks_the_panel(self) -> None:
+        panel = self.open_panel(SessionConfig(default_scene="gone"), {})
+
+        self.assertIn("unknown stages gone", panel.label_error.text())
+        self.assertFalse(panel.button_continue.isEnabled())

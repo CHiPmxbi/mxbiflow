@@ -5,7 +5,7 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from . import set_base_path
-from .cogsoma.dto.cogmote import experiment_config_schema
+from .core.configuration import Configuration
 from .run import NO_FLAGS, RunFlags, run_experiment
 from .scene import SceneManager
 from .scene.idle.idle import IDLE
@@ -22,8 +22,8 @@ app = App(
 
 @app.command
 def schema() -> None:
-    """Print the JSON Schema of the cogmote experiment configuration."""
-    print(json.dumps(experiment_config_schema(), indent=2))
+    """Print the JSON Schema of a run's configuration file."""
+    print(json.dumps(Configuration.model_json_schema(), indent=2))
 
 
 @app.default

@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...models.animal import AnimalConfig
 from ...models.session import RewardEnum, SessionConfig
+from ...models.subject import Subject
 from .animal import AnimalCard, AnimalOption
 
 
@@ -196,16 +196,17 @@ class ExperimentAnimalsGroup(QGroupBox):
             self._add_animal_card(card)
 
     def load_config(self, config: SessionConfig) -> None:
-        for animal_configs in config.animals:
+        for subject in config.subjects:
             animal_card = AnimalCard(self, self._animals, self._stage_level_tables)
-            animal_card.load_config(animal_configs)
+            animal_card.load_config(subject)
             animal_card.remove_requested.connect(
                 lambda _card=animal_card: self._on_remove_animal(_card)
             )
             self._add_animal_card(animal_card)
 
-    def result(self) -> list[AnimalConfig]:
-        results: list[AnimalConfig] = []
+    def result(self) -> list[Subject | None]:
+        """The subject of each card, ``None`` for a card without an animal."""
+        results: list[Subject | None] = []
         for i in range(self.layout_animals.count()):
             item = self.layout_animals.itemAt(i)
             if not item:

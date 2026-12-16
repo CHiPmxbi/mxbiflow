@@ -1,7 +1,7 @@
 """A run started by hand at the rig: offline, or connected once the operator signs in (#318).
 
 The wizard's device and experiment panels open offline, on the experiment's own
-files. The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs
+file. The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs
 the operator's CogID sign-in and keeps the tokens, and the dialog shows its
 code and URL, as text and as a QR code. Signed in, both panels read the device's
 configuration from cogmote and save it there as the operator
@@ -15,38 +15,26 @@ its operator and experimenter.
 """
 
 import io
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import httpx
 import segno
+from pydantic import JsonValue, ValidationError
 from pymotego import Client, Operator, SubjectCandidate
-from pymotego import SubjectConfig as SavedConfig
 from pymotego.errors import CogmoteError, ProblemError
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..core.configuration import Configuration
 from ..driver import MXBIModel
-from ..infra.hardware_config import HardwareConfigError
+from ..errors import reasons
 from ..models.session import SessionConfig
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
-from .config.cogmote_config import (
-    CogmoteConfigError,
-    DeviceConfig,
-    experiment_config,
-)
-from .config.hardware_config import cogmote_hardware_config
-from .config.session_conversion import (
-    experiment_from_session_config,
-    session_config_from_experiment,
-)
-from .dto.cogmote import ExperimentConfig
 
 POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
@@ -63,17 +51,44 @@ _REQUEST_ERRORS = (CogmoteError, httpx.HTTPError)
 class SavedToCogmote:
     """The panels were saved to cogmote; the run uses the configuration it answered with."""
 
-    device_config: DeviceConfig
+    configuration: Configuration
 
 
 @dataclass(frozen=True)
 class SavedLocally:
-    """The panels were saved to the experiment's own files."""
+    """The panels were saved to the experiment's own file."""
 
 
 def operator_name(operator: Operator) -> str:
     """The operator's name for people: the name, else the email, else the CogID subject."""
     return operator.name or operator.email or operator.subject or "unknown"
+
+
+@dataclass(frozen=True)
+class RigConfiguration:
+    """The device's configuration in cogmote, and the revision a save has to name."""
+
+    revision: str
+    configuration: Configuration
+
+    @classmethod
+    def of(cls, answer: dict[str, JsonValue]) -> RigConfiguration:
+        """Read cogmote's ``answer``; raises :class:`PanelError` when it is invalid."""
+        match answer:
+            case {"revision": str(revision), "configuration": configuration}:
+                pass
+            case _:
+                raise PanelError(
+                    "cogmote answered without a revision or a configuration"
+                )
+        try:
+            return cls(
+                revision, Configuration.model_validate(configuration, extra="forbid")
+            )
+        except ValidationError as error:
+            raise PanelError(
+                f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
+            ) from error
 
 
 class CogmotePanelSource:
@@ -86,17 +101,12 @@ class CogmotePanelSource:
     from cogmote's search.
     """
 
-    def __init__(
-        self, client: Client, operator: Operator, stages: Sequence[str]
-    ) -> None:
+    def __init__(self, client: Client, operator: Operator) -> None:
         self._client = client
         self._operator = operator
-        self._stages = stages
-        self._config: DeviceConfig | None = None
-        self._saved: DeviceConfig | None = None
+        self._loaded: RigConfiguration | None = None
+        self._saved: Configuration | None = None
         self._options: tuple[AnimalOption, ...] | None = None
-        self._subject_ids: dict[str, str] = {}
-        """Per offered animal name, its CogMatrix subject ID."""
         self._notice = ""
 
     @property
@@ -119,48 +129,36 @@ class CogmotePanelSource:
         return self._notice
 
     @property
-    def saved(self) -> DeviceConfig:
+    def saved(self) -> Configuration:
         """The configuration after the last save, which the run starts from."""
         assert self._saved is not None, "the panels continued without a save"
         return self._saved
 
-    def _device_config(self) -> DeviceConfig:
-        if self._config is None:
+    def _load(self) -> RigConfiguration:
+        if self._loaded is None:
             try:
-                self._config = self._client.get_rig()
+                answer = self._client.get_rig()
             except _REQUEST_ERRORS as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
                 ) from error
-        return self._config
-
-    def _experiment(self) -> ExperimentConfig:
-        try:
-            return experiment_config(self._device_config())
-        except CogmoteConfigError as error:
-            raise PanelError(str(error)) from error
+            self._loaded = RigConfiguration.of(answer)
+        return self._loaded
 
     def hardware(self) -> MXBIModel:
-        try:
-            return cogmote_hardware_config(self._device_config())
-        except HardwareConfigError as error:
-            raise PanelError(str(error)) from error
+        return self._load().configuration.hardware
 
     def save_hardware(self, hardware: MXBIModel) -> None:
-        self._save(self._experiment(), hardware=hardware.model_dump(mode="json"))
+        self._save(self._load().configuration.session, hardware=hardware)
 
     def experimenters(self) -> list[str]:
         return [operator_name(self._operator)]
 
     def session(self) -> SessionConfig:
-        try:
-            return session_config_from_experiment(
-                self._experiment(),
-                experimenter=operator_name(self._operator),
-                stages=self._stages,
-            )
-        except CogmoteConfigError as error:
-            raise PanelError(str(error)) from error
+        session = self._load().configuration.session
+        return session.model_copy(
+            update={"experimenter": operator_name(self._operator)}
+        )
 
     def animals(self) -> tuple[AnimalOption, ...]:
         """The configuration's subjects, then CogMatrix's that may be added.
@@ -170,25 +168,23 @@ class CogmotePanelSource:
         """
         if self._options is None:
             self._notice = ""
-            subjects = [
-                (s.id, s.name, s.rfid_tags) for s in self._experiment().subjects
-            ]
-            candidates = [(c.id, c.name, c.rfid_tags) for c in self._candidates()]
-            options: dict[str, AnimalOption] = {}
-            ids: dict[str, str] = {}
+            options = {
+                subject.name: AnimalOption(subject.name, subject.rfid_tag, subject.id)
+                for subject in self._load().configuration.session.subjects
+            }
             skipped: list[str] = []
-            for id, name, tags in subjects + candidates:
-                if ids.get(name, id) != id:
-                    skipped.append(f"several CogMatrix subjects are named {name}")
+            for candidate in self._candidates():
+                name, tags = candidate.name, candidate.rfid_tags
+                if name in options:
+                    if options[name].id != candidate.id:
+                        skipped.append(f"several CogMatrix subjects are named {name}")
                 elif len(tags) != 1:
                     skipped.append(
                         f"{name} has {len(tags)} RFID tags in CogMatrix; an MXBI "
                         "animal needs exactly one"
                     )
-                elif name not in ids:
-                    ids[name] = id
-                    options[name] = AnimalOption(name, tags[0])
-            self._subject_ids = ids
+                else:
+                    options[name] = AnimalOption(name, tags[0], candidate.id)
             self._options = tuple(options.values())
             if skipped:
                 not_offered = f"Not offered: {'; '.join(skipped)}."
@@ -212,57 +208,35 @@ class CogmotePanelSource:
         return ()
 
     def save_session(self, config: SessionConfig) -> None:
-        experiment = self._experiment()
-        self.animals()
-        ids: set[str] = set()
-        for animal in config.animals:
-            id = self._subject_ids.get(animal.name)
-            if id is None:
-                raise PanelError(
-                    f"{animal.name} is not offered by {self.animals_origin}"
-                )
-            if id in ids:
-                raise PanelError(f"{animal.name} is on more than one card")
-            ids.add(id)
-        self._save(
-            experiment_from_session_config(
-                config, experiment=experiment, subject_ids=self._subject_ids
-            )
-        )
+        self._save(config)
 
     def _save(
-        self, experiment: ExperimentConfig, *, hardware: dict[str, Any] | None = None
+        self, session: SessionConfig, *, hardware: MXBIModel | None = None
     ) -> None:
-        """Save what cogmote lets the rig change: no protocol, repository or name."""
-        revision = self._device_config().get("revision")
-        if not isinstance(revision, str) or not revision:
-            raise PanelError("not saved: the cogmote configuration carries no revision")
+        """Save as the operator; cogmote keeps its protocol, repository and experimenter."""
+        missing = [subject.name for subject in session.subjects if subject.id is None]
+        if missing:
+            raise PanelError(
+                f"not saved: {', '.join(missing)} not in {self.animals_origin}"
+            )
         try:
-            self._config = self._saved = self._client.save_rig(
-                revision=revision,
-                settings=experiment.model_dump(
-                    mode="json", include={"parameters", "recording", "stages"}
-                ),
-                subjects={
-                    subject.id: SavedConfig(
-                        stage=subject.config.stage,
-                        level=subject.config.level,
-                        stages=subject.config.stages,
-                    )
-                    for subject in experiment.subjects
-                },
-                hardware=hardware,
+            answer = self._client.save_rig(
+                revision=self._load().revision,
+                session=session.model_dump(mode="json"),
+                hardware=None if hardware is None else hardware.model_dump(mode="json"),
             )
         except ProblemError as error:
             raise self._refused(error) from error
         except _REQUEST_ERRORS as error:
             raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
+        self._loaded = RigConfiguration.of(answer)
+        self._saved = self._loaded.configuration
         self._options = None
 
     def _refused(self, error: ProblemError) -> PanelError:
         """Why cogmote did not save, for the operator; the configuration reloads when stale."""
         if error.code == "revision_stale":
-            self._config = None
+            self._loaded = None
             self._options = None
         match error.code, error.status:
             case "revision_stale", _:
@@ -300,9 +274,8 @@ class CogmoteRig:
     offline and say why.
     """
 
-    def __init__(self, client: Client, *, stages: Sequence[str]) -> None:
+    def __init__(self, client: Client) -> None:
         self._client = client
-        self._stages = stages
         self._local = LocalPanelSource()
         self._cogmote: CogmotePanelSource | None = None
         self._operator: Operator | None = None
@@ -317,7 +290,7 @@ class CogmoteRig:
     def _take(self, operator: Operator) -> None:
         if operator.state == "signed_in":
             self._operator = operator
-            self._cogmote = CogmotePanelSource(self._client, operator, self._stages)
+            self._cogmote = CogmotePanelSource(self._client, operator)
             self._note = ""
         else:
             self._operator = None
@@ -473,7 +446,7 @@ def run_rig_wizard(
     to the experiment's own files.
     """
     with Client() as client:
-        rig = CogmoteRig(client, stages=list(scene_manager.scenes))
+        rig = CogmoteRig(client)
         if not run_wizard(scene_manager, rig):
             return None
         return rig.saved

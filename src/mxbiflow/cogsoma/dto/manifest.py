@@ -5,28 +5,9 @@ pydantic models have a ``schema`` method. Schemas and templates stay JSON object
 content is the experiment's.
 """
 
-from enum import StrEnum, auto
-
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from ...models.stage_config import StageLevel
-
-
-class SettingScope(StrEnum):
-    """What cogmote stores a setting for."""
-
-    DEVICE = auto()
-    RUN = auto()
-
-
-class ManifestSetting(BaseModel):
-    """One setting cogmote offers, with the JSON Schema of its form."""
-
-    model_config = ConfigDict(frozen=True)
-
-    key: str
-    scope: SettingScope
-    config_schema: dict[str, JsonValue] = Field(serialization_alias="schema")
 
 
 class StageManifest(BaseModel):
@@ -52,5 +33,8 @@ class ExperimentManifest(BaseModel):
     framework: str
     name: str
     version: str
-    settings: tuple[ManifestSetting, ...]
+    session: dict[str, JsonValue]
+    """The JSON Schema of :class:`~mxbiflow.models.session.SessionConfig`."""
+    hardware: dict[str, JsonValue]
+    """The JSON Schema of :class:`~mxbiflow.driver.MXBIModel`."""
     stages: tuple[StageManifest, ...]
