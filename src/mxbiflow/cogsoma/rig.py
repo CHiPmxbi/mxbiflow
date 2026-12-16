@@ -34,6 +34,7 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
+from .config.local_database import update_local_database
 from .dto.remote import RemoteConfiguration
 
 POLL_MS = 2000
@@ -165,7 +166,7 @@ class CogmotePanelSource:
         """The configuration's subjects, then CogMatrix's that may be added.
 
         A subject without exactly one RFID tag, or named like another, is not
-        offered; the notice says so.
+        offered; the notice says so. Those offered go to the rig's own ``db.json``.
         """
         if self._options is None:
             self._notice = ""
@@ -187,6 +188,9 @@ class CogmotePanelSource:
                 else:
                     options[name] = AnimalOption(name, tags[0], candidate.id)
             self._options = tuple(options.values())
+            update_local_database(
+                animals={option.name: option.rfid_tag for option in self._options}
+            )
             if skipped:
                 not_offered = f"Not offered: {'; '.join(skipped)}."
                 self._notice = f"{self._notice} {not_offered}".strip()

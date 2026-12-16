@@ -36,6 +36,7 @@ class Cogmote:
     def __init__(self, game: Game, config: CogmoteConfig) -> None:
         self._game = game
         self._config = config
+        self._finished = False
         self._status = CogmoteStatus()
         self._write_back = SubjectWriteBack(
             configuration_id=config.configuration_id,
@@ -55,6 +56,10 @@ class Cogmote:
     @property
     def device_name(self) -> str:
         return self._config.device_name
+
+    @property
+    def finished(self) -> bool:
+        return self._finished
 
     def _started(self) -> None:
         notify_ready()
@@ -106,6 +111,7 @@ class Cogmote:
             fullscreen=flow.session.fullscreen,
         )
         run_end.close()
+        self._finished = True
 
 
 def run_steps(steps: Sequence[FinishStep], run_end: RunEnd) -> None:

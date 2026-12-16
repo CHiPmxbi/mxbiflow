@@ -1,6 +1,7 @@
 """Whole runs through an experiment's ``main``, with cogmote, CogMatrix and the rig mocked."""
 
 import json
+import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
@@ -8,7 +9,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from uuid import UUID
 
 from subjects import make_subject
@@ -41,7 +42,11 @@ from mxbiflow.cogsoma.dto.remote import (
 from mxbiflow.cogsoma.report.run_end import CogmoteStatusError, RunEndStep
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
-from mxbiflow.core.path import set_base_path
+from mxbiflow.core.path import (
+    get_database_path,
+    get_run_config_path,
+    set_base_path,
+)
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
@@ -86,6 +91,10 @@ class MainTests(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.data = Path(directory.name)
+        home = patch.dict(os.environ, {"HOME": directory.name})
+        home.start()
+        self.addCleanup(home.stop)
+        set_base_path(self.data)
         (self.data / SNAPSHOT).parent.mkdir(parents=True)
         (self.data / SNAPSHOT).write_text("{}")
         self.session = Mock(
@@ -155,7 +164,11 @@ class MainTests(unittest.TestCase):
             callback()
 
     def run_main(
-        self, config_file: Path | None = Path("c.json"), *, records: bool = True
+        self,
+        config_file: Path | None = Path("c.json"),
+        *,
+        records: bool = True,
+        finishes: bool = True,
     ) -> None:
         """An experiment's ``main``, as the README shows it."""
 
@@ -165,6 +178,7 @@ class MainTests(unittest.TestCase):
             if config is None:
                 return
             game = self.init_gameloop(self.scenes, config.session, config.hardware)
+            config.save_locally(game.session)
             cogmote = cogmatrix = camera = None
             if (remote := config.remote) is not None:
                 cogmote = Cogmote(game, remote.cogmote)
@@ -178,8 +192,14 @@ class MainTests(unittest.TestCase):
 
             game.play()
 
-            if cogmote is not None and camera is not None:
+            config.save_locally(game.session)
+            if cogmote is None:
+                self.show_summary(game)
+            else:
+                assert camera is not None
                 video = camera.stop()
+                if not finishes:
+                    return
                 cogmote.finish(
                     [
                         cogmote.write_back(),
@@ -189,9 +209,6 @@ class MainTests(unittest.TestCase):
                         cogmote.send_report(),
                     ]
                 )
-            else:
-                config.keep_subjects(game.session)
-                self.show_summary(game)
 
         main()
 
@@ -258,8 +275,24 @@ class RemoteRunTests(MainTests):
         self.steps.done.assert_any_call(RunEndStep.SEND_REPORT, url="https://mote/r/1")
         self.steps.close.assert_called_once_with()
         self.mocks["CameraRecording"].assert_not_called()
-        self.write.assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
+
+    def test_a_run_from_cogmote_is_what_a_local_start_finds(self) -> None:
+        moved = SUBJECT.model_copy(
+            update={"config": SUBJECT.config.model_copy(update={"level": 3})}
+        )
+        self.session.subjects.side_effect = [(SUBJECT,), (moved,)]
+
+        self.run_main()
+
+        path = get_run_config_path()
+        self.assertEqual(
+            self.write.mock_calls,
+            [call(LOCAL, path), call(LOCAL.with_subjects([moved]), path)],
+        )
+        self.assertEqual(
+            json.loads(get_database_path().read_text())["animals"], {"t1": "Mira"}
+        )
 
     def test_systemd_is_told_once_everything_is_open(self) -> None:
         self.camera.start.side_effect = lambda: self.mocks[
@@ -292,7 +325,6 @@ class RemoteRunTests(MainTests):
         self.read.assert_not_called()
         self.status.run_started.assert_called_once_with(self.session)
         self.sync.start.assert_called_once()
-        self.write.assert_not_called()
 
     def test_without_send_report_no_report_is_sent(self) -> None:
         self.read.return_value = with_remote(
@@ -473,6 +505,14 @@ class CrashedRunTests(MainTests):
         # The run was already reported as started.
         self.mocks["notify_failed"].assert_not_called()
 
+    def test_a_main_that_does_not_finish_cogmote_is_a_crash(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, r"did not call cogmote\.finish"):
+            self.run_main(finishes=False)
+
+        self.mocks["send_crash_report"].assert_called_once()
+        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.write_back.send.assert_not_called()
+
     def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
         self.crash(KeyboardInterrupt())
 
@@ -515,13 +555,14 @@ class LocalRunTests(MainTests):
 
     def test_a_run_by_hand_keeps_its_subjects_in_the_experiments_file(self) -> None:
         self.read.return_value = LOCAL
-        set_base_path(Path("/experiment"))
 
         self.run_main(None)
 
-        path = Path("/experiment/config/run.json")
-        self.read.assert_called_once_with(path)
-        self.write.assert_called_once_with(LOCAL, path)
+        self.read.assert_called_once_with(get_run_config_path())
+        self.assertEqual(
+            self.write.mock_calls, [call(LOCAL, get_run_config_path())] * 2
+        )
+        self.assertFalse(get_database_path().exists())  # it came from there
         self.show_summary.assert_called_once_with(self.game)
         self.assert_reports_nothing()
 
@@ -531,7 +572,10 @@ class LocalRunTests(MainTests):
         self.run_main()
 
         self.mocks["run_rig_wizard"].assert_not_called()
-        self.write.assert_called_once_with(LOCAL, Path("c.json"))
+        # The file itself stays as it is.
+        self.assertEqual(
+            self.write.mock_calls, [call(LOCAL, get_run_config_path())] * 2
+        )
         self.assert_reports_nothing()
 
     def test_an_invalid_file_exits_1_without_a_notification(self) -> None:
@@ -543,14 +587,14 @@ class LocalRunTests(MainTests):
         self.assertEqual(raised.exception.code, 1)
         self.assert_reports_nothing()
 
-    def test_a_crash_writes_nothing(self) -> None:
+    def test_a_crash_leaves_where_the_run_started(self) -> None:
         self.read.return_value = LOCAL
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
             self.run_main()
 
-        self.write.assert_not_called()
+        self.write.assert_called_once_with(LOCAL, get_run_config_path())
         self.assert_reports_nothing()
 
     def test_closing_the_panels_starts_nothing(self) -> None:

@@ -4,7 +4,8 @@
 starts a run. Without it the wizard opens
 (:func:`~mxbiflow.cogsoma.rig.run_rig_wizard`, #318): offline the panels use the
 experiment's own ``config/run.json``, and once the operator signs in, cogmote's
-configuration.
+configuration. Every run leaves its configuration in ``config/run.json``
+(:meth:`LoadedConfiguration.save_locally`).
 """
 
 from collections.abc import Sequence
@@ -18,6 +19,7 @@ from ..driver import MXBIModel
 from ..models.session import Session, SessionConfig
 from ..scene import SceneManager
 from .active_run import active_run
+from .config.local_database import update_local_database
 from .config.manifest import experiment_manifest
 from .dto.remote import RemoteConfig, RemoteConfiguration
 from .rig import SavedLocally, SavedToCogmote, run_rig_wizard
@@ -68,11 +70,9 @@ def print_manifest(scene_manager: SceneManager) -> None:
 
 @dataclass(frozen=True)
 class LoadedConfiguration:
-    """The configuration of a run, and the file it came from."""
+    """The configuration of a run."""
 
     configuration: RemoteConfiguration
-    path: Path | None
-    """``None`` when the panels saved it to cogmote."""
 
     @property
     def session(self) -> SessionConfig:
@@ -87,11 +87,22 @@ class LoadedConfiguration:
         """Whom the run reports to and where its data goes; ``None`` in a local run."""
         return self.configuration.remote
 
-    def keep_subjects(self, session: Session) -> None:
-        """Write where each subject's next run starts back to the file (#307)."""
-        if self.path is None:
-            raise RuntimeError("the configuration is in cogmote, not in a file")
-        self.configuration.with_subjects(session.subjects()).write(self.path)
+    def save_locally(self, session: Session) -> None:
+        """Make this run the one a next start by hand, offline, starts from.
+
+        ``config/run.json`` gets the configuration without ``remote``, with the
+        subjects as they are in ``session``. ``main`` calls it once the game loop
+        took the configuration, and again after the run for where each subject is
+        now (#307); a crashed run leaves the first. The animals and the experimenter
+        of a run from cogmote go to ``db.json`` too, which the panels offer them from.
+        """
+        configuration = self.configuration.with_subjects(session.subjects())
+        configuration.model_copy(update={"remote": None}).write(get_run_config_path())
+        if self.remote is not None:
+            update_local_database(
+                animals={s.name: s.rfid_tag for s in configuration.session.subjects},
+                experimenter=self.session.experimenter,
+            )
 
 
 def load_config(
@@ -108,16 +119,17 @@ def load_config(
     if config_file is not None:
         # Until it is read, a file is taken to be from cogmote.
         run.remote = True
-        loaded = LoadedConfiguration(RemoteConfiguration.read(config_file), config_file)
+        loaded = LoadedConfiguration(RemoteConfiguration.read(config_file))
     else:
         match run_rig_wizard(scene_manager):
             case None:
                 return None
             case SavedLocally():
-                path = get_run_config_path()
-                loaded = LoadedConfiguration(RemoteConfiguration.read(path), path)
+                loaded = LoadedConfiguration(
+                    RemoteConfiguration.read(get_run_config_path())
+                )
             case SavedToCogmote(configuration):
-                loaded = LoadedConfiguration(configuration, None)
+                loaded = LoadedConfiguration(configuration)
     run.remote = loaded.remote is not None
     if run.remote:
         scene_manager.add_start_check(_check_cogmote)
