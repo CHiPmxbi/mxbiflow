@@ -41,7 +41,7 @@ class FusionDetectorCardTests(unittest.TestCase):
         self.assertFalse(card.result.beam_break_filter_enabled)
 
     @patch(
-        "mxbiflow.ui.components.device_card.detector.fusion_detector.get_all_ports",
+        "mxbiflow.ui.components.device_card.detector.port_combo.get_all_ports",
         return_value=["/dev/ttyUSB9"],
     )
     def test_full_configuration_round_trip(self, _get_all_ports: object) -> None:

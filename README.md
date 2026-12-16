@@ -63,7 +63,9 @@ configuration, picked once when it starts:
   a copy of it starts the same configuration again (see
   [Configuration](#configuration)).
 - **Started by hand**: `uv run main.py` opens the wizard: the device panel, then
-  the experiment panel.
+  the experiment panel. The device panel keeps a configured serial port it does
+  not find and waits: plug the reader in, choose another port or disable the
+  detector. A screen size the display does not report is marked, but runs.
   - **Offline**, the default: the panels and the run use the experiment's own files
     only, never cogmoteGO or CogMatrix (cogmoteGO is only asked whether someone is
     signed in).
