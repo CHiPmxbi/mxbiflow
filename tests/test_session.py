@@ -91,7 +91,7 @@ class AddUploadTests(unittest.TestCase):
         self.session.on_upload(lambda name, path: seen.append((name, path)))
         return seen
 
-    def test_the_asset_name_has_no_slashes_or_date(self) -> None:
+    def test_the_asset_name_is_the_path_without_the_date(self) -> None:
         seen = self.named()
         nested = self.run_dir / "s" / "a" / "b.csv"
         shot = self.session.absolute_screenshot_data_path / "x.png"
@@ -104,7 +104,7 @@ class AddUploadTests(unittest.TestCase):
 
         self.assertEqual(
             [name for name, _ in seen],
-            ["animal-1-s-a-b.csv", "screenshot-x.png", "notes.txt"],
+            ["animal-1/s/a/b.csv", "screenshot/x.png", "notes.txt"],
         )
 
     def test_naming_a_file_again_is_not_an_error(self) -> None:
@@ -116,10 +116,13 @@ class AddUploadTests(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
     def test_two_files_with_one_asset_name_are_an_error_when_named(self) -> None:
-        self.session.add_upload(self.run_dir / "s" / "a-b.csv")
+        own = self.session.absolute_data_path
+        assert own is not None
+        self.session.add_upload(self.run_dir / "s" / "a.csv")
+        self.session.add_upload(self.run_dir / "s" / "b" / "a.csv")
 
-        with self.assertRaisesRegex(ValueError, "both upload as animal-1-s-a-b.csv"):
-            self.session.add_upload(self.run_dir / "s" / "a" / "b.csv")
+        with self.assertRaisesRegex(ValueError, "both upload as animal-1/s/a.csv"):
+            self.session.add_upload(own / "animal-1" / "s" / "a.csv")
 
     def test_a_path_outside_the_run_is_an_error(self) -> None:
         for path in [

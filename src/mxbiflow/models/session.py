@@ -144,10 +144,11 @@ class SessionConfig(BaseModel):
 
 
 def upload_name(path: Path, data_root: Path, data_path: Path) -> str:
-    """The asset name of a file of the run ``data_path``: a file name without slashes.
+    """The asset name of a file of the run ``data_path``: its path within the run.
 
     Files are under ``<data root>/<data path>/`` or ``<data root>/<animal>/<data path>/``,
-    and the session already fixes the date and number in the data path. Raises
+    and the session already fixes the date and number in the data path, so they are
+    left out: ``<animal>/<stage>/<file>``, with ``/`` on every system. Raises
     ``ValueError`` for a file outside the run's data directory.
     """
     parts = path.relative_to(data_root).parts if path.is_relative_to(data_root) else ()
@@ -155,7 +156,7 @@ def upload_name(path: Path, data_root: Path, data_path: Path) -> str:
     for start in (0, 1):
         end = start + len(run)
         if parts[start:end] == run and len(parts) > end:
-            return "-".join(parts[:start] + parts[end:])
+            return "/".join(parts[:start] + parts[end:])
     raise ValueError(f"{path} is outside the run's data directory")
 
 

@@ -434,9 +434,10 @@ stage_dir = flow.session.absolute_animal_data_path(animal) / stage
 flow.upload_file(stage_dir / "fit.csv")
 ```
 
-The file has to be under the run's data directory, and uploads under the name
-`<animal>-<stage>-<file>`. Two files with the same name in a run are an error at
-that call, and so is a path outside the data directory. A file named but gone at
+The file has to be under the run's data directory, and uploads under its path
+without the date and session number, `<animal>/<stage>/<file>`; this needs a
+CogMatrix that allows paths as data asset names (cagelab/cogmatrix#309). Two files
+with the same path in a run are an error at that call, and so is a path outside the data directory. A file named but gone at
 upload time logs a warning and the others still upload. There is no pattern
 matching: an experiment names what it wants. Naming a file, with `upload_file`
 or `DataLogger(upload=True)`, when the experiment declares `cogmatrix_session=None` is a
