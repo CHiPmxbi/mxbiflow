@@ -11,12 +11,10 @@ from subjects import make_subject
 from mxbiflow.cogsoma.config.cogmote_config import (
     CogmoteConfigError,
     cogmatrix_target,
-    cogmote_section,
     subject_ids,
 )
 from mxbiflow.cogsoma.config.subject_configs import SubjectWriteBack
-from mxbiflow.cogsoma.dto.cogmatrix import CogMatrixSession
-from mxbiflow.cogsoma.run import CogmoteRun
+from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteConfiguration
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
@@ -26,8 +24,6 @@ PROTOCOL, REPOSITORY, MIRA = (str(UUID(int=n)) for n in (1, 2, 3))
 CONFIGURATION: dict[str, Any] = {
     "session": {
         "experimenter": "Ada",
-        "protocol": {"id": PROTOCOL, "name": "P"},
-        "repository": {"id": REPOSITORY, "name": "R"},
         "subjects": [
             {
                 "id": MIRA,
@@ -42,20 +38,26 @@ CONFIGURATION: dict[str, Any] = {
         "rewarders": [{"type": "mock", "enabled": True}],
         "detectors": [{"type": "mock", "enabled": True}],
     },
-    "cogmote": {
-        "configuration_id": "c1",
-        "device_name": "Rig 3",
-        "cogmatrix_url": "https://matrix.example/api/graphql",
-        "operator": {"issuer": "https://id.example", "subject": "u1"},
+    "remote": {
+        "cogmote": {"configuration_id": "c1", "device_name": "Rig 3"},
+        "cogmatrix": {
+            "url": "https://matrix.example/api/graphql",
+            "operator": {"issuer": "https://id.example", "subject": "u1"},
+            "protocol": {"id": PROTOCOL, "name": "P"},
+            "repository": {"id": REPOSITORY, "name": "R"},
+        },
+        "camera": {"capture_latency_ms": 40},
     },
 }
 
 
-def changed(section: str, **changes: object) -> Configuration:
-    """``CONFIGURATION`` with ``changes`` in one section."""
-    return Configuration.model_validate(
-        {**CONFIGURATION, section: {**CONFIGURATION[section], **changes}}
-    )
+def remote_with(section: str, **changes: object) -> dict[str, Any]:
+    """``CONFIGURATION`` with ``changes`` in one section of ``remote``."""
+    remote = CONFIGURATION["remote"]
+    return {
+        **CONFIGURATION,
+        "remote": {**remote, section: {**remote[section], **changes}},
+    }
 
 
 class ConfigurationFileTests(unittest.TestCase):
@@ -65,15 +67,15 @@ class ConfigurationFileTests(unittest.TestCase):
         self.path = Path(directory.name) / "config" / "run.json"
 
     def test_a_configuration_survives_the_file(self) -> None:
-        configuration = Configuration.model_validate(CONFIGURATION)
+        configuration = RemoteConfiguration.model_validate(CONFIGURATION)
 
         configuration.write(self.path)
 
-        self.assertEqual(Configuration.read(self.path), configuration)
+        self.assertEqual(RemoteConfiguration.read(self.path), configuration)
 
     def test_a_missing_file_is_refused(self) -> None:
         with self.assertRaisesRegex(InvalidConfigError, "cannot read.*run.json"):
-            Configuration.read(self.path)
+            RemoteConfiguration.read(self.path)
 
     def test_an_invalid_file_is_refused(self) -> None:
         self.path.parent.mkdir()
@@ -99,53 +101,50 @@ class ConfigurationFileTests(unittest.TestCase):
                 self.subTest(reason),
                 self.assertRaisesRegex(InvalidConfigError, f"(?s)invalid.*{reason}"),
             ):
-                Configuration.read(self.path)
+                RemoteConfiguration.read(self.path)
+
+    def test_mxbiflow_alone_takes_no_remote_section(self) -> None:
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps(CONFIGURATION), encoding="utf-8")
+
+        with self.assertRaisesRegex(InvalidConfigError, "remote"):
+            Configuration.read(self.path)
+
+    def test_an_invalid_remote_section_is_refused(self) -> None:
+        self.path.parent.mkdir()
+        for data, reason in (
+            (remote_with("cogmote", configuration_id=""), "configuration_id"),
+            (remote_with("cogmote", device_name=None), "device_name"),
+            (remote_with("cogmote", revision="r1"), "revision"),
+            (remote_with("cogmatrix", repository={"name": "R"}), "repository.id"),
+            (remote_with("camera", capture_latency_ms=-1), "capture_latency_ms"),
+        ):
+            self.path.write_text(json.dumps(data), encoding="utf-8")
+            with (
+                self.subTest(reason),
+                self.assertRaisesRegex(InvalidConfigError, f"(?s)invalid.*{reason}"),
+            ):
+                RemoteConfiguration.read(self.path)
 
 
-class CogmoteRunTests(unittest.TestCase):
-    def run_from(
-        self, configuration: Configuration, *, recorded: bool = True
-    ) -> CogmoteRun:
-        return CogmoteRun(
-            configuration,
-            cogmatrix=Mock(),
-            cogmatrix_session=CogMatrixSession() if recorded else None,
-        )
-
-    def test_the_run_plays_the_configuration_as_it_is(self) -> None:
-        configuration = Configuration.model_validate(CONFIGURATION)
-
-        config = self.run_from(configuration).config
-
-        self.assertIs(config.session, configuration.session)
-        self.assertIs(config.hardware, configuration.hardware)
-        self.assertEqual(config.device_name, "Rig 3")
-
-    def test_an_invalid_cogmote_section_is_refused(self) -> None:
+class CogMatrixTargetTests(unittest.TestCase):
+    def test_a_run_to_record_needs_its_cogmatrix_records(self) -> None:
+        config = CONFIGURATION["remote"]["cogmatrix"]
         for changes, reason in (
-            ({"configuration_id": ""}, "configuration_id"),
-            ({"device_name": None}, "device_name"),
-            ({"revision": "r1"}, "revision"),
+            ({"protocol": None}, "choose a protocol"),
+            ({"repository": None}, "choose a repository"),
+            ({"protocol": {"id": "p1"}}, "'p1' is not a UUID"),
+            ({"operator": None}, "url and remote.cogmatrix.operator"),
+            ({"url": None}, "url and remote.cogmatrix.operator"),
         ):
             with (
                 self.subTest(reason),
-                self.assertRaisesRegex(CogmoteConfigError, f"(?s)invalid.*{reason}"),
+                self.assertRaisesRegex(CogmoteConfigError, reason),
             ):
-                self.run_from(changed("cogmote", **changes))
-
-    def test_a_run_to_record_needs_its_cogmatrix_records(self) -> None:
-        for configuration, reason in (
-            (changed("session", protocol=None), "choose a protocol"),
-            (changed("session", repository={"name": "R"}), "choose a repository"),
-            (changed("session", protocol={"id": "p1"}), "'p1' is not a UUID"),
-            (changed("cogmote", operator=None), "cogmatrix_url and operator"),
-            (changed("cogmote", cogmatrix_url=None), "cogmatrix_url and operator"),
-        ):
-            with self.subTest(reason):
-                with self.assertRaisesRegex(CogmoteConfigError, reason):
-                    self.run_from(configuration)
-                # An experiment that records nothing runs without them.
-                self.run_from(configuration, recorded=False)
+                cogmatrix_target(
+                    CogMatrixConfig.model_validate({**config, **changes}),
+                    {"Mira": MIRA},
+                )
 
     def test_every_subject_needs_its_id_to_be_written_back(self) -> None:
         with self.assertRaisesRegex(CogmoteConfigError, "no CogMatrix ID for Kiwi"):
@@ -162,9 +161,12 @@ class CogmoteRunTests(unittest.TestCase):
             subject_ids(SessionConfig())
 
     def test_the_target_is_what_the_run_is_recorded_with(self) -> None:
-        configuration = Configuration.model_validate(CONFIGURATION)
+        configuration = RemoteConfiguration.model_validate(CONFIGURATION)
+        assert configuration.remote is not None
 
-        target = cogmatrix_target(configuration.session, cogmote_section(configuration))
+        target = cogmatrix_target(
+            configuration.remote.cogmatrix, subject_ids(configuration.session)
+        )
 
         self.assertEqual(target.subject_ids, (UUID(MIRA),))
         self.assertEqual(str(target.protocol_id), PROTOCOL)

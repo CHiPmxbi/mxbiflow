@@ -18,9 +18,15 @@ from pymotego import Client
 from PySide6.QtWidgets import QApplication
 from subjects import make_subject
 
-from mxbiflow import core, local_run, run
-from mxbiflow.cogsoma import rig
-from mxbiflow.cogsoma import run as cogsoma_run
+from mxbiflow import core, init_gameloop
+from mxbiflow.cogsoma import (
+    cogmatrix,
+    failures,
+    load_config,
+    report_failures,
+    rig,
+    start,
+)
 from mxbiflow.cogsoma.rig import SavedLocally
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
@@ -36,7 +42,9 @@ from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
+from mxbiflow.ui import run_end_screen
 from mxbiflow.ui.experiment_panel import ExperimentPanel
+from mxbiflow.ui.run_end_screen import show_summary
 
 MIRA = make_subject(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", subjects=(MIRA,))
@@ -134,6 +142,21 @@ class Train(Scene):
         pass
 
 
+def run_main(manager: SceneManager) -> None:
+    """The local part of an experiment's ``main``."""
+
+    @report_failures
+    def main() -> None:
+        config = load_config(manager)
+        assert config is not None
+        game = init_gameloop(manager, config.session, config.hardware)
+        game.play()
+        config.keep_subjects(game.session)
+        show_summary(game)
+
+    main()
+
+
 class LocalRunTests(TemporaryHome):
     def test_a_session_completes_without_any_request(self) -> None:
         self.write(get_run_config_path(), CONFIGURATION)
@@ -147,7 +170,7 @@ class LocalRunTests(TemporaryHome):
             connections.append(address)
             raise OSError("local runs make no request")
 
-        show_run_end = local_run.show_run_end
+        show_run_end = run_end_screen.show_run_end
         summaries: list[Any] = []
 
         def show(summary: Any, work: Any, **kwargs: Any) -> None:
@@ -155,14 +178,14 @@ class LocalRunTests(TemporaryHome):
             show_run_end(summary, work, **{**kwargs, "hold_s": 0.0})
 
         with (
-            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(local_run, "show_run_end", show),
-            patch.object(run, "CogMatrixSync") as cogmatrix_sync,
+            patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
+            patch.object(run_end_screen, "show_run_end", show),
+            patch.object(cogmatrix, "CogMatrixSync") as cogmatrix_sync,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
             patch.object(core.context, "_current_mxbiflow", None),
         ):
-            run.run_experiment(manager, argv=[])
+            run_main(manager)
 
         self.assertEqual(connections, [])
         cogmatrix_sync.assert_not_called()
@@ -181,27 +204,13 @@ class LocalRunTests(TemporaryHome):
             Configuration.model_validate(CONFIGURATION),
         )
 
-    def test_a_crash_is_raised_without_a_notification(self) -> None:
-        self.write(get_run_config_path(), CONFIGURATION)
-        manager = SceneManager()
-        manager.register({"train": Train})
-        with (
-            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(run, "init_gameloop", side_effect=ValueError("boom")),
-            patch.object(cogsoma_run, "send_crash_report") as send_crash_report,
-            self.assertRaisesRegex(ValueError, "boom"),
-        ):
-            run.run_experiment(manager, argv=[])
-
-        send_crash_report.assert_not_called()
-
     def test_a_missing_configuration_exits_1_without_a_notification(self) -> None:
         with (
-            patch.object(run, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(cogsoma_run, "notify") as notify,
+            patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
+            patch.object(failures, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[])
+            run_main(SceneManager())
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()
@@ -210,10 +219,10 @@ class LocalRunTests(TemporaryHome):
         self.write(get_run_config_path(), {"session": {}, "hardware": {"screen": 1}})
         with (
             patch("mxbiflow.ui.wizard.require_application"),
-            patch.object(cogsoma_run, "notify") as notify,
+            patch.object(failures, "notify") as notify,
             self.assertRaises(SystemExit) as raised,
         ):
-            run.run_experiment(SceneManager(), argv=[])
+            run_main(SceneManager())
 
         self.assertEqual(raised.exception.code, 1)
         notify.assert_not_called()

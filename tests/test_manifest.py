@@ -9,7 +9,8 @@ from unittest.mock import Mock, patch
 
 from pydantic import Field, ValidationError
 
-from mxbiflow import run
+from mxbiflow.cogsoma import print_manifest
+from mxbiflow.cogsoma.dto.remote import RemoteConfig
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import SessionConfig
@@ -171,18 +172,15 @@ class DescribeTests(unittest.TestCase):
             scenes = SceneManager()
             scenes.register([Touch, Plain])
             out = io.StringIO()
-            with (
-                patch.object(run, "LocalRun", side_effect=AssertionError),
-                patch.object(run, "CogmoteRun", side_effect=AssertionError),
-                redirect_stdout(out),
-            ):
-                run.run_experiment(scenes, argv=["--manifest"])
+            with redirect_stdout(out):
+                print_manifest(scenes)
 
         manifest = json.loads(out.getvalue())
-        self.assertEqual(manifest["manifest_version"], 3)
+        self.assertEqual(manifest["manifest_version"], 4)
         self.assertEqual(manifest["framework"], "mxbiflow")
         self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
         self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
+        self.assertEqual(manifest["remote"], RemoteConfig.model_json_schema())
         self.assertEqual(
             (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
         )
@@ -208,14 +206,34 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(
             {name: marker for name, marker in markers.items() if marker},
             {
-                "protocol": {"x-cogmatrix": "protocol"},
-                "repository": {"x-cogmatrix": "repository"},
                 "id": {"x-cogmatrix": "subject"},
                 "default_scene": {"x-mxbi-stage": True},
                 "fault_fallback": {"x-mxbi-stage": True},
                 "stage": {"x-mxbi-stage": True},
                 "unknown_animal_as": {"x-mxbi-subject": True},
             },
+        )
+
+    def test_the_remote_schema_says_which_fields_cogmote_fills_in(self) -> None:
+        definitions = RemoteConfig.model_json_schema()["$defs"]
+
+        def fields(model: str, keyword: str) -> dict[str, object]:
+            return {
+                name: field[keyword]
+                for name, field in definitions[model]["properties"].items()
+                if keyword in field
+            }
+
+        self.assertEqual(
+            fields("CogmoteConfig", "readOnly"),
+            {"configuration_id": True, "device_name": True},
+        )
+        self.assertEqual(
+            fields("CogMatrixConfig", "readOnly"), {"url": True, "operator": True}
+        )
+        self.assertEqual(
+            fields("CogMatrixConfig", "x-cogmatrix"),
+            {"protocol": "protocol", "repository": "repository"},
         )
 
 

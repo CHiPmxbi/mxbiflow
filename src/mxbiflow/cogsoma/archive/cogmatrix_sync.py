@@ -1,9 +1,8 @@
 """Record each run in CogMatrix: a session at start, its data assets at the end (#172).
 
-Only an experiment that declares a CogMatrix session (``run_experiment(cogmatrix_session=CogMatrixSession())``,
-#290) is recorded, and only the files it names upload: a ``DataLogger(upload=True)``
-file, ``MXBIFlow.upload_file``, and the session snapshot, which every recorded
-run uploads.
+Only an experiment whose ``main`` opens :class:`~mxbiflow.cogsoma.cogmatrix.CogMatrix`
+is recorded (#290, #350), and only the data files it names there upload, with the
+session snapshot, which every recorded run uploads.
 
 The node writes as itself with the CogMatrix token cogmoteGO serves on loopback
 (``cogmatrix.auth.CogmoteTokenAuth``). The run's configuration names the
@@ -11,16 +10,17 @@ endpoint, the protocol, the storage repository and the operator
 (:class:`~mxbiflow.cogsoma.config.cogmote_config.CogMatrixTarget`); all its
 subjects are the session's subjects. CogMatrix links the session to the device
 of the token, which an administrator must have created; until then every sync
-fails with ``UnregisteredDeviceError`` and the record waits for the next start. Every step is kept in a local record under
-``.mxbiflow/state/cogmatrix/`` until CogMatrix has it, so a run that started
-offline or whose uploads failed is completed at the next start.
+fails with ``UnregisteredDeviceError`` and the record waits for the next start.
+Every step is kept in a local record under ``.mxbiflow/state/cogmatrix/`` until
+CogMatrix has it, so a run that started offline or whose uploads failed is
+completed at the next start.
 
 The node registers as an uploader of the session when it creates it and
-uploads with ``sessions.upload_data`` (#216): the snapshot and the files the
-experiment named (``MXBIFlow.upload_file``, kept in the record as soon as they
-are named) with the list kept open, then the camera recordings (#195), closing it. CogMatrix skips what it
-already has, so a retry uploads only the rest, and marks the session's data
-complete once every file arrived.
+uploads with ``sessions.upload_data`` (#216): the snapshot and every animal's and
+stage's copy of the data files the experiment named, which the record keeps from
+the start, with the list kept open, then the camera recordings (#195), closing
+it. CogMatrix skips what it already has, so a retry uploads only the rest, and
+marks the session's data complete once every file arrived.
 
 A camera video is exported to standard MP4 inside the record's directory before it
 is uploaded (#245), which needs MediaMTX's playback server. A failure keeps the
@@ -29,10 +29,10 @@ a retry only uploads. MediaMTX's segments are deleted once CogMatrix has the
 exports; one that MediaMTX's retention already removed is skipped.
 
 A run that never ended, because the rig lost power or the process died (#193),
-is ended as ``aborted`` at the next start, at its last result write, with the
+is ended as ``aborted`` at the next start, at its last data write, with the
 files it named.
 
-A completed run also uploads the configurations it wrote back to cogmote,
+A completed run also uploads where each subject's next run starts,
 ``subject-configs.json`` keyed by subject ID (#307), for the record; CogMatrix
 does not interpret it.
 
@@ -42,7 +42,7 @@ does not interpret it.
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -63,16 +63,22 @@ from cogmatrix.transfer import STORAGE_TIMEOUT
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.path import get_base_path, get_internal_state_path
-from ...models.session import SNAPSHOT_ASSET, SUBJECT_CONFIGS_ASSET, Session
+from ...infra.data_logger import DataFile
+from ...models.session import Session
 from ...utils.logger import logger
 from ..config.cogmote_config import CogMatrixTarget, CogmoteConfigError
-from ..dto.cogmatrix import CogMatrixSession
 from ..report.run_end import (
     COGMATRIX_STEPS,
     RunEnd,
     RunEndStep,
 )
 from .camera_recording import CameraVideo, export_recording
+
+SNAPSHOT_ASSET = "session.json"
+"""The asset of the session snapshot, which every run uploads."""
+
+SUBJECT_CONFIGS_ASSET = "subject-configs.json"
+"""The asset of a completed run's subject configurations, by subject ID (#307)."""
 
 type ClientFactory = Callable[[str, httpx.Client], CogMatrixClient]
 """Builds a client for the endpoint that sends file bytes with the given storage client."""
@@ -103,17 +109,18 @@ class UploadRecord(BaseModel):
     started_at: datetime
     title: str
     notes: str | None = None
-    data_root: str | None = None
-    data_path: str | None = None
+    data_root: Path
+    data_path: Path
     session_id: str | None = None
     ended_at: datetime | None = None
     status: ExperimentSessionStatus = ExperimentSessionStatus.completed
     ended: bool = False
     registered: bool = False
     """The node is an uploader of the session, so CogMatrix waits for its files."""
-    uploads: dict[str, str] = Field(default_factory=dict)
-    """The files to upload by asset name, except the camera video's: those the
-    experiment named, then at the end the ones the run itself adds."""
+    data_files: tuple[str, ...]
+    """The names of the files to upload from every stage's data directory."""
+    run_files: dict[str, Path] = Field(default_factory=dict)
+    """The files the run itself adds at its end, by asset name."""
     camera_video: CameraVideo | None = None
     exported: bool = False
     """The exports of ``camera_video`` are complete in the record's directory."""
@@ -156,14 +163,14 @@ class CogMatrixSync:
     def start(
         self,
         session: Session,
-        cogmatrix_session: CogMatrixSession,
         *,
         target: CogMatrixTarget,
+        title: str,
+        uploads: Sequence[DataFile],
     ) -> None:
         """Record the started run and create its CogMatrix session.
 
-        ``cogmatrix_session`` is the experiment's declaration, so a run that
-        cannot be recorded does not start. Raises
+        ``uploads`` are the data files to upload, of every animal and stage. Raises
         :class:`~mxbiflow.cogsoma.config.cogmote_config.CogmoteConfigError` when
         the experiment has no git version.
         """
@@ -174,33 +181,26 @@ class CogMatrixSync:
                 f"cannot record the run in CogMatrix: the experiment has no git "
                 f"version: {error}"
             ) from error
-        if session.start_at is None or session.data_path is None:
+        if (
+            session.start_at is None
+            or session.data_path is None
+            or session.data_root is None
+        ):
             raise RuntimeError("Session is not started")
         record = UploadRecord(
             target=target,
             code=code,
             started_at=_milliseconds(session.start_at),
-            title=(
-                cogmatrix_session.title
-                or f"{session.device_name} session {session.session_id}"
-            ),
+            title=title,
             notes=session.note or None,
-            data_root=str(session.data_root) if session.data_root else None,
-            data_path=str(session.data_path) if session.data_path else None,
+            data_root=session.data_root,
+            data_path=session.data_path,
+            data_files=tuple(file.filename for file in uploads),
         )
         record_dir = self._records_dir / str(session.data_path).replace("/", "-")
         _save(record_dir, record)
         self._current_record_dir = record_dir
-        session.on_upload(self._keep_named_file)
         self._sync(record_dir)
-
-    def _keep_named_file(self, name: str, path: Path) -> None:
-        if self._current_record_dir is None:
-            logger.warning("%s named after the run ended; not uploaded", path)
-            return
-        record = _load(self._current_record_dir)
-        record.uploads[name] = str(path)
-        _save(self._current_record_dir, record)
 
     def finish(
         self,
@@ -213,8 +213,8 @@ class CogMatrixSync:
     ) -> None:
         """End the run's CogMatrix session and upload its results and camera video.
 
-        ``subject_configs``, the configurations a completed run wrote back by
-        subject ID, upload as ``subject-configs.json``. The camera video's
+        ``subject_configs``, where each subject's next run starts by subject ID,
+        upload as ``subject-configs.json``. The camera video's
         segments are deleted once uploaded. ``steps`` receives the progress.
         """
         record_dir = self._current_record_dir
@@ -381,14 +381,8 @@ def _end_abandoned(record_dir: Path) -> None:
         return
     if record.ended_at is not None:
         return
-    results: list[Path] = []
-    if record.data_root is not None and record.data_path is not None:
-        # <data root>/<animal>/<data path>/<stage>/result.jsonl
-        results = sorted(
-            Path(record.data_root).glob(f"*/{record.data_path}/*/result.jsonl")
-        )
-    named = [p for p in map(Path, record.uploads.values()) if p.is_file()]
-    last = max((p.stat().st_mtime for p in [*results, *named]), default=None)
+    written = record.data_root.glob(f"*/{record.data_path}/*/*")
+    last = max((p.stat().st_mtime for p in written if p.is_file()), default=None)
     ended = datetime.fromtimestamp(last, UTC) if last else record.started_at
     record.ended_at = _milliseconds(max(ended, record.started_at))
     record.status = ExperimentSessionStatus.aborted
@@ -402,17 +396,25 @@ def _add_json(
     """Write ``data`` into the record's directory, to upload as ``name``."""
     path = record_dir / name
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    record.uploads[name] = str(path)
+    record.run_files[name] = path
 
 
 def _result_files(record: UploadRecord) -> dict[str, Path]:
-    """The files that upload with the results, by asset name; gone ones are skipped."""
-    files = {name: Path(file) for name, file in record.uploads.items()}
-    for name, path in list(files.items()):
-        if not path.is_file():
-            logger.warning("%s named for upload is gone: %s", name, path)
-            del files[name]
-    return files
+    """The files that upload with the results, by asset name.
+
+    A stage's file is at ``<data root>/<animal>/<data path>/<stage>/<file>``. The
+    session already fixes the date and number in the data path, so its asset is
+    ``<animal>/<stage>/<file>``, with ``/`` on every system.
+    """
+    files: dict[str, Path] = {}
+    for name in record.data_files:
+        found = sorted(record.data_root.glob(f"*/{record.data_path}/*/{name}"))
+        if not found:
+            logger.warning("the run has no %s to upload", name)
+        for path in found:
+            animal = path.relative_to(record.data_root).parts[0]
+            files[f"{animal}/{path.parent.name}/{name}"] = path
+    return files | record.run_files
 
 
 def _reason(error: Exception) -> str:

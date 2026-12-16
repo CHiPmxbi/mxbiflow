@@ -1,9 +1,8 @@
 """The core does not import the CogSoma integration (#301).
 
 Everything that talks to cogmote, cogmoteGO or CogMatrix is in
-``mxbiflow.cogsoma``. Outside it, only the dispatcher (``run.py`` and
-``__main__.py``) imports it, and any module may import the schema constants in
-``mxbiflow.cogsoma.dto.schema``.
+``mxbiflow.cogsoma``. Outside it only ``__main__.py`` imports it, which is a
+``main`` like an experiment's (#350).
 """
 
 import ast
@@ -14,8 +13,7 @@ import mxbiflow
 
 PACKAGE = Path(mxbiflow.__file__).parent
 COGSOMA = "mxbiflow.cogsoma"
-ALLOWED_TARGETS = {"mxbiflow.cogsoma.dto.schema"}
-DISPATCHERS = {"mxbiflow.run", "mxbiflow.__main__"}
+MAIN = "mxbiflow.__main__"
 
 
 def module_name(path: Path) -> str:
@@ -53,13 +51,9 @@ class CogsomaBoundaryTests(unittest.TestCase):
         violations = [
             f"{module_name(path)} imports {target}"
             for path in sorted(PACKAGE.rglob("*.py"))
-            if not is_cogsoma(module_name(path))
-            and module_name(path) not in DISPATCHERS
+            if not is_cogsoma(module_name(path)) and module_name(path) != MAIN
             for target in sorted(imported_modules(path))
             if is_cogsoma(target)
-            and target not in ALLOWED_TARGETS
-            and not any(target.startswith(a + ".") for a in ALLOWED_TARGETS)
-            # `from ..cogsoma.dto.schema import X` also yields schema.X.
         ]
 
         self.assertEqual(violations, [])

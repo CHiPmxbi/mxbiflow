@@ -1,18 +1,20 @@
-"""The configuration of one run, one file whatever its source (#343).
+"""The configuration of one run, complete enough to run the experiment once (#350).
 
-A run started by hand uses the experiment's ``config/run.json``, which the
-panels write; a run from cogmote uses the file cogmoteGO writes. They have the
-same format. The ``cogmote`` section tells them apart: only a run from cogmote
-has it, and only :mod:`mxbiflow.cogsoma` reads it.
+It says nothing of where it came from or where the data goes. Whoever starts a
+run from elsewhere adds that around it
+(:class:`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`).
 """
 
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict
 
 from ..driver import MXBIModel
 from ..errors import reasons
 from ..models.session import SessionConfig
+from ..models.subject import Subject
 from .config_store import InvalidConfigError
 
 
@@ -21,10 +23,9 @@ class Configuration(BaseModel):
 
     session: SessionConfig
     hardware: MXBIModel
-    cogmote: dict[str, JsonValue] | None = None
 
     @classmethod
-    def read(cls, path: Path) -> Configuration:
+    def read(cls, path: Path) -> Self:
         """Return the configuration in the file ``path``; unknown fields are refused.
 
         Raises :class:`~mxbiflow.core.config_store.InvalidConfigError`.
@@ -39,6 +40,11 @@ class Configuration(BaseModel):
             raise InvalidConfigError(
                 f"the configuration {path} is invalid: {'; '.join(reasons(error))}"
             ) from error
+
+    def with_subjects(self, subjects: Iterable[Subject]) -> Self:
+        """This configuration with ``subjects`` as they are after a run."""
+        session = self.session.model_copy(update={"subjects": tuple(subjects)})
+        return self.model_copy(update={"session": session})
 
     def write(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

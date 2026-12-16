@@ -41,7 +41,6 @@ class RecordingSnapshotStore(SessionSnapshotStore):
 def make_session(
     *,
     stages: dict[str, dict[str, Any]] | None = None,
-    uploads_results: bool = True,
 ) -> Session:
     animal_config = make_subject(
         stages=stages or {},
@@ -63,7 +62,6 @@ def make_session(
     )
     config = SessionConfig(
         experimenter="tester",
-        send_email=True,
         unknown_animal_as=animal_config.name,
         subjects=(animal_config,),
     )
@@ -72,88 +70,7 @@ def make_session(
         mxbi_config=MXBIModel(),
         state=SessionState(animals={animal.name: animal}),
     )
-    session.set_uploads_results(uploads_results)
     return session
-
-
-class AddUploadTests(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name) / "data"
-        self.session = make_session()
-        self.session.set_uploads_results(True)
-        self.session.start(self.root)
-        self.run_dir = self.session.absolute_animal_data_path("animal-1")
-
-    def named(self) -> list[tuple[str, Path]]:
-        seen: list[tuple[str, Path]] = []
-        self.session.on_upload(lambda name, path: seen.append((name, path)))
-        return seen
-
-    def test_the_asset_name_is_the_path_without_the_date(self) -> None:
-        seen = self.named()
-        nested = self.run_dir / "s" / "a" / "b.csv"
-        shot = self.session.absolute_screenshot_data_path / "x.png"
-        own = self.session.absolute_data_path
-        assert own is not None
-
-        self.session.add_upload(nested)
-        self.session.add_upload(shot)
-        self.session.add_upload(own / "notes.txt")
-
-        self.assertEqual(
-            [name for name, _ in seen],
-            ["animal-1/s/a/b.csv", "screenshot/x.png", "notes.txt"],
-        )
-
-    def test_naming_a_file_again_is_not_an_error(self) -> None:
-        seen = self.named()
-
-        self.session.add_upload(self.run_dir / "s" / "a.csv")
-        self.session.add_upload(self.run_dir / "s" / "a.csv")
-
-        self.assertEqual(len(seen), 1)
-
-    def test_two_files_with_one_asset_name_are_an_error_when_named(self) -> None:
-        own = self.session.absolute_data_path
-        assert own is not None
-        self.session.add_upload(self.run_dir / "s" / "a.csv")
-        self.session.add_upload(self.run_dir / "s" / "b" / "a.csv")
-
-        with self.assertRaisesRegex(ValueError, "both upload as animal-1/s/a.csv"):
-            self.session.add_upload(own / "animal-1" / "s" / "a.csv")
-
-    def test_a_path_outside_the_run_is_an_error(self) -> None:
-        for path in [
-            self.root.parent / "other.csv",
-            self.root / "animal-1" / "20200101" / "9" / "other.csv",
-            self.run_dir / ".." / ".." / ".." / "other.csv",
-            self.root / "other.csv",
-            self.run_dir,
-        ]:
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "outside"):
-                self.session.add_upload(path)
-
-    def test_the_runs_own_assets_are_taken(self) -> None:
-        own = self.session.absolute_data_path
-        assert own is not None
-
-        for name in ("session.json", "subject-configs.json"):
-            with self.assertRaisesRegex(ValueError, "asset of the run itself"):
-                self.session.add_upload(own / name)
-
-    def test_naming_a_file_without_a_cogmatrix_session_is_an_error(self) -> None:
-        self.session.set_uploads_results(False)
-
-        with self.assertRaisesRegex(RuntimeError, "declares no CogMatrix session"):
-            self.session.add_upload(self.run_dir / "s" / "a.csv")
-
-    def test_a_session_not_started_has_no_uploads(self) -> None:
-        session = make_session()
-        session.set_uploads_results(True)
-        with self.assertRaisesRegex(RuntimeError, "not started"):
-            session.add_upload("a.csv")
 
 
 class RuntimeStateStoreTests(unittest.TestCase):
@@ -305,7 +222,6 @@ class SessionModelTests(unittest.TestCase):
 
         self.assertFalse(Session.model_computed_fields)
         self.assertEqual(session.experimenter, "tester")
-        self.assertTrue(session.send_email)
         self.assertEqual(list(session.animals), ["animal-1"])
         self.assertIsNone(session.current_animal)
         with self.assertRaisesRegex(RuntimeError, "set_current_animal"):

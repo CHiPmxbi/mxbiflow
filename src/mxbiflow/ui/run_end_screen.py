@@ -19,7 +19,8 @@ from threading import Thread
 import pygame
 from pymotego import Step
 
-from ..infra.post_processing import AnimalRun, RunSummary
+from ..gameloop.game import Game
+from ..infra.post_processing import AnimalRun, RunSummary, run_summary
 from ..utils.logger import logger
 
 _FPS = 5
@@ -85,6 +86,18 @@ def show_run_end(
     finally:
         worker.join()
         pygame.display.quit()
+
+
+def show_summary(game: Game) -> None:
+    """Show what the animals did in the run ``game`` played, on the rig screen."""
+    flow = game.mxbiflow
+    screen = flow.mxbi.screen_size
+    show_run_end(
+        run_summary(flow.session, flow.trials),
+        lambda: None,
+        size=(screen.width, screen.height),
+        fullscreen=flow.session.fullscreen,
+    )
 
 
 def draw(

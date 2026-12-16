@@ -81,20 +81,21 @@ def build_crash_report(
     exc: BaseException,
     session: Session,
     log_file: Path | None = None,
+    *,
+    device_name: str,
 ) -> CrashReport:
     """Build a plain-text crash report for ``exc``. Never raises.
 
-    ``session`` provides the device name and animal context; the tail
+    ``session`` provides the animal context; the tail
     of ``log_file`` fills the space left under the notification size limit.
     """
     now = datetime.now(UTC)
-    mxbi_id = session.device_name
     traceback_text = "".join(
         traceback.format_exception(type(exc), exc, exc.__traceback__)
     )
 
     body = (
-        f"Crash Report - {mxbi_id}\n"
+        f"Crash Report - {device_name}\n"
         f"Crash time: {now.astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
         f"Exception: {type(exc).__module__}.{type(exc).__qualname__}: "
         f"{str(exc) or '(no message)'}\n"
@@ -110,26 +111,26 @@ def build_crash_report(
         if tail:
             body += heading + tail
 
-    return CrashReport(title=f"{mxbi_id} Crash Report", body=body)
+    return CrashReport(title=f"{device_name} Crash Report", body=body)
 
 
 def send_crash_report(
     exc: BaseException,
-    session: Session | None,
+    session: Session,
     log_file: Path | None | _DefaultLogFile = _DEFAULT_LOG_FILE,
+    *,
+    device_name: str,
 ) -> None:
     """Send a crash report without masking the original exception."""
-    if session is None:
-        logger.warning("crash before session init; skipping crash report")
-        return
-
     try:
         resolved_log_file = (
             get_default_log_file_path()
             if isinstance(log_file, _DefaultLogFile)
             else log_file
         )
-        report = build_crash_report(exc, session, resolved_log_file)
+        report = build_crash_report(
+            exc, session, resolved_log_file, device_name=device_name
+        )
         notify(report.title, report.body, severity="critical")
         logger.info("crash report sent: %s", report.title)
     except Exception:  # noqa: BLE001 - never mask the original exception

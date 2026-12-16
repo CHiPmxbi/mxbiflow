@@ -49,14 +49,10 @@ class ExperimentConfigGroup(QGroupBox):
         self.check_fullscreen = QCheckBox(self)
         layout.addWidget(self.check_fullscreen, 1, 3)
 
-        layout.addWidget(QLabel("send email", self), 2, 0)
-        self.check_send_email = QCheckBox(self)
-        layout.addWidget(self.check_send_email, 2, 1)
-
-        layout.addWidget(QLabel("notes", self), 3, 0)
+        layout.addWidget(QLabel("notes", self), 2, 0)
         self.line_notes = QLineEdit(self)
         self.line_notes.setPlaceholderText("Notes")
-        layout.addWidget(self.line_notes, 3, 1, 1, 3)
+        layout.addWidget(self.line_notes, 2, 1, 1, 3)
 
     def load_config(self, config: SessionConfig) -> None:
         if config.experimenter in self._experimenters:
@@ -71,7 +67,6 @@ class ExperimentConfigGroup(QGroupBox):
 
         self.check_hide_cursor.setChecked(config.hide_cursor)
         self.check_fullscreen.setChecked(config.fullscreen)
-        self.check_send_email.setChecked(config.send_email)
         self.line_notes.setText(config.note)
 
     def result(self) -> SessionConfig:
@@ -81,7 +76,6 @@ class ExperimentConfigGroup(QGroupBox):
             note=self.line_notes.text(),
             hide_cursor=self.check_hide_cursor.isChecked(),
             fullscreen=self.check_fullscreen.isChecked(),
-            send_email=self.check_send_email.isChecked(),
         )
 
 

@@ -152,10 +152,10 @@ class SessionReportTests(unittest.TestCase):
     def test_build_is_the_fixed_part(self, summarize_: Mock, overview: Mock) -> None:
         summarize_.return_value = _summary([])
         overview.return_value = [Paragraph("Session #3")]
-        session = MagicMock(device_name="mxbi-1")
+        session = MagicMock()
         trials = [_mark("m1", True)]
 
-        report = build_session_report(session, trials, "task")
+        report = build_session_report(session, trials, "task", device_name="mxbi-1")
 
         overview.assert_called_once_with(summarize_.return_value, trials, "task")
         self.assertEqual(

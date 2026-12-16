@@ -1,0 +1,36 @@
+"""What the experiment's ``main`` has opened so far, for :mod:`.failures`.
+
+A process is one run, so there is one :class:`ActiveRun`.
+"""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .camera import Camera
+    from .cogmatrix import CogMatrix
+    from .cogmote import Cogmote
+
+
+@dataclass
+class ActiveRun:
+    remote: bool = False
+    """cogmote started it, so a refusal is told to the device's subscribers."""
+    ready: bool = False
+    """systemd knows that the run started."""
+    cogmote: Cogmote | None = None
+    cogmatrix: CogMatrix | None = None
+    camera: Camera | None = None
+
+
+_active = ActiveRun()
+
+
+def active_run() -> ActiveRun:
+    return _active
+
+
+def new_run() -> ActiveRun:
+    global _active
+    _active = ActiveRun()
+    return _active

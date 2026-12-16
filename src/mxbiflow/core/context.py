@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -15,7 +15,7 @@ from .path import get_data_dir_path
 
 
 class TrialPublisher(Protocol):
-    """Reports each finished trial outside the rig, as a run from cogmote does."""
+    """Takes each finished trial, to report it outside the rig."""
 
     def publish(
         self, record: BaseModel | Mapping[str, object], *, correct: bool | None
@@ -25,19 +25,10 @@ class TrialPublisher(Protocol):
 
 
 class MXBIFlow:
-    def __init__(
-        self,
-        session: Session,
-        mxbi: MXBI,
-        *,
-        trial_publisher: Callable[[Session], TrialPublisher] | None = None,
-    ) -> None:
-        """``trial_publisher`` builds the run's publisher at its first trial; without
-        one, trials stay on the rig."""
+    def __init__(self, session: Session, mxbi: MXBI) -> None:
         self._session = session
         self._timer = FrameTimer()
         self._mxbi = mxbi
-        self._make_trial_publisher = trial_publisher
         self._trial_publisher: TrialPublisher | None = None
         self._trials: list[TrialMark] = []
 
@@ -75,16 +66,18 @@ class MXBIFlow:
     def data_dir(self) -> Path:
         return get_data_dir_path()
 
+    def set_trial_publisher(self, publisher: TrialPublisher) -> None:
+        """Give every trial to ``publisher`` too; without one, trials stay on the rig."""
+        self._trial_publisher = publisher
+
     def publish_trial(
         self, record: BaseModel | Mapping[str, object], *, correct: bool | None
     ) -> None:
-        """Report a finished trial of the current animal; to cogmoteGO from cogmote.
+        """Report a finished trial of the current animal.
 
-        Patches the device status (animal, ``stage@level``, trial count and
-        accuracy) and publishes ``record`` to the ``trials`` broadcast. Call it
+        Counts it in the run summary and gives it to the trial publisher, if the
+        run has one (:meth:`set_trial_publisher`). Call it
         once per trial; ``correct=None`` leaves the trial out of accuracy.
-        A run without a trial publisher, a local run, sends nothing; the trial
-        still counts in the run summary.
         Pass the record model, not its dump: its ``AnimalBaseInfo`` becomes the
         event's context and its fields the table's schema hint
         (:mod:`mxbiflow.models.trial`). It also gives the subtitle's level and
@@ -104,25 +97,8 @@ class MXBIFlow:
                 correct=correct,
             )
         )
-        if self._make_trial_publisher is None:
-            return
-        if self._trial_publisher is None:
-            self._trial_publisher = self._make_trial_publisher(self._session)
-        self._trial_publisher.publish(record, correct=correct)
-
-    def upload_file(self, path: Path | str) -> None:
-        """Upload a file with the current run's results.
-
-        The file is under the run's data directory, and is read when the run
-        uploads, so it can still grow. It is kept in the run's local record at
-        once, so a retry or a crashed run uploads it too; a file gone by then
-        logs a warning. Its asset name drops the date and session number from
-        the path: ``<animal>/<stage>/<file>``. Raises ``ValueError`` for a path
-        outside the data directory and for two files with the same asset name,
-        and ``RuntimeError`` when the experiment declares no CogMatrix session (#290).
-        :class:`~mxbiflow.infra.data_logger.DataLogger` names its own file.
-        """
-        self._session.add_upload(path)
+        if self._trial_publisher is not None:
+            self._trial_publisher.publish(record, correct=correct)
 
     def update(self) -> None:
         self._timer.update()

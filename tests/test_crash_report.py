@@ -16,7 +16,6 @@ def _make_session() -> Session:
         config=SessionConfig(),
         mxbi_config=MXBIModel(),
         state=SessionState(),
-        device_name="mxbi5",
     )
 
 
@@ -25,7 +24,7 @@ class BuildCrashReportTests(unittest.TestCase):
         try:
             raise ValueError("boom")
         except ValueError as exc:
-            report = build_crash_report(exc, _make_session())
+            report = build_crash_report(exc, _make_session(), device_name="mxbi5")
 
         self.assertEqual(report.title, "mxbi5 Crash Report")
         self.assertIn("Crash Report - mxbi5", report.body)
@@ -43,7 +42,9 @@ class BuildCrashReportTests(unittest.TestCase):
             log_file.parent.mkdir()
             log_file.write_text("session log line", encoding="utf-8")
 
-            report = build_crash_report(ValueError("x"), _make_session(), log_file)
+            report = build_crash_report(
+                ValueError("x"), _make_session(), log_file, device_name="mxbi5"
+            )
 
             self.assertTrue(
                 report.body.endswith("Log tail (mxbi.log):\nsession log line")
@@ -55,7 +56,9 @@ class BuildCrashReportTests(unittest.TestCase):
             lines = [f"line {i:05d}" for i in range(5000)]
             log_file.write_text("\n".join(lines), encoding="utf-8")
 
-            report = build_crash_report(ValueError("x"), _make_session(), log_file)
+            report = build_crash_report(
+                ValueError("x"), _make_session(), log_file, device_name="mxbi5"
+            )
 
             self.assertLessEqual(len(report.body.encode()), MAX_BODY_BYTES)
             tail = report.body.split("Log tail (mxbi.log):\n")[1]
@@ -64,7 +67,10 @@ class BuildCrashReportTests(unittest.TestCase):
 
     def test_missing_log_file_is_skipped(self) -> None:
         report = build_crash_report(
-            ValueError("x"), _make_session(), Path("/nonexistent/mxbi.log")
+            ValueError("x"),
+            _make_session(),
+            Path("/nonexistent/mxbi.log"),
+            device_name="mxbi5",
         )
 
         self.assertNotIn("Log tail", report.body)
@@ -84,9 +90,11 @@ class SendCrashReportTests(unittest.TestCase):
         session = _make_session()
         log_file = Path("mxbi.log")
 
-        send_crash_report(error, session, log_file)
+        send_crash_report(error, session, log_file, device_name="mxbi5")
 
-        build_report.assert_called_once_with(error, session, log_file)
+        build_report.assert_called_once_with(
+            error, session, log_file, device_name="mxbi5"
+        )
         notify.assert_called_once_with(report.title, report.body, severity="critical")
 
     @patch("mxbiflow.cogsoma.report.crash_report.get_default_log_file_path")
@@ -102,9 +110,11 @@ class SendCrashReportTests(unittest.TestCase):
         session = _make_session()
         get_default_log_file_path.return_value = Path("log/mxbi.log")
 
-        send_crash_report(error, session)
+        send_crash_report(error, session, device_name="mxbi5")
 
-        build_report.assert_called_once_with(error, session, Path("log/mxbi.log"))
+        build_report.assert_called_once_with(
+            error, session, Path("log/mxbi.log"), device_name="mxbi5"
+        )
 
     @patch("mxbiflow.cogsoma.report.crash_report.get_default_log_file_path")
     @patch("mxbiflow.cogsoma.report.crash_report.notify")
@@ -118,10 +128,10 @@ class SendCrashReportTests(unittest.TestCase):
         error = RuntimeError("boom")
         session = _make_session()
 
-        send_crash_report(error, session, log_file=None)
+        send_crash_report(error, session, log_file=None, device_name="mxbi5")
 
         get_default_log_file_path.assert_not_called()
-        build_report.assert_called_once_with(error, session, None)
+        build_report.assert_called_once_with(error, session, None, device_name="mxbi5")
 
     @patch("mxbiflow.cogsoma.report.crash_report.notify", side_effect=RuntimeError)
     @patch(
@@ -132,21 +142,7 @@ class SendCrashReportTests(unittest.TestCase):
         _build_report: Mock,
         _notify: Mock,
     ) -> None:
-        send_crash_report(ValueError("original"), _make_session())
-
-    @patch("mxbiflow.cogsoma.report.crash_report.logger.warning")
-    @patch("mxbiflow.cogsoma.report.crash_report.build_crash_report")
-    def test_missing_session_skips_report(
-        self,
-        build_report: Mock,
-        warning: Mock,
-    ) -> None:
-        send_crash_report(RuntimeError("boom"), None)
-
-        build_report.assert_not_called()
-        warning.assert_called_once_with(
-            "crash before session init; skipping crash report"
-        )
+        send_crash_report(ValueError("original"), _make_session(), device_name="mxbi5")
 
 
 if __name__ == "__main__":

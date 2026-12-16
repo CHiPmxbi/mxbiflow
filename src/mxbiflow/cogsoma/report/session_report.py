@@ -107,6 +107,8 @@ def build_session_report(
     session: Session,
     trials: Sequence[TrialMark] = (),
     task: str = "",
+    *,
+    device_name: str,
 ) -> SessionReport:
     """Build the daily report.
 
@@ -116,7 +118,7 @@ def build_session_report(
     summary = summarize(session)
     total = sum(animal.total_trials for animal in summary.animals)
     return SessionReport(
-        title=f"{session.device_name} daily report",
+        title=f"{device_name} daily report",
         summary=f"Session #{summary.session_id}: {summary.total_animals} animals, "
         f"{total} trials, {_format_duration(summary.duration_seconds)}",
         blocks=session_overview(summary, trials, task),

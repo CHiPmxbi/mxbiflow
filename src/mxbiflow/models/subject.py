@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..cogsoma.dto.schema import COGMATRIX_MARKER, STAGE_MARKER
+from .schema import COGMATRIX_MARKER, STAGE_MARKER
 
 
 class SubjectConfig(BaseModel):
@@ -24,7 +24,7 @@ class SubjectConfig(BaseModel):
 
 
 class Subject(BaseModel):
-    """An animal that takes part; ``id`` is its CogMatrix ID, absent without CogMatrix."""
+    """An animal that takes part; ``id`` is its CogMatrix ID, which mxbiflow does not read."""
 
     model_config = ConfigDict(frozen=True)
 

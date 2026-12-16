@@ -1,5 +1,22 @@
 """The CogSoma integration: everything that talks to cogmote, cogmoteGO or CogMatrix.
 
-The rest of mxbiflow is the experiment framework; a run from cogmote is one
-place its configuration comes from and where it is recorded (#301).
+mxbiflow runs an experiment from a complete configuration and does not know where
+that came from or where the data goes (#350). Both are here, for the experiment's
+``main`` to use.
 """
+
+from .camera import Camera
+from .cogmatrix import CogMatrix
+from .cogmote import Cogmote
+from .failures import report_failures
+from .start import load_config, parse_flags, print_manifest
+
+__all__ = [
+    "Camera",
+    "CogMatrix",
+    "Cogmote",
+    "load_config",
+    "parse_flags",
+    "print_manifest",
+    "report_failures",
+]
