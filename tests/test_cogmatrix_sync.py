@@ -262,7 +262,7 @@ class CogMatrixSyncTests(unittest.TestCase):
             results,
             {
                 "session_id": UUID(int=7),
-                "names": ["animal-1-s-result.jsonl", "session.json"],
+                "names": ["animal-1/s/result.jsonl", "session.json"],
                 "repository_id": UUID(REPOSITORY),
                 "complete": False,
             },
@@ -346,7 +346,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         self.assertEqual(
             [u["name"] for u in self.fake.uploads],
-            ["animal-1-s-result.jsonl", "session.json"],
+            ["animal-1/s/result.jsonl", "session.json"],
         )
         self.assertFalse(record_dir.exists())
 
@@ -417,7 +417,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
     def test_a_crash_between_export_and_upload_only_uploads_next_time(self) -> None:
         camera_video = self.camera_video()
-        self.fake.arrived |= {"session.json", "animal-1-s-result.jsonl"}
+        self.fake.arrived |= {"session.json", "animal-1/s/result.jsonl"}
         self.fake.fail = {"upload"}
         self.run_session(self.cogmatrix(), camera_video)
         [record_dir] = list(self.state.iterdir())
@@ -460,7 +460,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         results = self.data_calls()[1]
         self.assertEqual(
             results["names"],
-            ["animal-1-s-result.jsonl", "session.json", "subject-configs.json"],
+            ["animal-1/s/result.jsonl", "session.json", "subject-configs.json"],
         )
         [uploaded] = [
             u
@@ -559,7 +559,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(end.status, ExperimentSessionStatus.aborted)
         assert session.start_at is not None
         self.assertGreaterEqual(end.ended_at, session.start_at.replace(microsecond=0))
-        self.assertEqual(self.data_calls()[1]["names"], ["animal-1-s-result.jsonl"])
+        self.assertEqual(self.data_calls()[1]["names"], ["animal-1/s/result.jsonl"])
         self.assertEqual(list(self.state.iterdir()), [])
 
     def test_a_run_that_died_before_any_result_ends_after_its_start(self) -> None:
@@ -602,7 +602,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertEqual(
             {u["name"]: u["path"] for u in self.fake.uploads},
-            {"animal-1-s-fit.csv": path, "session.json": ANY},
+            {"animal-1/s/fit.csv": path, "session.json": ANY},
         )
         self.assertEqual(self.data_calls()[1]["complete"], False)
         self.assertEqual(list(self.state.iterdir()), [])
@@ -616,7 +616,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         [record_dir] = list(self.state.iterdir())
         self.assertIn(
-            "animal-1-s-fit.csv",
+            "animal-1/s/fit.csv",
             json.loads((record_dir / "run.json").read_text())["uploads"],
         )
 
@@ -646,7 +646,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.cogmatrix().retry_pending()
 
         self.assertIn(
-            ("animal-1-s-fit.csv", path),
+            ("animal-1/s/fit.csv", path),
             [(u["name"], u["path"]) for u in self.fake.uploads],
         )
         self.assertEqual(list(self.state.iterdir()), [])
@@ -662,7 +662,7 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertEqual(
             [(u["name"], u["path"]) for u in self.fake.uploads],
-            [("animal-1-s-fit.csv", path)],
+            [("animal-1/s/fit.csv", path)],
         )
         end = next(value for name, value in self.fake.calls if name == "end")
         self.assertEqual(end.status, ExperimentSessionStatus.aborted)
@@ -682,14 +682,14 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertIn("is gone", "".join(logs.output))
         self.assertIn(kept, [u["path"] for u in self.fake.uploads])
-        self.assertNotIn("animal-1-s-fit.csv", [u["name"] for u in self.fake.uploads])
+        self.assertNotIn("animal-1/s/fit.csv", [u["name"] for u in self.fake.uploads])
         self.assertEqual(list(self.state.iterdir()), [])
 
     def test_a_data_logger_uploads_its_file_with_any_name_and_type(self) -> None:
         for name, kind, asset in [
-            ("trials", DataLoggerType.CSV, "animal-1-s-trials.csv"),
-            ("summary", DataLoggerType.JSON, "animal-1-s-summary.json"),
-            ("result", DataLoggerType.JSONL, "animal-1-s-result.jsonl"),
+            ("trials", DataLoggerType.CSV, "animal-1/s/trials.csv"),
+            ("summary", DataLoggerType.JSON, "animal-1/s/summary.json"),
+            ("result", DataLoggerType.JSONL, "animal-1/s/result.jsonl"),
         ]:
             with self.subTest(asset):
                 self.fake.uploads.clear()

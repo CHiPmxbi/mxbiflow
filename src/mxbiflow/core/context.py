@@ -117,7 +117,7 @@ class MXBIFlow:
         uploads, so it can still grow. It is kept in the run's local record at
         once, so a retry or a crashed run uploads it too; a file gone by then
         logs a warning. Its asset name drops the date and session number from
-        the path: ``<animal>-<stage>-<file>``. Raises ``ValueError`` for a path
+        the path: ``<animal>/<stage>/<file>``. Raises ``ValueError`` for a path
         outside the data directory and for two files with the same asset name,
         and ``RuntimeError`` when the experiment declares no CogMatrix session (#290).
         :class:`~mxbiflow.infra.data_logger.DataLogger` names its own file.
