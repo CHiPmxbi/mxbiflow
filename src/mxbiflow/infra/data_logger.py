@@ -10,32 +10,32 @@ type LogRecord = Mapping[str, object]
 
 @dataclass(frozen=True, kw_only=True)
 class DataFile:
-    """A file an experiment writes in a stage's data directory, one per animal and stage.
+    """A JSON Lines file in a stage's data directory, one per animal and stage.
 
-    Stages write it, usually with :class:`DataLogger`. The experiment's ``main``
+    Stages write it with :class:`DataLogger`. The experiment's ``main``
     hands the same object to whatever takes the data further, so neither repeats
     its name.
     """
 
     name: str
-    """The whole file name, such as ``result.jsonl``."""
+    """Without the extension."""
+
+    @property
+    def filename(self) -> str:
+        return f"{self.name}.jsonl"
 
 
-RESULT = DataFile(name="result.jsonl")
-"""The trial records of a stage."""
+RESULT = DataFile(name="result")
+"""The trial records of a stage, ``result.jsonl``."""
 
 
 class DataLogger:
-    """Appends records to ``file``, a JSON Lines file in the stage's data directory."""
+    """Appends records to ``file`` in the stage's data directory."""
 
     def __init__(
         self, session: Session, *, animal: str, stage: str, file: DataFile
     ) -> None:
-        if not file.name.endswith(".jsonl"):
-            raise ValueError(
-                f"{file.name}: DataLogger writes JSON Lines, name it .jsonl"
-            )
-        self._path = session.absolute_animal_data_path(animal) / stage / file.name
+        self._path = session.absolute_animal_data_path(animal) / stage / file.filename
 
     @property
     def path(self) -> Path:

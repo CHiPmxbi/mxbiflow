@@ -485,16 +485,13 @@ A `DataFile` names a file that stages write, one per animal and stage. `RESULT` 
 `result.jsonl`. The stage and `main` use the same object:
 
 ```python
-FIT = DataFile(name="fit.jsonl")
+FIT = DataFile(name="fit")
 
-DataLogger(session, animal=name, stage=self.name(), file=FIT).save(
-    record
-)  # in the stage
+DataLogger(session, animal=name, stage=self.name(), file=FIT).save(data)  # in the stage
 CogMatrix(game, remote.cogmatrix, title=title, uploads=[RESULT, FIT])  # in main
 ```
 
-`DataLogger` writes JSON Lines only. A file in another format uploads the same way
-when the stage writes it itself into its data directory.
+Data files are always JSON Lines, so the name has no extension: `FIT` is `fit.jsonl`.
 
 Every animal's and stage's copy uploads as `<animal>/<stage>/<file>`, its path
 without the date and session number; this needs a

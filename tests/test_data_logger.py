@@ -135,12 +135,6 @@ class DataLoggerTests(unittest.TestCase):
 
         self.assertFalse(logger.path.exists())
 
-    def test_another_format_is_refused(self) -> None:
-        self.session.start(self.root)
-
-        with self.assertRaisesRegex(ValueError, "fit.csv"):
-            self.logger(DataFile(name="fit.csv"))
-
     def test_a_session_not_started_is_refused(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "not started"):
             self.logger()
