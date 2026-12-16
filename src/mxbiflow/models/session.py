@@ -72,6 +72,12 @@ class SessionConfig(BaseModel):
 
     hide_cursor: bool = True
     fullscreen: bool = True
+    max_fps: int = Field(
+        default=30,
+        ge=1,
+        title="Max FPS",
+        description="The game loop runs at most this many frames per second",
+    )
 
     subjects: tuple[Subject, ...] = ()
     stage_configs: dict[str, dict[str, Any]] = Field(
@@ -257,6 +263,10 @@ class Session(BaseModel):
     @property
     def fullscreen(self) -> bool:
         return self.config.fullscreen
+
+    @property
+    def max_fps(self) -> int:
+        return self.config.max_fps
 
     @property
     def session_id(self) -> int:

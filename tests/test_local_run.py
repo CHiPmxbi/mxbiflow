@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, ClassVar
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -200,6 +200,18 @@ class SavedConfigurationTests(TemporaryHome):
         self.play()
 
         self.assertEqual(self.saved_level(), 1)
+
+    def test_the_frame_rate_comes_from_the_configuration(self) -> None:
+        session = {**CONFIGURATION["session"], "max_fps": 45}
+        clock = Mock(wraps=pygame.time.Clock())
+        with (
+            patch.dict(CONFIGURATION, {"session": session}),
+            patch("pygame.time.Clock", return_value=clock),
+        ):
+            self.play()
+
+        self.assertEqual({tick.args for tick in clock.tick.mock_calls}, {(45,)})
+        self.assertEqual(Configuration.read(get_run_config_path()).session.max_fps, 45)
 
     def test_a_crashed_run_leaves_where_it_started(self) -> None:
         with (

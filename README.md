@@ -83,7 +83,7 @@ def main() -> None:
     if config is None:  # the panels were closed
         return
 
-    game = init_gameloop(scenes, config.session, config.hardware, max_fps=120)
+    game = init_gameloop(scenes, config.session, config.hardware)
     cogmote = cogmatrix = camera = None
     if (remote := config.remote) is not None:
         cogmote = Cogmote(game, remote.cogmote)
@@ -316,7 +316,7 @@ mxbiflow takes one configuration, complete enough to run the experiment once
 ```
 
 - `session` is `SessionConfig` (`mxbiflow.models.session`): the subjects, the
-  settings of the run, and in `stage_configs` the configuration of each stage that
+  settings of the run, such as `max_fps` (30 by default), and in `stage_configs` the configuration of each stage that
   doesn't use the default of its `config.json`. A subject's `id` is its CogMatrix
   ID, which mxbiflow itself does not read.
 - `hardware` is `MXBIModel` (`mxbiflow.driver`).

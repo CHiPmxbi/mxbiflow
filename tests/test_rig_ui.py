@@ -62,6 +62,7 @@ def rig_answer() -> dict[str, Any]:
                 ],
                 "unknown_animal_as": "Mira",
                 "note": "keep me",
+                "max_fps": 45,
                 "stage_configs": {"train": {"x": 0}},
                 "stage_order": ["idle", "train"],
             },
@@ -288,6 +289,7 @@ class ConnectedPanelTests(Panels):
         self.assertEqual(body["hardware"]["rewarders"][0]["type"], "mock")
         self.assertEqual([s["id"] for s in body["session"]["subjects"]], ["s1", "s2"])
         self.assertEqual(body["session"]["note"], "keep me")
+        self.assertEqual(body["session"]["max_fps"], 45)
         self.assertFalse(get_run_config_path().exists())
 
     def test_the_experimenter_is_the_operator(self) -> None:
