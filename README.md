@@ -481,16 +481,20 @@ After the run, `cogmatrix.upload(video)` ends the session and uploads to the sto
 repository picked in cogmote the data files named in `uploads`, the session snapshot
 (`session.json`, always), then the camera recording.
 
-A `DataFile` is a file that stages write with `DataLogger`, one per animal and stage.
-`RESULT`, the default, is `result.jsonl`. An experiment with another file makes one
-object and uses it in both places:
+A `DataFile` names a file that stages write, one per animal and stage. `RESULT` is
+`result.jsonl`. The stage and `main` use the same object:
 
 ```python
-FIT = DataFile(name="fit", type=DataLoggerType.CSV)
+FIT = DataFile(name="fit.jsonl")
 
-DataLogger(session, animal=name, stage=self.name(), file=FIT).save(row)  # in the stage
+DataLogger(session, animal=name, stage=self.name(), file=FIT).save(
+    record
+)  # in the stage
 CogMatrix(game, remote.cogmatrix, title=title, uploads=[RESULT, FIT])  # in main
 ```
+
+`DataLogger` writes JSON Lines only. A file in another format uploads the same way
+when the stage writes it itself into its data directory.
 
 Every animal's and stage's copy uploads as `<animal>/<stage>/<file>`, its path
 without the date and session number; this needs a
