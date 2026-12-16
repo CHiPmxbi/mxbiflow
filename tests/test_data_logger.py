@@ -7,7 +7,7 @@ from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
 from mxbiflow.errors import RunRefused
-from mxbiflow.infra.data_logger import RESULT, DataFile, DataLogger
+from mxbiflow.infra.data_logger import DataLogger
 from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import (
     RuntimeStateStore,
@@ -130,8 +130,8 @@ class DataLoggerTests(unittest.TestCase):
         self.root = Path(directory.name) / "data"
         self.session = make_session()
 
-    def logger(self, file: DataFile = RESULT) -> DataLogger:
-        return DataLogger(self.session, animal="animal-1", stage="stage-1", file=file)
+    def logger(self, name: str = "result") -> DataLogger:
+        return DataLogger(self.session, animal="animal-1", stage="stage-1", name=name)
 
     def test_records_are_appended_to_the_stages_file(self) -> None:
         self.session.start(self.root)

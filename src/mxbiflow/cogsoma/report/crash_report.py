@@ -101,6 +101,8 @@ def build_crash_report(
         f"{str(exc) or '(no message)'}\n"
         f"\nTraceback:\n{traceback_text.rstrip()}\n"
         f"\nSession:\n{_session_context(session)}\n"
+        f"\nData, kept on the device and not uploaded:\n{session.absolute_data_path}\n"
+        f"{session.data_root}/<animal>/{session.data_path}\n"
         f"\nEnvironment:\n{_environment_summary()}\n"
     )
 

@@ -50,9 +50,21 @@ from mxbiflow.cogsoma import (
     print_manifest,
     report_failures,
 )
-from mxbiflow.infra import RESULT
+from mxbiflow.models.session import Session
 from mxbiflow.ui.run_end_screen import show_summary
 from mxbiflow.utils.logger import setup_logging
+
+STAGES = [Detect, Discriminate]
+
+
+def files_to_upload(session: Session) -> list[Path]:
+    files = [session.snapshot_path]
+    for animal in session.animals:
+        for stage in STAGES:
+            files.append(
+                session.animal_data_path(animal) / stage.name() / "result.jsonl"
+            )
+    return files
 
 
 @report_failures
@@ -61,7 +73,7 @@ def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
-    scenes.register([Detect, Discriminate])
+    scenes.register(STAGES)
 
     flags = parse_flags()
     if flags.manifest:
@@ -79,7 +91,6 @@ def main() -> None:
             game,
             remote.cogmatrix,
             title=f"{remote.cogmote.device_name} session {game.session.session_id}",
-            uploads=[RESULT],
         )
         camera = Camera(game, remote.camera)
 
@@ -89,8 +100,13 @@ def main() -> None:
     # Finish
     if cogmote is not None and cogmatrix is not None and camera is not None:
         video = camera.stop()
+        files = files_to_upload(game.session)
         cogmote.finish(
-            [cogmote.write_back(), cogmatrix.upload(video), cogmote.send_report()]
+            [
+                cogmote.write_back(),
+                cogmatrix.upload(files, video),
+                cogmote.send_report(),
+            ]
         )
     else:
         config.keep_subjects(game.session)
@@ -138,8 +154,9 @@ open `Cogmote`, the game loop refuses to play rather than run unseen.
 
 `@report_failures` handles a run that does not start
 (`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. It
-tells systemd and cogmote the reason, ends the CogMatrix session as `aborted`,
-uploads the data there is and shows the device as failed. Nothing is written back.
+tells systemd and cogmote the reason, ends the CogMatrix session as `aborted` and
+shows the device as failed. Nothing is uploaded or written back: the data stays on
+the rig, where a person decides whether it is worth keeping.
 
 ### Local run
 
@@ -477,36 +494,35 @@ loop starts, mxbiflow creates the session with `create_from_device`, using:
   as its implementation;
 - the operator from the config.
 
-After the run, `cogmatrix.upload(video)` ends the session and uploads to the storage
-repository picked in cogmote the data files named in `uploads`, the session snapshot
-(`session.json`, always), then the camera recording.
+After the run, `cogmatrix.upload(files, video)` ends the session and uploads to the
+storage repository picked in cogmote the files `main` lists, then the camera recording.
 
-A `DataFile` names a file that stages write, one per animal and stage. `RESULT` is
-`result.jsonl`. The stage and `main` use the same object:
+`files` are paths relative to the data directory, which the session gives:
 
-```python
-FIT = DataFile(name="fit")
+| Path | What | Asset in CogMatrix |
+| --- | --- | --- |
+| `session.snapshot_path` | The session's snapshot, kept current during the run | `session.json` |
+| `session.animal_data_path(animal) / stage / "result.jsonl"` | What a stage wrote with `DataLogger(..., name="result")` | `<animal>/<stage>/result.jsonl` |
+| `session.screenshot_data_path` | A directory: every file in it | `screenshot/<file>` |
 
-DataLogger(session, animal=name, stage=self.name(), file=FIT).save(data)  # in the stage
-CogMatrix(game, remote.cogmatrix, title=title, uploads=[RESULT, FIT])  # in main
-```
+A directory is for files whose names are not known beforehand, such as a picture per
+trial. An asset's name is the path without the date and session number; this needs a
+CogMatrix that allows paths as data asset names (cagelab/cogmatrix#309). What is not
+listed stays on the rig. A listed path that does not exist, such as of a stage an
+animal did not play, is skipped and logged. A path outside this run's data raises.
 
-Data files are always JSON Lines, so the name has no extension: `FIT` is `fit.jsonl`.
-
-Every animal's and stage's copy uploads as `<animal>/<stage>/<file>`, its path
-without the date and session number; this needs a
-CogMatrix that allows paths as data asset names (cagelab/cogmatrix#309). A file not in
-`uploads` stays on the rig. A named file that no stage wrote logs a warning.
-
-A crashed run still uploads its data files and the camera recording, and ends the
-session as `aborted`.
+A run that crashed uploads nothing and ends its session as `aborted`. The crash report
+says where the data is on the rig, with the camera recording in `camera/`. After a
+power loss or a killed process, the next start ends the session and sends a "was
+interrupted" notification with the same. CogMatrix shows such a session as still
+waiting for data, so no analysis starts on it.
 
 A completed run also uploads where each subject's next run starts, as it writes
 back to cogmote, in `subject-configs.json`, one object keyed by subject ID, for the
 record; CogMatrix does not interpret it.
 
 Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
-has it, so a run that started offline or whose uploads failed is completed in
+has it, so a run that finished offline or whose uploads failed is completed in
 the background of the next run. A run that cannot be recorded does not start:
 a configuration without a protocol, repository, operator or CogMatrix
 address, or an experiment without a git version refuses the run.
@@ -535,7 +551,7 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
 An experiment that does not record in CogMatrix uses `camera.export(video)` as the
-step instead: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
+step instead, and a crashed run does the same: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
 start minus `capture_latency_ms`, the delay from the camera to MediaMTX,

@@ -37,7 +37,7 @@ from mxbiflow.core.path import (
     get_run_config_path,
     set_base_path,
 )
-from mxbiflow.infra.data_logger import RESULT, DataLogger
+from mxbiflow.infra.data_logger import DataLogger
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
@@ -133,7 +133,7 @@ class Train(Scene):
         self._trial_done = True
         flow = get_mxbiflow()
         animal = flow.session.require_current_animal()
-        DataLogger(flow.session, animal=animal.name, stage="train", file=RESULT).save(
+        DataLogger(flow.session, animal=animal.name, stage="train", name="result").save(
             {"trial": 1}
         )
         flow.session.add_trial()

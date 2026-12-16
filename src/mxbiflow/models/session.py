@@ -224,9 +224,6 @@ class Session(BaseModel):
         default_factory=dict
     )
     _snapshot_store: SessionSnapshotStore | None = PrivateAttr(default=None)
-    _animal_snapshot_stores: dict[str, SessionSnapshotStore] = PrivateAttr(
-        default_factory=dict
-    )
     _data_root: Path | None = PrivateAttr(default=None)
 
     @property
@@ -335,10 +332,11 @@ class Session(BaseModel):
         return self._data_root / self.screenshot_data_path
 
     @property
-    def participant_data_paths(self) -> tuple[Path, ...]:
-        return tuple(
-            self.animal_data_path(animal) for animal in self._animal_snapshot_stores
-        )
+    def snapshot_path(self) -> Path:
+        """The session's snapshot, kept current during the run."""
+        if self.state.data_path is None:
+            raise RuntimeError("Session is not started")
+        return self.state.data_path / "session.json"
 
     def set_session_store(self, store: RuntimeStateStore) -> None:
         self._session_store = store
@@ -418,8 +416,6 @@ class Session(BaseModel):
         snapshot = self.snapshot()
         if self._snapshot_store is not None:
             self._snapshot_store.save(snapshot)
-        for store in self._animal_snapshot_stores.values():
-            store.save(snapshot)
 
     def start(self, data_root: Path) -> None:
         """Give the run its number and its place under ``data_root``.
@@ -450,6 +446,8 @@ class Session(BaseModel):
         self.state.start_at = start_at
         self._data_root = root
         self.state.data_path = data_path
+        if self._snapshot_store is None:
+            self._snapshot_store = SessionSnapshotStore(root / self.snapshot_path)
 
         self.checkpoint()
 
@@ -498,16 +496,7 @@ class Session(BaseModel):
 
         self.state.current_animal_name = animal
         self._start_animal_session(next_animal)
-        if self._data_root is not None:
-            self._ensure_animal_snapshot_store(animal)
         self.checkpoint()
-
-    def _ensure_animal_snapshot_store(self, animal: str) -> None:
-        if animal in self._animal_snapshot_stores:
-            return
-        self._animal_snapshot_stores[animal] = SessionSnapshotStore(
-            self.absolute_animal_data_path(animal) / "session.json"
-        )
 
     def set_current_stage(self, stage: StageState | str) -> None:
         animal = self.require_current_animal()

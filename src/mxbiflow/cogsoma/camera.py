@@ -38,8 +38,9 @@ class Camera:
     def export(self, video: CameraVideo | None) -> FinishStep:
         """Export ``video`` into ``camera/`` in the run's data directory.
 
-        For an experiment that does not record in CogMatrix: the video stays on the
-        rig. A failed export leaves the recording to MediaMTX's retention.
+        For a run that does not upload it: one that crashed, or an experiment that
+        does not record in CogMatrix. A failed export leaves the recording to
+        MediaMTX's retention.
         """
         if video is None:
             return FinishStep((), lambda _: None)

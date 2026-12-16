@@ -4,8 +4,9 @@ An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
 Ctrl+C among them, is logged and raised. In both, systemd gets the reason unless the
 run had started, and what ``main`` opened is closed: cogmote is told, the CogMatrix
-session ends as aborted with the data there is, and the device shows the failure.
-Nothing is written back to the subjects.
+session ends as aborted, and the device shows the failure. Nothing is uploaded or
+written back to the subjects: the data, the camera recording among it, stays in the
+run's data directory for a person to look at.
 """
 
 from collections.abc import Callable
@@ -72,8 +73,8 @@ def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
             session.end()
         video = run.camera.stop() if run.camera is not None else None
         if run.cogmatrix is not None:
-            steps.append(run.cogmatrix.upload(video, aborted=True))
-        elif run.camera is not None:
+            steps.append(run.cogmatrix.abort())
+        if run.camera is not None:
             steps.append(run.camera.export(video))
     except Exception:  # noqa: BLE001 - the reason is already reported
         logger.exception("cannot keep the data of the aborted run")
