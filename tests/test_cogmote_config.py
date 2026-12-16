@@ -79,7 +79,7 @@ class ConfigurationFileTests(unittest.TestCase):
         self.path.parent.mkdir()
         session = CONFIGURATION["session"]
         for data, reason in (
-            ([], "valid"),
+            ([], "should be an object"),
             ({"session": session}, "hardware"),
             ({**CONFIGURATION, "revision": "r1"}, "revision"),
             ({**CONFIGURATION, "session": {**session, "notes": ""}}, "notes"),

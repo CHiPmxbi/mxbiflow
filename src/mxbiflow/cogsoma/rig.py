@@ -28,6 +28,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..core.configuration import Configuration
 from ..driver import MXBIModel
+from ..errors import reasons
 from ..models.session import SessionConfig
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption
@@ -86,7 +87,7 @@ class RigConfiguration:
             )
         except ValidationError as error:
             raise PanelError(
-                f"the configuration in cogmote is invalid: {error}"
+                f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
             ) from error
 
 

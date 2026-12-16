@@ -9,7 +9,7 @@ from collections.abc import Collection
 from pydantic import BaseModel
 
 from .driver import MXBIModel
-from .errors import RunRefused
+from .errors import RunRefused, reasons
 from .models.session import SessionConfig
 from .models.stage_config import StageConfig, merge_overrides
 from .models.subject import Subject
@@ -39,7 +39,7 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
         try:
             _stage_config(scene, config)
         except (OSError, ValueError) as error:
-            problems.append(f"stage {name}: {error}")
+            problems += [f"stage {name}: {reason}" for reason in reasons(error)]
     if problems:
         raise UnfitConfigError("; ".join(problems))
     for subject in config.subjects:
@@ -49,7 +49,10 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
                 if name == subject.config.stage:
                     _check_level(scenes[name], stage, subject.config.level)
             except ValueError as error:
-                problems.append(f"{subject.name}, stage {name}: {error}")
+                problems += [
+                    f"{subject.name}, stage {name}: {reason}"
+                    for reason in reasons(error)
+                ]
     if problems:
         raise UnfitConfigError("; ".join(problems))
 

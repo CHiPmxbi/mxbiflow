@@ -112,6 +112,16 @@ class CheckSessionConfigTests(unittest.TestCase):
             own={"touch": {"levels": [{"id": 1, "sizes": 0.1}]}},
         )
 
+    def test_every_problem_is_a_reason_of_its_own(self) -> None:
+        with self.assertRaises(UnfitConfigError) as raised:
+            self.check(stage_configs={"touch": {"gap_msx": 1}})
+
+        self.assertEqual(
+            str(raised.exception),
+            "stage touch: levels Field required; "
+            "stage touch: gap_msx Extra inputs are not permitted",
+        )
+
     def test_own_defaults_are_checked_for_every_stage(self) -> None:
         self.refused(
             "Mira, stage touch: .*size",

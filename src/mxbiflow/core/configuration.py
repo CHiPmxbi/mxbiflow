@@ -11,6 +11,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from ..driver import MXBIModel
+from ..errors import reasons
 from ..models.session import SessionConfig
 from .config_store import InvalidConfigError
 
@@ -36,7 +37,7 @@ class Configuration(BaseModel):
             ) from error
         except ValueError as error:
             raise InvalidConfigError(
-                f"the configuration {path} is invalid: {error}"
+                f"the configuration {path} is invalid: {'; '.join(reasons(error))}"
             ) from error
 
     def write(self, path: Path) -> None:

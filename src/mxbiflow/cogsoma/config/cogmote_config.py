@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from ...core.configuration import Configuration
-from ...errors import RunRefused
+from ...errors import RunRefused, reasons
 from ...models.session import RecordRef, SessionConfig
 from ..dto.cogmote import CogmoteSection, OperatorIdentity
 
@@ -26,7 +26,8 @@ def cogmote_section(configuration: Configuration) -> CogmoteSection:
         return CogmoteSection.model_validate(configuration.cogmote, extra="forbid")
     except ValidationError as error:
         raise CogmoteConfigError(
-            f"the cogmote section of the configuration is invalid: {error}"
+            f"the cogmote section of the configuration is invalid: "
+            f"{'; '.join(reasons(error))}"
         ) from error
 
 
