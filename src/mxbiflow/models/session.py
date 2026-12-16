@@ -29,7 +29,7 @@ from .animal import (
     validate_context_key,
 )
 from .reward import RewardEnum
-from .stage_config import StageDefinition, overrides_of
+from .stage_config import DEFAULT_KEY, LEVELS_KEY, StageDefinition, overrides_of
 from .subject import Subject, SubjectConfig
 
 
@@ -111,6 +111,11 @@ class SessionConfig(BaseModel):
     @model_validator(mode="after")
     def _validate_subjects(self) -> SessionConfig:
         if not self.subjects:
+            if self.unknown_animal_as:
+                raise ValueError(
+                    f"unknown_animal_as {self.unknown_animal_as!r} is not a subject: "
+                    "there are none"
+                )
             return self
         for label, values in (
             ("names", [subject.name for subject in self.subjects]),
@@ -127,6 +132,9 @@ class SessionConfig(BaseModel):
                 "unknown_animal_as must be set when subjects are configured"
             )
         names = [subject.name for subject in self.subjects]
+        if DEFAULT_KEY in names:
+            # A stage's configuration document has the animals next to this key.
+            raise ValueError(f"a subject cannot be named {DEFAULT_KEY!r}")
         if self.unknown_animal_as not in names:
             raise ValueError(
                 f"unknown_animal_as {self.unknown_animal_as!r} is not one of the "
@@ -453,7 +461,8 @@ class Session(BaseModel):
 
         The animal keeps the fields of ``new_config`` that differ from the stage
         default as its own defaults for the stage; a completed run writes them back.
-        Raises ``ValueError`` for a stage without a configuration model and
+        Raises ``ValueError`` for a stage without a configuration model or values that
+        do not fit it, and
         ``TypeError`` unless ``new_config`` is an instance of the stage's model.
         """
         state = self._resolve_animal(animal)
@@ -467,9 +476,12 @@ class Session(BaseModel):
                 f"got {type(new_config).__name__}"
             )
         default = definition.model.model_validate(definition.default()).model_dump(
-            mode="json"
+            mode="json", exclude_computed_fields=True
         )
-        overrides = overrides_of(new_config.model_dump(mode="json"), default)
+        # `model_copy` does not validate, and the next run refuses what does not fit.
+        values = new_config.model_dump(mode="json", exclude_computed_fields=True)
+        definition.model.model_validate(values, extra="forbid")
+        overrides = overrides_of(values, default)
         if overrides:
             state.own_defaults[name] = overrides
         else:
@@ -586,11 +598,16 @@ class Session(BaseModel):
     def set_current_stage(self, stage: StageState | str) -> None:
         animal = self.require_current_animal()
         if isinstance(stage, str):
-            stage = StageState(stage_name=stage)
+            stage = StageState(stage_name=stage, level=self._first_level(stage))
 
         animal.current_stage_name = stage.stage_name
         animal.stages.setdefault(stage.stage_name, stage)
         self.checkpoint()
+
+    def _first_level(self, stage: str) -> int:
+        """Where an animal starts in a stage it was not in: level 1, 0 without levels."""
+        definition = self._stage_definitions.get(stage)
+        return int(definition is not None and LEVELS_KEY in definition.default())
 
     @property
     def next_stage(self) -> str | None:

@@ -10,7 +10,7 @@ connected to cogmote. Offline they use the experiment's own file
 from collections.abc import Mapping
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from PySide6.QtWidgets import QWidget
 
 from ..core.config_store import ConfigStore, InvalidConfigError
@@ -136,17 +136,27 @@ class LocalPanelSource:
 
     def save_hardware(self, hardware: MXBIModel) -> None:
         if self._table is not None:
-            hardware = hardware.model_copy(
-                update={"frequency_response_table": self._table.root}
-            )
+            try:
+                hardware = MXBIModel.model_validate(
+                    {
+                        **hardware.model_dump(),
+                        "frequency_response_table": self._table.root,
+                    }
+                )
+            except ValidationError as error:
+                raise PanelError(
+                    f"the frequency response table is invalid: {error}"
+                ) from error
         self._save({"hardware": hardware})
 
     def experimenters(self) -> list[str]:
         return list(self._database.experimenter)
 
     def animals(self) -> tuple[AnimalOption, ...]:
+        ids = {subject.name: subject.id for subject in self.session().subjects}
         return tuple(
-            AnimalOption(name, tag) for tag, name in self._database.animals.items()
+            AnimalOption(name, tag, ids.get(name))
+            for tag, name in self._database.animals.items()
         )
 
     def session(self) -> SessionConfig:

@@ -238,6 +238,11 @@ class SessionLoadingTests(Panels):
         super().setUp()
         self.write(get_run_config_path(), CONFIGURATION)
 
+    def open_panel(self) -> ExperimentPanel:
+        manager = SceneManager()
+        manager.register([Train])
+        return ExperimentPanel(manager)
+
     def saved(self) -> SessionConfig:
         return Configuration.read(get_run_config_path()).session
 
@@ -254,7 +259,7 @@ class SessionLoadingTests(Panels):
             get_database_path(),
             {"experimenter": ["me"], "animals": {"t1": "Mira", "t2": "Kiwi"}},
         )
-        panel = ExperimentPanel(SceneManager())
+        panel = self.open_panel()
 
         combo = panel.group_scene.combo_unknown_animal_as
         self.assertEqual(
@@ -264,7 +269,7 @@ class SessionLoadingTests(Panels):
 
     def test_a_saved_animal_missing_from_the_database_is_refused(self) -> None:
         before = get_run_config_path().read_text(encoding="utf-8")
-        panel = ExperimentPanel(SceneManager())
+        panel = self.open_panel()
 
         panel.button_continue.click()
 
@@ -282,17 +287,17 @@ class SessionLoadingTests(Panels):
         with self.assertRaisesRegex(
             InvalidConfigError, r"(?s)db.json is invalid.*Kiwi \(t2, t3\)"
         ):
-            ExperimentPanel(SceneManager())
+            self.open_panel()
 
     def test_an_invalid_session_file_refuses_the_panel(self) -> None:
         get_run_config_path().write_text("{", encoding="utf-8")
 
         with self.assertRaisesRegex(InvalidConfigError, "run.json is invalid"):
-            ExperimentPanel(SceneManager())
+            self.open_panel()
 
     def test_an_animal_card_without_an_animal_is_refused(self) -> None:
         get_run_config_path().unlink()
-        panel = ExperimentPanel(SceneManager())
+        panel = self.open_panel()
         panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
 
         panel.button_continue.click()

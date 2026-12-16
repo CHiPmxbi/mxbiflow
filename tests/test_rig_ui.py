@@ -172,7 +172,7 @@ class Panels(unittest.TestCase):
         self.scene_manager = Mock(stage_level_tables=TABLES)
 
     def rig(self) -> CogmoteRig:
-        return CogmoteRig(self.client, stages=STAGES)
+        return CogmoteRig(self.client)
 
     def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
         panel = ExperimentPanel(self.scene_manager, rig)
@@ -214,7 +214,7 @@ class SignInTests(Panels):
         def refuse(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError("refused", request=request)
 
-        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)), stages=STAGES)
+        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)))
 
         self.assertFalse(rig.signed_in)
         self.assertIn("cannot be reached", rig.status())

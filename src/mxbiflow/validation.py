@@ -1,4 +1,4 @@
-"""Check a run's stages and subjects before it starts (#343).
+"""Check a run's hardware, stages and subjects before it starts (#343).
 
 pydantic validates the fields of a configuration on their own; whether they fit
 the experiment depends on the stages it registers, checked here.
@@ -8,6 +8,7 @@ from collections.abc import Collection
 
 from pydantic import BaseModel
 
+from .driver import MXBIModel
 from .errors import RunRefused
 from .models.session import SessionConfig
 from .models.stage_config import StageConfig, merge_overrides
@@ -49,6 +50,26 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
                     _check_level(scenes[name], stage, subject.config.level)
             except ValueError as error:
                 problems.append(f"{subject.name}, stage {name}: {error}")
+    if problems:
+        raise UnfitConfigError("; ".join(problems))
+
+
+def check_hardware(hardware: MXBIModel) -> None:
+    """Raise :class:`UnfitConfigError` unless a rewarder and a detector are enabled.
+
+    Enabled devices of one kind need different IDs: only one of two would work.
+    """
+    problems: list[str] = []
+    for kind, devices in (
+        ("rewarder", hardware.rewarders),
+        ("detector", hardware.detectors),
+    ):
+        ids = [device.id for device in devices if device.enabled]
+        if not ids:
+            problems.append(f"no {kind} is enabled")
+        repeated = sorted({id for id in ids if ids.count(id) > 1})
+        if repeated:
+            problems.append(f"several enabled {kind}s have ID {repeated}")
     if problems:
         raise UnfitConfigError("; ".join(problems))
 

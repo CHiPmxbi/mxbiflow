@@ -7,10 +7,11 @@ from typing import Any, ClassVar
 from pydantic import Field
 from subjects import make_subject
 
+from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageLevel
 from mxbiflow.scene import Scene, SceneManager
-from mxbiflow.validation import UnfitConfigError, check_session_config
+from mxbiflow.validation import UnfitConfigError, check_hardware, check_session_config
 
 DEFAULT: dict[str, Any] = {
     "gap_ms": 100,
@@ -128,6 +129,28 @@ class CheckSessionConfigTests(unittest.TestCase):
         self.check(
             level=3,
             stage_configs={"touch": {**DEFAULT, "levels": [*DEFAULT["levels"], third]}},
+        )
+
+
+class CheckHardwareTests(unittest.TestCase):
+    def test_devices_that_would_not_work_are_refused(self) -> None:
+        mock = {"type": "mock", "enabled": True}
+        for rewarders, reason in (
+            ([], "no rewarder is enabled"),
+            ([{**mock, "enabled": False}], "no rewarder is enabled"),
+            ([mock, mock], r"several enabled rewarders have ID \[0\]"),
+        ):
+            hardware = MXBIModel.model_validate(
+                {"rewarders": rewarders, "detectors": [mock]}
+            )
+            with (
+                self.subTest(reason),
+                self.assertRaisesRegex(UnfitConfigError, reason),
+            ):
+                check_hardware(hardware)
+
+        check_hardware(
+            MXBIModel.model_validate({"rewarders": [mock], "detectors": [mock]})
         )
 
 

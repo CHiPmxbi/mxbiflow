@@ -74,6 +74,8 @@ class AnimalCard(CardFrame):
         self._sync_levels()
 
     def _on_animal_changed(self, _index: int) -> None:
+        # Own defaults belong to the animal they were loaded for.
+        self._stages = {}
         self._sync_animal_id()
         self._sync_levels()
 
@@ -116,8 +118,6 @@ class AnimalCard(CardFrame):
         menu.exec(self.mapToGlobal(pos))
 
     def load_config(self, subject: Subject) -> None:
-        # Not edited in the wizard; kept so saving does not drop them (#307).
-        self._stages = subject.config.stages
         # A saved animal no longer offered stays visible, so saving can refuse it.
         if self.combo_animal_name.findText(subject.name) < 0:
             self._animals.append(
@@ -126,7 +126,14 @@ class AnimalCard(CardFrame):
             self.combo_animal_name.addItem(subject.name)
         self.combo_animal_name.setCurrentText(subject.name)
         self.combo_stage.setCurrentText(subject.config.stage)
-        self.combo_level.setCurrentText(str(subject.config.level))
+        level = str(subject.config.level)
+        # A level only the subject's own defaults have is not in the table.
+        if self.combo_level.findText(level) < 0:
+            self.combo_level.addItem(level)
+            self.combo_level.setEnabled(True)
+        self.combo_level.setCurrentText(level)
+        # Not edited in the wizard; kept so saving does not drop them (#307).
+        self._stages = subject.config.stages
 
     @property
     def result(self) -> Subject | None:

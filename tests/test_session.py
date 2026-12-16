@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, computed_field
 from subjects import make_subject
 
 from mxbiflow.bootstrap import init_session
@@ -666,6 +666,11 @@ class Level(StageLevel):
 class TouchConfig(StageConfig[Level]):
     reward_ms: int
 
+    @computed_field
+    @property
+    def doubled(self) -> int:
+        return self.reward_ms * 2
+
 
 DEFAULT = {"reward_ms": 100, "levels": [{"id": 1, "target_size": 0.4}]}
 
@@ -705,6 +710,31 @@ class StageConfigTests(unittest.TestCase):
             config, animal="animal-1", stage="vocalization_discriminate"
         )
         self.assertEqual(session.subjects()[0].config.stages, {})
+
+    def test_a_configuration_the_next_run_would_refuse_is_refused(self) -> None:
+        session = self._session()
+        config = TouchConfig.model_validate(DEFAULT)
+
+        with self.assertRaises(ValidationError):
+            session.set_stage_config(config.model_copy(update={"reward_ms": "long"}))
+        session.set_stage_config(config.model_copy(update={"reward_ms": 5}))
+
+        (subject,) = session.subjects()
+        # `doubled` is computed, not a field of the configuration.
+        self.assertEqual(
+            subject.config.stages, {"vocalization_discriminate": {"reward_ms": 5}}
+        )
+
+    def test_a_stage_entered_by_name_starts_at_its_first_level(self) -> None:
+        session = self._session()
+        session.set_stage_definitions(
+            {"touch": StageDefinition(model=TouchConfig, default=lambda: DEFAULT)}
+        )
+
+        session.set_current_stage("touch")
+        self.assertEqual(session.subjects()[0].config.level, 1)
+        session.set_current_stage("idle")
+        self.assertEqual(session.subjects()[0].config.level, 0)
 
     def test_the_animals_own_defaults_start_from_its_config(self) -> None:
         own = {"vocalization_discriminate": {"reward_ms": 9}}

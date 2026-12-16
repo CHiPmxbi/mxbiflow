@@ -250,8 +250,8 @@ JSON Schema.
 mxbiflow checks all of it before the run starts, and a run that doesn't fit does not
 start: every registered stage's configuration, each subject's own defaults merged over
 it, that each subject's level exists in its stage, every stage name, and unknown
-fields, which are refused and not ignored. A run from cogmote also needs the protocol,
-repository and subject IDs when it is recorded in CogMatrix.
+fields, which are refused and not ignored. A run from cogmote also needs every subject's ID, to write
+back to, and the protocol and repository when it is recorded in CogMatrix.
 
 In cogmote, operators edit the same configuration. The fields with a marker get a
 picker and all others are JSON: `x-mxbi-stage` names a registered stage,

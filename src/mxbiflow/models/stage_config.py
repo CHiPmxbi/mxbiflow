@@ -74,8 +74,8 @@ def merge_overrides(
     """
     merged = _merge(default, override)
     if LEVELS_KEY in default and LEVELS_KEY in override:
-        rows = {row["id"]: row for row in _rows(default[LEVELS_KEY])}
-        for row in _rows(override[LEVELS_KEY]):
+        rows = {row["id"]: row for row in rows_of(default[LEVELS_KEY])}
+        for row in rows_of(override[LEVELS_KEY]):
             rows[row["id"]] = _merge(rows.get(row["id"], {}), row)
         merged[LEVELS_KEY] = list(rows.values())
     return merged
@@ -99,7 +99,7 @@ def overrides_of(
     return overrides
 
 
-def _rows(levels: Any) -> list[dict[str, Any]]:
+def rows_of(levels: Any) -> list[dict[str, Any]]:
     """``levels`` as rows with an ``id``; raises ``ValueError`` for anything else."""
     if isinstance(levels, list) and all(
         isinstance(row, dict) and isinstance(row.get("id"), int) for row in levels

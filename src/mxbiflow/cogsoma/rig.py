@@ -15,7 +15,6 @@ its operator and experimenter.
 """
 
 import io
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -35,7 +34,6 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
-from ..validation import unknown_stages
 
 POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
@@ -102,12 +100,9 @@ class CogmotePanelSource:
     from cogmote's search.
     """
 
-    def __init__(
-        self, client: Client, operator: Operator, stages: Sequence[str]
-    ) -> None:
+    def __init__(self, client: Client, operator: Operator) -> None:
         self._client = client
         self._operator = operator
-        self._stages = stages
         self._loaded: RigConfiguration | None = None
         self._saved: Configuration | None = None
         self._options: tuple[AnimalOption, ...] | None = None
@@ -160,12 +155,6 @@ class CogmotePanelSource:
 
     def session(self) -> SessionConfig:
         session = self._load().configuration.session
-        unknown = unknown_stages(session, self._stages)
-        if unknown:
-            raise PanelError(
-                f"unknown stages {', '.join(unknown)} in cogmote; "
-                f"this experiment registers {', '.join(sorted(self._stages))}"
-            )
         return session.model_copy(
             update={"experimenter": operator_name(self._operator)}
         )
@@ -284,9 +273,8 @@ class CogmoteRig:
     offline and say why.
     """
 
-    def __init__(self, client: Client, *, stages: Sequence[str]) -> None:
+    def __init__(self, client: Client) -> None:
         self._client = client
-        self._stages = stages
         self._local = LocalPanelSource()
         self._cogmote: CogmotePanelSource | None = None
         self._operator: Operator | None = None
@@ -301,7 +289,7 @@ class CogmoteRig:
     def _take(self, operator: Operator) -> None:
         if operator.state == "signed_in":
             self._operator = operator
-            self._cogmote = CogmotePanelSource(self._client, operator, self._stages)
+            self._cogmote = CogmotePanelSource(self._client, operator)
             self._note = ""
         else:
             self._operator = None
@@ -457,7 +445,7 @@ def run_rig_wizard(
     to the experiment's own files.
     """
     with Client() as client:
-        rig = CogmoteRig(client, stages=list(scene_manager.scenes))
+        rig = CogmoteRig(client)
         if not run_wizard(scene_manager, rig):
             return None
         return rig.saved

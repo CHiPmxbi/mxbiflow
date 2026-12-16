@@ -34,6 +34,13 @@ PROTOCOL = UUID(int=1)
 REPOSITORY = UUID(int=2)
 MIRA = UUID(int=3)
 
+HARDWARE = MXBIModel.model_validate(
+    {
+        "rewarders": [{"type": "mock", "enabled": True}],
+        "detectors": [{"type": "mock", "enabled": True}],
+    }
+)
+
 
 def from_cogmote(device_name: str) -> Configuration:
     return Configuration(
@@ -43,7 +50,7 @@ def from_cogmote(device_name: str) -> Configuration:
             subjects=(make_subject("Mira", "t1", id=str(MIRA)),),
             unknown_animal_as="Mira",
         ),
-        hardware=MXBIModel(),
+        hardware=HARDWARE,
         cogmote={
             "configuration_id": "c1",
             "device_name": device_name,
@@ -55,7 +62,7 @@ def from_cogmote(device_name: str) -> Configuration:
 
 FILE_CONFIG = from_cogmote("from the file")
 SAVED_CONFIG = from_cogmote("from the panels")
-LOCAL_CONFIG = Configuration(session=SessionConfig(), hardware=MXBIModel())
+LOCAL_CONFIG = Configuration(session=SessionConfig(), hardware=HARDWARE)
 
 
 class RunExperimentTests(unittest.TestCase):

@@ -14,9 +14,11 @@ from ..core.config_store import ConfigStore
 from ..core.path import get_mxbi_panel_config_path
 from ..models.panel import MXBIPanelConfig
 from ..models.session import SessionConfig
+from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY, rows_of
 from ..models.subject import Subject
 from ..scene import SceneManager
-from .components.animal import AnimalOption
+from ..validation import unknown_stages
+from .components.animal import AnimalOption, StageLevelTables
 from .components.countdown import AutoAcceptCountdown
 from .components.experiment_groups import (
     ExperimentAnimalsGroup,
@@ -27,6 +29,18 @@ from .components.fit_screen import ContentScrollArea, fit_to_screen
 from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
 
 ERROR_STYLE = "color: #F44336;"
+
+
+def _configured_levels(config: SessionConfig) -> StageLevelTables:
+    """The levels of the stages ``config`` configures, in place of their template's."""
+    try:
+        return {
+            stage: {DEFAULT_KEY: [row["id"] for row in rows_of(values[LEVELS_KEY])]}
+            for stage, values in config.stage_configs.items()
+            if LEVELS_KEY in values
+        }
+    except ValueError as error:
+        raise PanelError(f"the stage configurations are invalid: {error}") from error
 
 
 class ExperimentPanel(QDialog):
@@ -101,6 +115,13 @@ class ExperimentPanel(QDialog):
         self.label_error.setText(self._source.read_only)
         try:
             config = self._config = self._source.session()
+            unknown = unknown_stages(config, self._stage_level_tables)
+            if unknown:
+                raise PanelError(
+                    f"unknown stages {', '.join(unknown)}; this experiment registers "
+                    f"{', '.join(sorted(self._stage_level_tables))}"
+                )
+            levels = self._stage_level_tables | _configured_levels(config)
             self._animals = self._source.animals()
             experimenters = self._source.experimenters()
         except PanelError as error:
@@ -120,7 +141,7 @@ class ExperimentPanel(QDialog):
         self.group_animals = ExperimentAnimalsGroup(
             self,
             animals=self._animals,
-            stage_level_tables=self._stage_level_tables,
+            stage_level_tables=levels,
         )
         for group in (self.group_config, self.group_scene, self.group_animals):
             self._layout_groups.addWidget(group)
@@ -143,7 +164,7 @@ class ExperimentPanel(QDialog):
         data.update(
             session_config.model_dump(exclude_unset=True),
             default_scene=scene_result.default_scene,
-            unknown_animal_as=scene_result.unknown_animal_as,
+            unknown_animal_as=scene_result.unknown_animal_as if subjects else "",
             fault_fallback=scene_result.fault_fallback,
             subjects=subjects,
         )

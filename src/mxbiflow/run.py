@@ -33,7 +33,7 @@ from .local_run import LocalRun
 from .scene import SceneManager
 from .utils.logger import logger
 from .utils.systemd import notify_failed, notify_ready
-from .validation import check_session_config
+from .validation import check_hardware, check_session_config
 
 
 @Parameter(name="*")
@@ -133,6 +133,7 @@ def run_experiment(
         run = _build_run(scene_manager, flags.config, cogmatrix_session)
         if run is None:
             return
+        check_hardware(run.config.hardware)
         check_session_config(run.config.session, scene_manager)
         game = init_gameloop(scene_manager, run.config, max_fps)
         mxbiflow = get_mxbiflow()
@@ -145,15 +146,16 @@ def run_experiment(
         run.ended(mxbiflow)
     except RunRefused as error:
         logger.error("run not started: %s", error)
+        # First: what the source still does may outlast systemd's patience.
+        notify_failed(str(error))
         if run is not None:
             run.refused(error)
-        notify_failed(str(error))
         raise SystemExit(1) from error
     except (Exception, KeyboardInterrupt) as error:
-        if run is not None:
-            run.crashed(error)
         if not ready:
             notify_failed(f"{type(error).__name__}: {error}")
+        if run is not None:
+            run.crashed(error)
         raise
 
 

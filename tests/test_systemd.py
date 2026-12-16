@@ -44,6 +44,18 @@ class NotifyTests(unittest.TestCase):
                 self.assertEqual(self.received, [message, b"BARRIER=1"])
                 reader.join()
 
+    def test_a_long_reason_is_cut_to_what_systemd_reads(self) -> None:
+        # macOS sends at most 2048 bytes; the limit on the rig is systemd's 4096.
+        self.assertLess(systemd.STATUS_LIMIT, 4000)
+        reader = Thread(target=self.receive, daemon=True)
+        reader.start()
+        with patch.object(systemd, "STATUS_LIMIT", 501):
+            notify_failed("ü" * 1000)
+        reader.join(5)
+
+        status = self.received[0].decode()
+        self.assertEqual(status, f"STATUS={'ü' * 250} ... (cut; the log has the rest)")
+
     def test_an_unanswered_barrier_only_warns(self) -> None:
         with (
             patch.object(systemd, "BARRIER_TIMEOUT_S", 0.01),
