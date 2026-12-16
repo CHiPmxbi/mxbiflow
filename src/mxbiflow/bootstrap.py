@@ -19,8 +19,6 @@ def init_gameloop(
     scene_manager: SceneManager,
     session_config: SessionConfig,
     hardware: MXBIModel,
-    *,
-    max_fps: int = 60,
 ) -> Game:
     """
     Initialize the game loop with MXBI, session, and detector bridge.
@@ -33,8 +31,6 @@ def init_gameloop(
         What the run does.
     hardware : MXBIModel
         The rig it runs on.
-    max_fps : int, optional
-        Maximum frames per second for the game loop. Must be >= 1.
 
     Returns
     -------
@@ -65,7 +61,7 @@ def init_gameloop(
     animals_map = {animal.rfid_tag: animal.name for animal in session.animals.values()}
     detector_bridge = DetectorBridge(mxbi.detector, animals_map)
 
-    return Game(session, scene_manager, detector_bridge, mxbi, max_fps=max_fps)
+    return Game(session, scene_manager, detector_bridge, mxbi)
 
 
 def build_mxbi(mxbi_config: MXBIModel) -> MXBI:
