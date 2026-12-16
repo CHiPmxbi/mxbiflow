@@ -32,6 +32,9 @@ from .schema import STAGE_MARKER, SUBJECT_MARKER
 from .stage_config import DEFAULT_KEY, LEVELS_KEY, StageDefinition, overrides_of
 from .subject import Subject, SubjectConfig
 
+# Above what any screen shows; the panel's field ends here too.
+MAX_FPS_LIMIT = 1000
+
 
 class SessionConfig(BaseModel):
     """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
@@ -75,6 +78,7 @@ class SessionConfig(BaseModel):
     max_fps: int = Field(
         default=30,
         ge=1,
+        le=MAX_FPS_LIMIT,
         title="Max FPS",
         description="The game loop runs at most this many frames per second",
     )
