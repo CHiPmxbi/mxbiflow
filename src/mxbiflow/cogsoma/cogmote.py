@@ -16,6 +16,7 @@ from ..utils.logger import logger
 from ..utils.systemd import notify_ready
 from .active_run import active_run
 from .config.cogmote_config import subject_ids
+from .config.local_database import update_local_database
 from .config.manifest import experiment_name
 from .config.subject_configs import SubjectWriteBack
 from .dto.remote import CogmoteConfig
@@ -30,7 +31,8 @@ class Cogmote:
 
     Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the
     run start, since cogmote would neither show the run nor lock its
-    configuration, and when a subject has no ID to write back to.
+    configuration, and when a subject has no ID to write back to. The run's animals
+    and experimenter go to the rig's ``db.json``.
     """
 
     def __init__(self, game: Game, config: CogmoteConfig) -> None:
@@ -44,6 +46,11 @@ class Cogmote:
         )
         clear_trials()
         self._status.run_started(game.session)
+        session = game.session.config
+        update_local_database(
+            animals={s.name: s.rfid_tag for s in session.subjects},
+            experimenter=session.experimenter,
+        )
         active_run().cogmote = self
         game.mxbiflow.set_trial_publisher(TrialPublisher(game.session))
         game.set_remote_control(RemoteControl(game.commands))

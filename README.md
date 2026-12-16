@@ -84,7 +84,6 @@ def main() -> None:
         return
 
     game = init_gameloop(scenes, config.session, config.hardware, max_fps=120)
-    config.save_locally(game.session)  # what a next start by hand starts from
     cogmote = cogmatrix = camera = None
     if (remote := config.remote) is not None:
         cogmote = Cogmote(game, remote.cogmote)
@@ -99,7 +98,6 @@ def main() -> None:
     game.play()
 
     # Finish
-    config.save_locally(game.session)  # with the animals' progress
     if cogmote is None:
         show_summary(game)
     else:
@@ -163,13 +161,15 @@ the rig, where a person decides whether it is worth keeping.
 
 ### Local run
 
-`uv run main.py`, not signed in, opens the wizard: the MXBI panel edits the hardware, the
-experiment panel the session. They start from the last run on this rig, also when
-cogmote started it: `config.save_locally(game.session)` in `main` leaves every run's
-configuration in `config/run.json`, without `remote`, so a local run never uploads or
-reports. The other way does not exist: cogmote does not learn of a local run, and its
-next run overwrites the file, with the progress cogmote knows. A local run needs no cogmoteGO, cogmote or CogMatrix, for
-developing and testing an experiment on your own machine:
+`uv run main.py`, not signed in, opens the wizard: the MXBI panel edits the
+hardware, the experiment panel the session. A local run needs no cogmoteGO, cogmote or
+CogMatrix, for developing and testing an experiment on your own machine.
+
+The panels start from the last run on this rig, also when cogmote started it:
+`game.play()` saves every run's configuration in `config/run.json` when it starts, and
+again after the run with the animals' progress. `remote` is not part of it, so a local
+run never uploads or reports. The other way does not exist: cogmote does not learn of a
+local run, and its next run overwrites the file, with the progress cogmote knows.
 
 | What | Where |
 | --- | --- |

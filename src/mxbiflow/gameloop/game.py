@@ -9,8 +9,9 @@ from pygame import Event
 from mxbiflow.driver import MXBI
 
 from ..commands import CommandRegistry
+from ..core.configuration import Configuration
 from ..core.context import MXBIFlow, set_mxbiflow
-from ..core.path import get_data_dir_path
+from ..core.path import get_data_dir_path, get_run_config_path
 from ..models.session import Session
 from ..scene import SceneManager
 from ..scene.idle.idle import IDLE
@@ -133,9 +134,14 @@ class Game:
 
         SIGTERM, as from ``systemctl stop``, quits it like the quit command;
         before this it ends the process.
+
+        ``config/run.json`` gets the run's configuration now, and once more after
+        the run with the subjects' progress (#307): a next start by hand begins
+        there. A crashed run leaves the first.
         """
         self._scene_manager.check_start()
         signal.signal(signal.SIGTERM, lambda *_: self.request_quit())
+        self._save_configuration()
         for callback in self._on_start:
             callback()
         while self._running:
@@ -169,6 +175,15 @@ class Game:
             pygame.display.flip()
 
         self.quit()
+        self._save_configuration()
+
+    def _save_configuration(self) -> None:
+        configuration = Configuration(
+            session=self._session.config, hardware=self._session.mxbi_config
+        )
+        configuration.with_subjects(self._session.subjects()).write(
+            get_run_config_path()
+        )
 
     def _handle_event(self, event: Event) -> None:
         match event.type:

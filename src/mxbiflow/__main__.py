@@ -44,7 +44,6 @@ def _run(flags: RunFlags) -> None:
     if config is None:
         return
     game = init_gameloop(scenes, config.session, config.hardware)
-    config.save_locally(game.session)
     cogmote = camera = None
     if config.remote is not None:
         cogmote = Cogmote(game, config.remote.cogmote)
@@ -52,7 +51,6 @@ def _run(flags: RunFlags) -> None:
 
     game.play()
 
-    config.save_locally(game.session)
     if cogmote is None:
         show_summary(game)
     else:
