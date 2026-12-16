@@ -195,7 +195,7 @@ class CogMatrixSync:
             notes=session.note or None,
             data_root=session.data_root,
             data_path=session.data_path,
-            data_files=tuple(file.filename for file in uploads),
+            data_files=tuple(file.name for file in uploads),
         )
         record_dir = self._records_dir / str(session.data_path).replace("/", "-")
         _save(record_dir, record)

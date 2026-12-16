@@ -35,7 +35,6 @@ from mxbiflow.infra.data_logger import (
     RESULT,
     DataFile,
     DataLogger,
-    DataLoggerType,
 )
 from mxbiflow.models.session import Session
 
@@ -51,7 +50,7 @@ TARGET = CogMatrixTarget(
 )
 SUBJECT_CONFIGS = {"a1": {"stage": "s", "level": 2, "stages": {"s": {"p1": 0.4}}}}
 TITLE = "rig-3 session 1"
-FIT = DataFile(name="fit", type=DataLoggerType.CSV)
+FIT = DataFile(name="fit.jsonl")
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
 )
@@ -189,7 +188,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT])
         session.set_current_animal("animal-1")
-        DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
+        DataLogger(session, animal="animal-1", stage="s", file=RESULT).save(
+            {"trial": 1}
+        )
         session.end()
         cogmatrix.finish(
             session,
@@ -548,7 +549,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         self.cogmatrix().start(session, target=TARGET, title=TITLE, uploads=[RESULT])
         session.set_current_animal("animal-1")
-        DataLogger(session, animal="animal-1", stage="s").save({"trial": 1})
+        DataLogger(session, animal="animal-1", stage="s", file=RESULT).save(
+            {"trial": 1}
+        )
         # The process dies here; the next start completes the run.
 
         self.cogmatrix().retry_pending()
@@ -587,7 +590,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix = self.cogmatrix()
         cogmatrix.start(session, target=TARGET, title=TITLE, uploads=[RESULT, FIT])
         for stage in ("s", "t"):
-            for file in (RESULT, FIT, DataFile(name="notes")):
+            for file in (RESULT, FIT, DataFile(name="notes.jsonl")):
                 logger = DataLogger(session, animal="animal-1", stage=stage, file=file)
                 logger.save({"trial": 1})
         session.end()
@@ -597,9 +600,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(
             sorted(u["name"] for u in self.fake.uploads),
             [
-                "animal-1/s/fit.csv",
+                "animal-1/s/fit.jsonl",
                 "animal-1/s/result.jsonl",
-                "animal-1/t/fit.csv",
+                "animal-1/t/fit.jsonl",
                 "animal-1/t/result.jsonl",
                 "session.json",
             ],

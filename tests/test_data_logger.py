@@ -1,13 +1,11 @@
-import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
 
 from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
-from mxbiflow.infra.data_logger import DataFile, DataLogger, DataLoggerType
+from mxbiflow.infra.data_logger import RESULT, DataFile, DataLogger
 from mxbiflow.models.animal import Animal, StageState
 from mxbiflow.models.session import (
     RuntimeStateStore,
@@ -93,142 +91,59 @@ class SessionDataPathTests(unittest.TestCase):
 
 
 class DataLoggerTests(unittest.TestCase):
-    def test_logger_uses_animal_session_and_stage_path(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            session.start(Path(directory) / "data")
+    def setUp(self) -> None:
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "data"
+        self.session = make_session()
 
-            json_logger = DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-1",
-                file=DataFile(name="summary", type=DataLoggerType.JSON),
-            )
-            jsonl_logger = DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-1",
-            )
+    def logger(self, file: DataFile = RESULT) -> DataLogger:
+        return DataLogger(self.session, animal="animal-1", stage="stage-1", file=file)
 
-            self.assertEqual(session.stage_data_paths, {})
+    def test_records_are_appended_to_the_stages_file(self) -> None:
+        self.session.start(self.root)
+        logger = self.logger()
 
-            self.assertEqual(
-                json_logger.path,
-                session.absolute_animal_data_path("animal-1")
-                / "stage-1"
-                / "summary.json",
-            )
-            self.assertEqual(
-                jsonl_logger.path,
-                session.absolute_animal_data_path("animal-1")
-                / "stage-1"
-                / "result.jsonl",
-            )
+        logger.save({"trial_id": 1, "note": "über"})
+        logger.save({"trial_id": 2})
 
-            json_logger.save({"session_id": session.session_id})
-            jsonl_logger.save({"trial_id": 1})
+        self.assertEqual(
+            logger.path,
+            self.session.absolute_animal_data_path("animal-1")
+            / "stage-1"
+            / "result.jsonl",
+        )
+        self.assertEqual(
+            logger.path.read_text(encoding="utf-8"),
+            '{"trial_id": 1, "note": "über"}\n{"trial_id": 2}\n',
+        )
 
-            self.assertEqual(
-                json.loads(json_logger.path.read_text(encoding="utf-8")),
-                {"session_id": session.session_id},
-            )
-            self.assertEqual(
-                jsonl_logger.path.read_text(encoding="utf-8"),
-                '{"trial_id": 1}\n',
-            )
-            self.assertEqual(
-                session.stage_data_paths,
-                {
-                    "stage-1": {
-                        "animal-1": session.animal_data_path("animal-1") / "stage-1"
-                    }
-                },
-            )
+    def test_the_directory_appears_with_the_first_record(self) -> None:
+        self.session.start(self.root)
+        logger = self.logger()
 
-    def test_stage_path_is_registered_once_after_successful_save(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            session.start(Path(directory) / "data")
-            logger = DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-1",
-            )
-            snapshot_store = Mock()
-            session.set_snapshot_store(snapshot_store)
+        self.assertFalse(logger.path.parent.exists())
+        logger.save({"trial_id": 1})
+        self.assertTrue(logger.path.parent.is_dir())
 
-            logger.save({"trial_id": 1})
-            logger.save({"trial_id": 2})
+    def test_a_record_that_is_not_json_leaves_no_file(self) -> None:
+        self.session.start(self.root)
+        logger = self.logger()
 
-            snapshot_store.save.assert_called_once()
+        with self.assertRaises(TypeError):
+            logger.save({"invalid": object()})
 
-    def test_failed_save_does_not_register_stage_path(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            session.start(Path(directory) / "data")
-            logger = DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-1",
-            )
+        self.assertFalse(logger.path.exists())
 
-            with self.assertRaises(TypeError):
-                logger.save({"invalid": object()})
+    def test_another_format_is_refused(self) -> None:
+        self.session.start(self.root)
 
-            self.assertEqual(session.stage_data_paths, {})
+        with self.assertRaisesRegex(ValueError, "fit.csv"):
+            self.logger(DataFile(name="fit.csv"))
 
-    def test_csv_save_registers_stage_path(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            session.start(Path(directory) / "data")
-            logger = DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-2",
-                file=DataFile(type=DataLoggerType.CSV),
-            )
-
-            logger.save({"trial_id": 1})
-
-            self.assertEqual(
-                session.stage_data_paths["stage-2"]["animal-1"],
-                session.animal_data_path("animal-1") / "stage-2",
-            )
-
-    def test_stage_paths_are_serialized_as_relative_strings(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            session.start(Path(directory) / "data")
-            DataLogger(
-                session=session,
-                animal="animal-1",
-                stage="stage-1",
-            ).save({"trial_id": 1})
-
-            state = session.snapshot()["state"]
-            assert isinstance(state, dict)
-            self.assertEqual(
-                state["stage_data_paths"],
-                {
-                    "stage-1": {
-                        "animal-1": str(
-                            session.animal_data_path("animal-1") / "stage-1"
-                        )
-                    }
-                },
-            )
-
-    def test_unstarted_session_is_rejected_without_creating_directories(
-        self,
-    ) -> None:
-        with TemporaryDirectory() as directory:
-            data_root = Path(directory) / "data"
-            session = make_session()
-
-            with self.assertRaisesRegex(RuntimeError, "Session.start"):
-                DataLogger(session=session, animal="animal-1", stage="stage-1")
-
-            self.assertFalse(data_root.exists())
+    def test_a_session_not_started_is_refused(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "not started"):
+            self.logger()
 
 
 if __name__ == "__main__":

@@ -125,7 +125,6 @@ class SessionState(ContextState):
     current_scene: str | None = None
     current_animal_name: str | None = None
     animals: dict[str, Animal] = Field(default_factory=dict)
-    stage_data_paths: dict[str, dict[str, Path]] = Field(default_factory=dict)
 
     @field_serializer("start_at", "end_at", when_used="json")
     def _serialize_timestamp(self, value: datetime | None) -> str | None:
@@ -331,20 +330,6 @@ class Session(BaseModel):
         return tuple(
             self.animal_data_path(animal) for animal in self._animal_snapshot_stores
         )
-
-    @property
-    def stage_data_paths(self) -> Mapping[str, Mapping[str, Path]]:
-        return self.state.stage_data_paths
-
-    def register_stage_data_path(self, *, animal: str, stage: str) -> Path:
-        path = self.animal_data_path(animal) / stage
-        paths_by_animal = self.state.stage_data_paths.setdefault(stage, {})
-        if paths_by_animal.get(animal) == path:
-            return path
-
-        paths_by_animal[animal] = path
-        self.checkpoint()
-        return path
 
     def set_session_store(self, store: RuntimeStateStore) -> None:
         self._session_store = store
