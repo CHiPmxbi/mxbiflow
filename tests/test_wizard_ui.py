@@ -214,6 +214,17 @@ class LocalExperimentPanelTests(unittest.TestCase):
         saved = Configuration.read(get_run_config_path()).session
         self.assertEqual(saved.subjects, session.subjects)
 
+    def test_the_frame_rate_is_shown_and_saved(self) -> None:
+        panel = self.open_panel(SessionConfig(max_fps=45), {})
+        field = panel.group_config.spin_max_fps
+        self.assertEqual(field.value(), 45)
+
+        field.setValue(60)
+        panel.button_continue.click()
+
+        saved = Configuration.read(get_run_config_path()).session
+        self.assertEqual(saved.max_fps, 60)
+
     def test_without_subjects_there_is_no_fallback_animal(self) -> None:
         panel = self.open_panel(SessionConfig(), {"t1": "Mira"})
 

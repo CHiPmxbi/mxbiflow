@@ -11,10 +11,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QSpinBox,
     QWidget,
 )
 
-from ...models.session import RewardEnum, SessionConfig
+from ...models.session import MAX_FPS_LIMIT, RewardEnum, SessionConfig
 from ...models.subject import Subject
 from .animal import AnimalCard, AnimalOption
 
@@ -49,10 +50,16 @@ class ExperimentConfigGroup(QGroupBox):
         self.check_fullscreen = QCheckBox(self)
         layout.addWidget(self.check_fullscreen, 1, 3)
 
-        layout.addWidget(QLabel("notes", self), 2, 0)
+        layout.addWidget(QLabel("max frame rate", self), 2, 0)
+        self.spin_max_fps = QSpinBox(self)
+        self.spin_max_fps.setRange(1, MAX_FPS_LIMIT)
+        self.spin_max_fps.setSuffix(" fps")
+        layout.addWidget(self.spin_max_fps, 2, 1)
+
+        layout.addWidget(QLabel("notes", self), 3, 0)
         self.line_notes = QLineEdit(self)
         self.line_notes.setPlaceholderText("Notes")
-        layout.addWidget(self.line_notes, 2, 1, 1, 3)
+        layout.addWidget(self.line_notes, 3, 1, 1, 3)
 
     def load_config(self, config: SessionConfig) -> None:
         if config.experimenter in self._experimenters:
@@ -67,6 +74,7 @@ class ExperimentConfigGroup(QGroupBox):
 
         self.check_hide_cursor.setChecked(config.hide_cursor)
         self.check_fullscreen.setChecked(config.fullscreen)
+        self.spin_max_fps.setValue(config.max_fps)
         self.line_notes.setText(config.note)
 
     def result(self) -> SessionConfig:
@@ -76,6 +84,7 @@ class ExperimentConfigGroup(QGroupBox):
             note=self.line_notes.text(),
             hide_cursor=self.check_hide_cursor.isChecked(),
             fullscreen=self.check_fullscreen.isChecked(),
+            max_fps=self.spin_max_fps.value(),
         )
 
 
