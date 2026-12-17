@@ -82,12 +82,13 @@ wheels = [
 [[package]]
 name = "cogmatrix"
 version = "0.3.0"
-source = { git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=53b2d7b5b24a00db057a8728de3f2220a02671bb#53b2d7b5b24a00db057a8728de3f2220a02671bb" }
+source = { git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=6d695dd4b534dbb01fa73227a5d9bba9861eb0f0#6d695dd4b534dbb01fa73227a5d9bba9861eb0f0" }
 dependencies = [
     { name = "graphql-core" },
     { name = "httpx" },
     { name = "jsonschema" },
     { name = "pydantic" },
+    { name = "stamina" },
 ]
 
 [[package]]
@@ -427,7 +428,6 @@ dependencies = [
     { name = "segno" },
     { name = "sounddevice" },
     { name = "soundfile" },
-    { name = "stamina" },
     { name = "varname" },
 ]
 
@@ -442,11 +442,12 @@ dev = [
     { name = "prompt-toolkit" },
     { name = "pyright", extra = ["nodejs"] },
     { name = "ruff" },
+    { name = "stamina" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cogmatrix", git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=53b2d7b5b24a00db057a8728de3f2220a02671bb" },
+    { name = "cogmatrix", git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=6d695dd4b534dbb01fa73227a5d9bba9861eb0f0" },
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "gpiozero", specifier = ">=2.0.1.post3" },
     { name = "httpx", specifier = ">=0.28.1" },
@@ -467,7 +468,6 @@ requires-dist = [
     { name = "segno", specifier = ">=1.6.6" },
     { name = "sounddevice", specifier = ">=0.5.6" },
     { name = "soundfile", specifier = ">=0.14.0" },
-    { name = "stamina", specifier = ">=26.1.0" },
     { name = "varname", specifier = ">=1.0.0" },
 ]
 provides-extras = ["log"]
@@ -478,6 +478,7 @@ dev = [
     { name = "prompt-toolkit", specifier = ">=3.0.53" },
     { name = "pyright", extras = ["nodejs"], specifier = ">=1.1.411" },
     { name = "ruff", specifier = ">=0.16.4" },
+    { name = "stamina", specifier = ">=26.1.0" },
 ]
 
 [[package]]
