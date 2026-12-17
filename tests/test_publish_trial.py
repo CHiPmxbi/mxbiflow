@@ -6,7 +6,7 @@ from test_session import make_session
 
 from mxbiflow.cogsoma.camera.service import trial_caption
 from mxbiflow.core.context import MXBIFlow
-from mxbiflow.infra.post_processing import run_summary
+from mxbiflow.infra.post_processing import summarize
 from mxbiflow.models import AnimalBaseInfo
 
 
@@ -51,7 +51,7 @@ class PublishTrialMarkTests(unittest.TestCase):
     def test_the_run_summary_counts_the_trial_and_the_level_change(self) -> None:
         self.level_up_trial()
 
-        animal = run_summary(self.session, self.mxbiflow.trials).animals[0]
+        animal = summarize(self.session, self.mxbiflow.trials).animals[0]
 
         self.assertEqual(animal.trials, 1)
         self.assertEqual(animal.accuracy, 1.0)

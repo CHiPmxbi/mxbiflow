@@ -11,7 +11,7 @@ import logging
 
 from ...core.path import get_base_path
 from ...gameloop.game import Game
-from ...infra.post_processing import run_summary
+from ...infra.post_processing import summarize
 from ...infra.progress import Step
 from ...models.session import Session
 from ...utils.logger import logger
@@ -85,7 +85,7 @@ class Cogmote:
     def _ended(self) -> None:
         open_finish_steps()
         mxbiflow = self._game.mxbiflow
-        self._status.publish_summary(run_summary(mxbiflow.session, mxbiflow.trials))
+        self._status.publish_summary(summarize(mxbiflow.session, mxbiflow.trials))
 
     def finish(self) -> None:
         """Save where each subject's next run starts, then send the session report if

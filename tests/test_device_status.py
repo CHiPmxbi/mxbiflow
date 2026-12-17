@@ -18,7 +18,7 @@ from mxbiflow.cogsoma.cogmote.device_status import (
     CogmoteStatusError,
     StatusReporter,
 )
-from mxbiflow.infra.post_processing import run_summary
+from mxbiflow.infra.post_processing import summarize
 from mxbiflow.infra.progress import Progress, Step
 from mxbiflow.models.trial import TrialMark
 from mxbiflow.ui.run_end_screen import RunEndScreen, draw
@@ -217,16 +217,14 @@ class RunSummaryTests(unittest.TestCase):
         session.state.end_at = start + timedelta(minutes=30)
         session.animals["animal-1"].current_stage.level = 3
 
-        summary = run_summary(
-            session, [mark(True), mark(False), mark(True), mark(None)]
-        )
+        summary = summarize(session, [mark(True), mark(False), mark(True), mark(None)])
 
         self.assertEqual(summary.duration_seconds, 1800)
         [animal] = summary.animals
         self.assertAlmostEqual(animal.accuracy or 0, 2 / 3)
         [stage] = animal.stages
         self.assertEqual((stage.initial_level, stage.final_level), (2, 3))
-        self.assertIsNone(run_summary(session, []).animals[0].accuracy)
+        self.assertIsNone(summarize(session, []).animals[0].accuracy)
 
 
 class RunEndScreenTests(unittest.TestCase):
@@ -242,7 +240,7 @@ class RunEndScreenTests(unittest.TestCase):
         pygame.display.init()
         pygame.font.init()
         try:
-            summary = run_summary(make_session(), [])
+            summary = summarize(make_session(), [])
             for size in ((1024, 600), (800, 480), (320, 240)):
                 screen = pygame.display.set_mode(size)
                 draw(screen, summary, steps.steps, finished=False)
@@ -255,7 +253,7 @@ class RunEndScreenTests(unittest.TestCase):
 
     def open(self) -> RunEndScreen:
         screen = RunEndScreen(
-            run_summary(make_session(), []), size=(1024, 600), fullscreen=False
+            summarize(make_session(), []), size=(1024, 600), fullscreen=False
         )
         self.addCleanup(screen.close)
         return screen
@@ -273,7 +271,7 @@ class RunEndScreenTests(unittest.TestCase):
 
     def listen(self, progress: Progress) -> RunEndScreen:
         screen = RunEndScreen(
-            run_summary(make_session(), []),
+            summarize(make_session(), []),
             steps=lambda: progress.steps,
             size=(1024, 600),
             fullscreen=False,

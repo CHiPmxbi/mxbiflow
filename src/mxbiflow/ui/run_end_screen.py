@@ -18,7 +18,7 @@ from pathlib import Path
 import pygame
 
 from ..gameloop.game import Game
-from ..infra.post_processing import AnimalRun, RunSummary, run_summary
+from ..infra.post_processing import AnimalSummary, SessionSummary, summarize
 from ..infra.progress import StepProgress
 from ..utils.logger import logger
 
@@ -56,7 +56,7 @@ class RunEndScreen:
 
     def __init__(
         self,
-        summary: RunSummary,
+        summary: SessionSummary,
         *,
         steps: Callable[[], Sequence[StepProgress]] = tuple,
         size: tuple[int, int],
@@ -148,7 +148,7 @@ class RunEndScreen:
 
 def run_end_screen(
     game: Game,
-    summary: RunSummary,
+    summary: SessionSummary,
     *,
     steps: Callable[[], Sequence[StepProgress]] = tuple,
 ) -> RunEndScreen:
@@ -168,7 +168,7 @@ def show_summary(game: Game) -> None:
     It closes by itself unless someone stops the countdown.
     """
     mxbiflow = game.mxbiflow
-    screen = run_end_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))
+    screen = run_end_screen(game, summarize(mxbiflow.session, mxbiflow.trials))
     try:
         screen.count_down(buttons=True)
     finally:
@@ -177,7 +177,7 @@ def show_summary(game: Game) -> None:
 
 def draw(
     screen: pygame.Surface,
-    summary: RunSummary,
+    summary: SessionSummary,
     steps: Sequence[StepProgress],
     *,
     finished: bool,
@@ -258,7 +258,7 @@ class _Screen:
 
     def draw(
         self,
-        summary: RunSummary,
+        summary: SessionSummary,
         steps: Sequence[StepProgress],
         *,
         finished: bool,
@@ -313,7 +313,7 @@ class _Screen:
             self._surface.blit(label, label.get_rect(center=box.center))
 
     def _banner(
-        self, summary: RunSummary, steps: Sequence[StepProgress], *, finished: bool
+        self, summary: SessionSummary, steps: Sequence[StepProgress], *, finished: bool
     ) -> None:
         right = self._width - 44
         self._rect(_CARD, 24, 24, self._width - 48, 84, radius=10)
@@ -363,7 +363,7 @@ class _Screen:
 
     def _animals(
         self,
-        animals: Sequence[AnimalRun],
+        animals: Sequence[AnimalSummary],
         x: float,
         y: float,
         width: float,

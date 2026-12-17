@@ -16,7 +16,7 @@ from pymotego import Broadcast, DeviceStatus, State, Step
 from pymotego.errors import ProblemError
 
 from ...errors import RunRefused
-from ...infra.post_processing import RunSummary
+from ...infra.post_processing import SessionSummary
 from ...infra.progress import Progress, StepProgress
 from ...models.session import Session
 from ...utils.logger import logger
@@ -66,7 +66,7 @@ class CogmoteStatus:
         except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
             logger.warning("cannot clear the run summary: %s", error)
 
-    def publish_summary(self, summary: RunSummary) -> None:
+    def publish_summary(self, summary: SessionSummary) -> None:
         """Show this run's summary in cogmote."""
         try:
             with Broadcast() as broadcast:

@@ -23,38 +23,34 @@ from mxbiflow.models.trial import TrialMark
 def _summary(animals: list[AnimalSummary]) -> SessionSummary:
     return SessionSummary(
         session_id=3,
-        start_at=None,
-        end_at=None,
+        started_at=None,
+        ended_at=None,
         duration_seconds=0,
-        experimenter="Alice",
-        reward_type="agum_one_fifth",
-        total_animals=len(animals),
-        note="Calibration complete",
         animals=animals,
     )
 
 
+def _session() -> Mock:
+    session = Mock(experimenter="Alice", note="Calibration complete")
+    session.reward_type.value = "agum_one_fifth"
+    return session
+
+
 class SummarizeTests(unittest.TestCase):
-    def test_session_metadata_is_included(self) -> None:
+    def test_the_session_and_its_duration_are_included(self) -> None:
         start_at = datetime(2026, 8, 3, 9, 0, tzinfo=UTC)
         end_at = datetime(2026, 8, 3, 9, 2, tzinfo=UTC)
         session = Mock()
         session.session_id = 3
         session.start_at = start_at
         session.end_at = end_at
-        session.experimenter = "Alice"
-        session.reward_type.value = "agum_one_fifth"
-        session.note = "Calibration complete"
         session.animals = {}
 
-        summary = summarize(session)
+        summary = summarize(session, [])
 
         self.assertEqual(summary.session_id, 3)
         self.assertEqual(summary.duration_seconds, 120)
-        self.assertEqual(summary.experimenter, "Alice")
-        self.assertEqual(summary.reward_type, "agum_one_fifth")
-        self.assertEqual(summary.note, "Calibration complete")
-        self.assertEqual(summary.total_animals, 0)
+        self.assertEqual(summary.animals, [])
 
 
 def _mark(animal: str, correct: bool | None) -> TrialMark:
@@ -74,8 +70,9 @@ class SessionReportTests(unittest.TestCase):
             [
                 AnimalSummary(
                     name="m1",
-                    total_trials=3,
-                    total_duration_seconds=125,
+                    trials=3,
+                    accuracy=2 / 3,
+                    duration_seconds=125,
                     stages=[
                         StageSummary(
                             name="detect", trials=3, initial_level=1, final_level=3
@@ -84,8 +81,9 @@ class SessionReportTests(unittest.TestCase):
                 ),
                 AnimalSummary(
                     name="m2",
-                    total_trials=1,
-                    total_duration_seconds=10,
+                    trials=1,
+                    accuracy=None,
+                    duration_seconds=10,
                     stages=[
                         StageSummary(
                             name="detect", trials=1, initial_level=2, final_level=2
@@ -97,7 +95,7 @@ class SessionReportTests(unittest.TestCase):
                 ),
             ]
         )
-        summary.start_at = datetime(2026, 8, 3, 9, 0, tzinfo=UTC)
+        summary.started_at = datetime(2026, 8, 3, 9, 0, tzinfo=UTC)
         summary.duration_seconds = 120
         trials = [
             _mark("m1", True),
@@ -107,10 +105,10 @@ class SessionReportTests(unittest.TestCase):
         ]
 
         subtitle, stats, animals, heading, details = session_overview(
-            summary, trials, "2ac-task"
+            _session(), summary, trials, "2ac-task"
         )
 
-        date = summary.start_at.astimezone().date().isoformat()
+        date = summary.started_at.astimezone().date().isoformat()
         self.assertEqual(subtitle, Paragraph(f"Session #3 · {date} · 2ac-task"))
         self.assertEqual(
             stats,
@@ -144,7 +142,7 @@ class SessionReportTests(unittest.TestCase):
         self.assertIn(("Note", "Calibration complete"), details.items)
 
     def test_overview_without_animals_has_no_tables(self) -> None:
-        blocks = session_overview(_summary([]), [], "task")
+        blocks = session_overview(_session(), _summary([]), [], "task")
         self.assertFalse(any(isinstance(block, Table) for block in blocks))
 
     @patch("mxbiflow.cogsoma.cogmote.session_report.session_overview")
@@ -157,7 +155,9 @@ class SessionReportTests(unittest.TestCase):
 
         report = build_session_report(session, trials, "task", device_name="mxbi-1")
 
-        overview.assert_called_once_with(summarize_.return_value, trials, "task")
+        overview.assert_called_once_with(
+            session, summarize_.return_value, trials, "task"
+        )
         self.assertEqual(
             report,
             SessionReport(
