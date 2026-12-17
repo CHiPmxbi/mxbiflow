@@ -10,6 +10,7 @@ Segment names carry the segment start (``recordPath`` ends in
 ``%Y-%m-%d_%H-%M-%S-%f``, local time).
 """
 
+import logging
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -18,9 +19,9 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from ...errors import RunRefused
-from ...models.trial import TrialMark
-from ...utils.logger import logger
+from .captions import Caption
+
+logger = logging.getLogger(__name__)
 
 #: MediaMTX's API, enabled on loopback only by ``cagelab.cogmote``.
 MEDIAMTX_API = "http://127.0.0.1:9997"
@@ -35,16 +36,16 @@ _START_TOLERANCE = timedelta(seconds=5)
 
 
 class CameraVideo(BaseModel):
-    """A session's recording, kept in the run's record until it is exported."""
+    """A finished recording: what MediaMTX wrote and the captions to show in it."""
 
     segments: list[Path]
     stopped: datetime
-    trials: list[TrialMark]
+    captions: list[Caption]
     capture_latency: timedelta
 
 
-class CameraStartError(RunRefused):
-    """MediaMTX cannot start recording, so the run must not start (#290)."""
+class CameraStartError(Exception):
+    """MediaMTX cannot start recording."""
 
 
 class CameraRecording:
@@ -82,7 +83,7 @@ class CameraRecording:
         logger.info("camera recording started")
 
     def stop(
-        self, trials: Sequence[TrialMark], *, capture_latency: timedelta
+        self, captions: Sequence[Caption], *, capture_latency: timedelta
     ) -> CameraVideo | None:
         """Switch recording off and return what it wrote, if anything."""
         started, self._started = self._started, None
@@ -97,7 +98,7 @@ class CameraRecording:
         return CameraVideo(
             segments=segments,
             stopped=datetime.now(UTC),
-            trials=list(trials),
+            captions=list(captions),
             capture_latency=capture_latency,
         )
 

@@ -1,14 +1,9 @@
-import tempfile
 import unittest
-from datetime import timedelta
-from pathlib import Path
 from unittest.mock import Mock
 
 from pydantic import BaseModel
 from test_session import make_session
 
-from mxbiflow.cogsoma.camera.mediamtx import segment_start
-from mxbiflow.cogsoma.camera.subtitles import write_subtitles
 from mxbiflow.core.context import MXBIFlow
 from mxbiflow.infra.post_processing import run_summary
 from mxbiflow.models import AnimalBaseInfo
@@ -44,22 +39,12 @@ class PublishTrialMarkTests(unittest.TestCase):
         self.assertEqual(mark.level, 2)
         self.assertEqual(mark.trial_id, 1)
 
-    def test_the_subtitle_shows_the_starting_level(self) -> None:
+    def test_the_text_shows_the_starting_level(self) -> None:
         self.level_up_trial()
-        mark = self.flow.trials[0]
 
-        with tempfile.TemporaryDirectory() as directory:
-            segment = Path(directory) / (
-                (mark.at - timedelta(seconds=1))
-                .astimezone()
-                .strftime("%Y-%m-%d_%H-%M-%S-%f.mp4")
-            )
-            self.assertIsNotNone(segment_start(segment))
-            written = write_subtitles([segment], [mark], capture_latency=timedelta(0))
-            text = written[0].read_text()
-
-        self.assertIn(
-            "trial 1 | animal-1 | vocalization_discriminate@2 | correct", text
+        self.assertEqual(
+            self.flow.trials[0].text,
+            "trial 1 | animal-1 | vocalization_discriminate@2 | correct",
         )
 
     def test_the_run_summary_counts_the_trial_and_the_level_change(self) -> None:

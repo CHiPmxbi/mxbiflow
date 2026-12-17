@@ -3,8 +3,7 @@
 MediaMTX's fragmented MP4 has no index, so a browser walks every fragment to open
 it. :func:`export_recording` asks MediaMTX's playback server for standard MP4,
 without re-encoding, one file per recorded timespan with its WebVTT subtitles
-(:mod:`.subtitles`). The exports are uploaded as session data and the segments
-deleted (:class:`~mxbiflow.cogsoma.CogMatrix`). An export starts at the first frame
+(:mod:`.subtitles`). An export starts at the first frame
 of its timespan and is named like a segment, by its own start.
 
 MediaMTX writes MP4 sizes and offsets in 32 bits, so a file over 4 GiB comes out
@@ -12,6 +11,7 @@ corrupt while the request succeeds. A long timespan is split by its bitrate into
 files below ``_MP4_LIMIT``, and every export is checked before it gets its name.
 """
 
+import logging
 import os
 import shutil
 from collections.abc import Callable, Sequence
@@ -20,12 +20,10 @@ from pathlib import Path
 
 import httpx
 
-from ...infra.progress import Progress, Step
-from ...utils.logger import logger
 from .mediamtx import CAMERA_PATH, SEGMENT_NAME_FORMAT, CameraVideo, start_of
 from .subtitles import write_subtitles
 
-EXPORT_RECORDING = Step("export_recording", "Export the camera recording")
+logger = logging.getLogger(__name__)
 
 #: MediaMTX's playback server, enabled on loopback only by ``cagelab.cogmote``.
 MEDIAMTX_PLAYBACK = "http://127.0.0.1:9996"
@@ -38,23 +36,6 @@ _EXPORT_TIMEOUT = httpx.Timeout(30.0, read=600.0)
 
 class ExportError(Exception):
     """The recording cannot be exported now; its segments are kept for a retry."""
-
-
-def export_with_progress(
-    recorded: CameraVideo, directory: Path, progress: Progress
-) -> None:
-    """:func:`export_recording` as the step :data:`EXPORT_RECORDING`."""
-    total = sum(s.stat().st_size for s in recorded.segments if s.is_file())
-    progress.start(EXPORT_RECORDING, total=total, in_bytes=True)
-    written = 0
-
-    def count_written(size: int) -> None:
-        nonlocal written
-        written += size
-        progress.advance(EXPORT_RECORDING, written)
-
-    export_recording(recorded, directory, on_bytes=count_written)
-    progress.done(EXPORT_RECORDING)
 
 
 def export_recording(
@@ -93,7 +74,7 @@ def export_recording(
         # Two copies must not stay on a disk that may be full.
         shutil.rmtree(directory, ignore_errors=True)
         raise
-    write_subtitles(files, recorded.trials, capture_latency=recorded.capture_latency)
+    write_subtitles(files, recorded.captions, capture_latency=recorded.capture_latency)
     _sync_names(directory)
 
 

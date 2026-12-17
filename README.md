@@ -118,7 +118,8 @@ configuration, `session` and `hardware`. It does not know where that came from o
 where the data goes. **`mxbiflow.cogsoma`** does both for a run started through
 cogmote, and the experiment's `main` uses it in the open: which data uploads, and
 what happens after the run, is written there. Nothing else in mxbiflow imports it
-(`tests/test_cogsoma_boundary.py`).
+(`tests/test_cogsoma_boundary.py`): `python -m mxbiflow` runs from the panels or a file on
+this machine alone, and `python -m mxbiflow.cogsoma` is the same with cogmote.
 
 `load_config` takes the configuration from one source, picked once:
 
@@ -319,7 +320,7 @@ mxbiflow takes one configuration, complete enough to run the experiment once
 - `hardware` is `MXBIModel` (`mxbiflow.driver`).
 
 A configuration from cogmote has a third section, `remote`
-(`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`). `mxbiflow schema` prints the JSON
+(`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`). `python -m mxbiflow.cogsoma schema` prints the JSON
 Schema with it. Without it the run is local; there is no other switch.
 
 ```json
@@ -536,8 +537,8 @@ notification with the reason. No later run touches it: find the cause first, the
 it by hand in the experiment's directory on the rig:
 
 ```bash
-uv run mxbiflow upload             # the runs CogMatrix does not have completely, and why
-uv run mxbiflow upload 20261216-7  # upload what CogMatrix lacks of one
+uv run python -m mxbiflow.cogsoma upload             # the runs CogMatrix does not have completely, and why
+uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lacks of one
 ```
 
 After a power loss or a killed process nothing is sent: CogMatrix shows the session as
@@ -553,7 +554,7 @@ The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each
 session to the device of the token that created it. Until then every run fails
 with `UnregisteredDeviceError`; the notification says the code to create, and
-`mxbiflow upload` records the run once the device exists.
+the upload command records the run once the device exists.
 
 ## Camera recording
 
@@ -582,7 +583,7 @@ measured once by filming a millisecond clock.
 The exports wait in the run's record under `.mxbiflow/state/cogmatrix/`, on top of
 the segments until the upload ends, so a session needs about twice its recording in
 free disk space. A failed export, for lack of disk or because the playback server is
-off, shows in the run end steps and keeps the segments; `mxbiflow upload` exports again.
+off, shows in the run end steps and keeps the segments; the upload command exports again.
 
 ## Run end
 

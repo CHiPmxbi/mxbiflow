@@ -16,7 +16,7 @@ from pymotego import SubjectConfig as WrittenConfig
 from pymotego import SubjectConfigs
 
 from ...models.session import Session
-from ..cogmatrix.target import CogmoteConfigError
+from ..errors import CogmoteConfigError
 
 
 @dataclass(frozen=True)

@@ -1,16 +1,16 @@
-"""Subtitles that show the trials in a camera recording (#197).
+"""Subtitles of a camera recording (#197), which show the trials.
 
-Trials are stamped when they are published and a video is named by its start, both
+Captions are stamped when a trial is published and a video is named by its start, both
 from the rig's clock, so no cross-device sync is needed. The start is when MediaMTX
 received the first frame, which the camera captured ``capture_latency`` earlier: a
-trial at ``t`` is at ``t - (start - latency)`` in the video.
+caption at ``t`` is at ``t - (start - latency)`` in the video.
 """
 
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
 
-from ...models.trial import TrialMark
+from .captions import Caption
 from .mediamtx import start_of
 
 _CUE_DURATION = timedelta(seconds=5)
@@ -18,32 +18,32 @@ _CUE_DURATION = timedelta(seconds=5)
 
 def write_subtitles(
     segments: Sequence[Path],
-    trials: Sequence[TrialMark],
+    captions: Sequence[Caption],
     *,
     capture_latency: timedelta,
 ) -> list[Path]:
-    """Write ``<segment>.vtt`` next to each MP4 named by its start, with a cue per trial.
+    """Write ``<segment>.vtt`` next to each MP4 named by its start, with a cue per caption.
 
-    A cue shows a trial from its end until the next trial, at most
-    ``_CUE_DURATION``. A file holds the trials until the next one starts.
+    A cue shows a caption from its time until the next one, at most
+    ``_CUE_DURATION``. A file holds the captions until the next one starts.
     """
     origins = [start_of(segment) - capture_latency for segment in segments]
     written: list[Path] = []
     for index, segment in enumerate(segments):
         origin = origins[index]
         until = origins[index + 1] if index + 1 < len(origins) else None
-        marks = [
-            mark
-            for mark in trials
-            if mark.at >= origin and (until is None or mark.at < until)
+        own = [
+            caption
+            for caption in captions
+            if caption.at >= origin and (until is None or caption.at < until)
         ]
         cues: list[str] = []
-        for position, mark in enumerate(marks):
-            begin = mark.at - origin
+        for position, caption in enumerate(own):
+            begin = caption.at - origin
             end = begin + _CUE_DURATION
-            if position + 1 < len(marks):
-                end = min(end, marks[position + 1].at - origin)
-            cues.append(f"{_timestamp(begin)} --> {_timestamp(end)}\n{mark.text}\n")
+            if position + 1 < len(own):
+                end = min(end, own[position + 1].at - origin)
+            cues.append(f"{_timestamp(begin)} --> {_timestamp(end)}\n{caption.text}\n")
         subtitles = segment.with_suffix(".vtt")
         subtitles.write_text("\n".join(["WEBVTT\n", *cues]), encoding="utf-8")
         written.append(subtitles)

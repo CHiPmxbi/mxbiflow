@@ -1,30 +1,11 @@
-"""What cogmote and CogMatrix need of a run's configuration (#334, #350)."""
+"""What CogMatrix needs of a run's configuration (#334, #350)."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
-from ...errors import RunRefused
-from ...models.session import SessionConfig
 from ..dto.remote import CogMatrixConfig, OperatorIdentity, RecordRef
-
-
-class CogmoteConfigError(RunRefused):
-    """The cogmote configuration cannot start a run; the message says why."""
-
-
-def subject_ids(config: SessionConfig) -> dict[str, str]:
-    """Each subject's CogMatrix ID, by its name, the animal's name in the run.
-
-    Raises :class:`CogmoteConfigError` when there is no subject, or one without an ID.
-    """
-    ids = {subject.name: subject.id for subject in config.subjects if subject.id}
-    missing = [s.name for s in config.subjects if s.name not in ids]
-    if missing:
-        raise CogmoteConfigError(f"no CogMatrix ID for {', '.join(missing)}")
-    if not ids:
-        raise CogmoteConfigError("the configuration has no subjects")
-    return ids
+from ..errors import CogmoteConfigError
 
 
 @dataclass(frozen=True)
@@ -41,7 +22,7 @@ class CogMatrixTarget:
 def cogmatrix_target(
     config: CogMatrixConfig, subjects: Mapping[str, str]
 ) -> CogMatrixTarget:
-    """``subjects`` are the subjects' CogMatrix IDs by name (:func:`subject_ids`).
+    """``subjects`` are the subjects' CogMatrix IDs by name (:func:`~mxbiflow.cogsoma.subject_ids.subject_ids`).
 
     Raises :class:`CogmoteConfigError` when the run cannot be recorded.
     """
