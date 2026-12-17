@@ -48,7 +48,7 @@ class Camera:
         otherwise. A failed export leaves the recording to MediaMTX's retention.
         """
         if video is not None:
-            finishing(self._game).run(self.export_task(video))
+            finishing().run(self.export_task(video))
 
     def export_task(self, video: CameraVideo) -> FinishTask:
         """The same for a run that crashed, for :mod:`.failures`."""

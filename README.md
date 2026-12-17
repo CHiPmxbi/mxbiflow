@@ -88,7 +88,7 @@ def main() -> None:
     if (remote := config.remote) is not None:
         cogmote = Cogmote(game, remote.cogmote)
         cogmatrix = CogMatrix(
-            game,
+            game.session,
             remote.cogmatrix,
             title=f"{remote.cogmote.device_name} session {game.session.session_id}",
         )
@@ -491,7 +491,7 @@ A run from cogmote is recorded in CogMatrix when the experiment's `main` opens
 and nothing uploads.
 
 A recorded run is recorded by the rig itself, with the CogMatrix token
-cogmoteGO serves on loopback (`mxbiflow.cogsoma.archive.cogmatrix_sync`). When the game
+cogmoteGO serves on loopback (`mxbiflow.cogsoma.cogmatrix`). When the game
 loop starts, mxbiflow creates the session with `create_from_device`, using:
 
 - every subject of the configuration;

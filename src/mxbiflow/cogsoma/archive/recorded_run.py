@@ -1,7 +1,7 @@
 """A run's record on the rig, and its upload to CogMatrix from that record.
 
 The record under ``.mxbiflow/state/cogmatrix/`` says what to upload and what CogMatrix
-already has. The experiment's run writes it (:mod:`.cogmatrix_sync`) and uploads from
+already has. The experiment's run writes it (:mod:`..cogmatrix`) and uploads from
 memory. When that fails the record stays, for the command a person runs after finding
 the cause (:mod:`.upload_command`). No run looks at the record of another.
 
