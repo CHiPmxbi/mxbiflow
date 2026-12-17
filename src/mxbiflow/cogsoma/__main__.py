@@ -36,6 +36,8 @@ def upload(run: str | None = None, /) -> None:
     """
     set_base_path(Path.cwd())
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # It logs the URL of every request, also the signed ones of the storage.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     if run is None:
         list_runs()
     else:
