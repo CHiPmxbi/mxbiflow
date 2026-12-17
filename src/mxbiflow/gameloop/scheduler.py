@@ -138,7 +138,7 @@ class Scheduler:
                 self._pending_animal = None
                 self._clear_current_animal()
 
-    def _shoud_refresh(self) -> bool:
+    def _should_refresh(self) -> bool:
         current = self._scene_manager.current
         return (
             current is not None
@@ -148,7 +148,7 @@ class Scheduler:
 
     def update(self) -> None:
         self._apply_pending_identity()
-        if self._shoud_refresh():
+        if self._should_refresh():
             self._mark_refresh()
 
         if not self._need_refresh:

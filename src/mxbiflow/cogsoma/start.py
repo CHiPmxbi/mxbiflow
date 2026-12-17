@@ -78,19 +78,19 @@ def load_config(
     if config_file is not None:
         # Until it is read, a file is taken to be from cogmote.
         run.remote = True
-        loaded = RemoteConfiguration.read(config_file)
+        configuration = RemoteConfiguration.read(config_file)
     else:
         match run_rig_wizard(scene_manager):
             case None:
                 return None
             case SavedLocally():
-                loaded = RemoteConfiguration.read(get_run_config_path())
-            case SavedToCogmote(configuration):
-                loaded = configuration
-    run.remote = loaded.remote is not None
+                configuration = RemoteConfiguration.read(get_run_config_path())
+            case SavedToCogmote() as saved_to_cogmote:
+                configuration = saved_to_cogmote.configuration
+    run.remote = configuration.remote is not None
     if run.remote:
         scene_manager.add_start_check(_check_cogmote)
-    return loaded
+    return configuration
 
 
 def _check_cogmote() -> None:

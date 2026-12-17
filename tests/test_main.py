@@ -37,7 +37,7 @@ from mxbiflow.cogsoma.camera import service as camera_service
 from mxbiflow.cogsoma.camera.captions import Caption
 from mxbiflow.cogsoma.camera.mediamtx import CameraStartError, CameraVideo
 from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
-from mxbiflow.cogsoma.cogmatrix.local_data import LocalData
+from mxbiflow.cogsoma.cogmatrix.session_data import SessionData
 from mxbiflow.cogsoma.cogmote import service as cogmote_service
 from mxbiflow.cogsoma.cogmote.device_status import CogmoteStatusError
 from mxbiflow.cogsoma.dto.remote import (
@@ -486,7 +486,7 @@ class RemoteRunTests(MainTests):
             [Caption(START, "trial 1 | Kiwi | detect@2 | correct")],
             capture_latency=timedelta(milliseconds=40),
         )
-        self.assertEqual(LocalData.load(self.data).camera_video, video)
+        self.assertEqual(SessionData.load(self.data).camera_video, video)
         self.mocks["export_camera_video"].assert_called_once_with(
             self.cogmatrix_session, ANY, self.progress
         )

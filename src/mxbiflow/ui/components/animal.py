@@ -53,11 +53,11 @@ class AnimalCard(CardFrame):
         self.combo_animal_name.currentIndexChanged.connect(self._on_animal_changed)
         layout.addRow(label_animal_name, self.combo_animal_name)
 
-        lable_animal_id = QLabel("RFID tag", self)
+        label_animal_id = QLabel("RFID tag", self)
         self.line_animal_id = QLineEdit(self)
         self.line_animal_id.setReadOnly(True)
         self.line_animal_id.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        layout.addRow(lable_animal_id, self.line_animal_id)
+        layout.addRow(label_animal_id, self.line_animal_id)
 
         label_stage = QLabel("stage", self)
         self.combo_stage = QComboBox(self)

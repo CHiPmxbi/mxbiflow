@@ -22,7 +22,7 @@ class PublishTrialMarkTests(unittest.TestCase):
     def setUp(self) -> None:
         self.session = make_session()
         self.session.set_current_animal("animal-1")
-        self.flow = MXBIFlow(self.session, Mock())
+        self.mxbiflow = MXBIFlow(self.session, Mock())
         self.session.add_trial()
 
     def level_up_trial(self) -> None:
@@ -30,12 +30,12 @@ class PublishTrialMarkTests(unittest.TestCase):
         animal = self.session.require_current_animal()
         result = Result(animal=animal.base_info)
         self.session.level_up()
-        self.flow.publish_trial(result, correct=True)
+        self.mxbiflow.publish_trial(result, correct=True)
 
     def test_a_level_up_trial_keeps_the_level_it_started_with(self) -> None:
         self.level_up_trial()
 
-        mark = self.flow.trials[0]
+        mark = self.mxbiflow.trials[0]
         self.assertEqual(mark.stage, "vocalization_discriminate")
         self.assertEqual(mark.level, 2)
         self.assertEqual(mark.trial_id, 1)
@@ -44,14 +44,14 @@ class PublishTrialMarkTests(unittest.TestCase):
         self.level_up_trial()
 
         self.assertEqual(
-            trial_caption(self.flow.trials[0]).text,
+            trial_caption(self.mxbiflow.trials[0]).text,
             "trial 1 | animal-1 | vocalization_discriminate@2 | correct",
         )
 
     def test_the_run_summary_counts_the_trial_and_the_level_change(self) -> None:
         self.level_up_trial()
 
-        animal = run_summary(self.session, self.flow.trials).animals[0]
+        animal = run_summary(self.session, self.mxbiflow.trials).animals[0]
 
         self.assertEqual(animal.trials, 1)
         self.assertEqual(animal.accuracy, 1.0)
@@ -61,12 +61,12 @@ class PublishTrialMarkTests(unittest.TestCase):
     def test_a_record_without_base_info_uses_the_session(self) -> None:
         for record in ({"trial": 1}, Plain(trial=1)):
             with self.subTest(record=type(record).__name__):
-                flow = MXBIFlow(self.session, Mock())
+                mxbiflow = MXBIFlow(self.session, Mock())
                 level = self.session.level_up()
 
-                flow.publish_trial(record, correct=None)
+                mxbiflow.publish_trial(record, correct=None)
 
-                mark = flow.trials[0]
+                mark = mxbiflow.trials[0]
                 self.assertEqual(mark.level, level)
                 self.assertEqual(mark.trial_id, 1)
                 self.assertEqual(mark.stage, "vocalization_discriminate")

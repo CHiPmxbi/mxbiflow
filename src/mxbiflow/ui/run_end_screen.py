@@ -167,8 +167,8 @@ def show_summary(game: Game) -> None:
 
     It closes by itself unless someone stops the countdown.
     """
-    flow = game.mxbiflow
-    screen = run_end_screen(game, run_summary(flow.session, flow.trials))
+    mxbiflow = game.mxbiflow
+    screen = run_end_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))
     try:
         screen.count_down(buttons=True)
     finally:
