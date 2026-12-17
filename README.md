@@ -393,7 +393,7 @@ Run it as a systemd user service that cogmoteGO allows (`services` in its config
 Start and Stop in cogmote control it. With `Type=notify` and `NotifyAccess=all`
 (`uv run` starts Python as a child process), `systemctl start` waits until the game
 loop is about to play: mxbiflow then sends `READY=1`, or, when the run does not start,
-its reason as `STATUS=` before it exits with status 1 (`mxbiflow.utils.systemd`).
+its reason as `STATUS=` before it exits with status 1 (`mxbiflow.cogsoma.systemd`).
 Without `NOTIFY_SOCKET` it sends nothing. SIGTERM ends the game loop like the quit
 command, so a stopped run is still ended and uploaded; before the game loop plays it
 ends the process.

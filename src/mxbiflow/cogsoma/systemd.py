@@ -9,7 +9,7 @@ import os
 import select
 import socket
 
-from .logger import logger
+from ..utils.logger import logger
 
 BARRIER_TIMEOUT_S = 5.0
 #: systemd ignores a message over 4096 bytes altogether.

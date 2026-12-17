@@ -18,8 +18,14 @@ class TrialPublisher(Protocol):
     """Takes each finished trial, to report it outside the rig."""
 
     def publish(
-        self, record: BaseModel | Mapping[str, object], *, correct: bool | None
-    ) -> None: ...
+        self,
+        record: BaseModel | Mapping[str, object],
+        *,
+        correct: bool | None,
+        trials: Sequence[TrialMark],
+    ) -> None:
+        """``trials`` are the run's trials so far, this one last."""
+        ...
 
     def close(self) -> None: ...
 
@@ -59,7 +65,7 @@ class MXBIFlow:
 
     @property
     def trials(self) -> Sequence[TrialMark]:
-        """The session's published trials, for the camera recording's subtitles."""
+        """The trials published so far, of every animal."""
         return self._trials
 
     @property
@@ -98,7 +104,7 @@ class MXBIFlow:
             )
         )
         if self._trial_publisher is not None:
-            self._trial_publisher.publish(record, correct=correct)
+            self._trial_publisher.publish(record, correct=correct, trials=self._trials)
 
     def update(self) -> None:
         self._timer.update()
