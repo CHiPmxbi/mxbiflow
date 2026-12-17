@@ -15,6 +15,7 @@ its operator and experimenter.
 """
 
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 from ..driver import MXBIModel
 from ..errors import reasons
 from ..models.session import SessionConfig
+from ..models.subject import Subject
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
@@ -170,47 +172,28 @@ class CogmotePanelSource:
         """
         if self._options is None:
             self._notice = ""
-            options = {
-                subject.name: AnimalOption(subject.name, subject.rfid_tag, subject.id)
-                for subject in self._load().configuration.session.subjects
-            }
-            skipped: list[str] = []
-            for candidate in self._candidates():
-                name, tags = candidate.name, candidate.rfid_tags
-                if name in options:
-                    if options[name].id != candidate.id:
-                        skipped.append(f"several CogMatrix subjects are named {name}")
-                elif len(tags) != 1:
-                    skipped.append(
-                        f"{name} has {len(tags)} RFID tags in CogMatrix; an MXBI "
-                        "animal needs exactly one"
-                    )
-                else:
-                    options[name] = AnimalOption(name, tags[0], candidate.id)
-            self._options = tuple(options.values())
+            subjects = self._load().configuration.session.subjects
+            candidates, unavailable = self._candidates()
+            self._options, skipped = _offered(subjects, candidates)
+            self._notice = " ".join(text for text in (unavailable, skipped) if text)
             update_local_database(
                 animals={option.name: option.rfid_tag for option in self._options}
             )
-            if skipped:
-                not_offered = f"Not offered: {'; '.join(skipped)}."
-                self._notice = f"{self._notice} {not_offered}".strip()
         return self._options
 
-    def _candidates(self) -> tuple[SubjectCandidate, ...]:
-        """CogMatrix's subjects the operator may add; why there are none goes to the notice."""
+    def _candidates(self) -> tuple[tuple[SubjectCandidate, ...], str]:
+        """CogMatrix's subjects the operator may add, and why there are none."""
         try:
-            return self._client.search_subjects()
+            return self._client.search_subjects(), ""
         except ProblemError as error:
             if error.code == "cogid_sign_in_required":
-                self._notice = (
+                return (), (
                     "To add other animals, sign in to cogmote in a browser once. "
                     "The animals already configured can still be changed."
                 )
-            else:
-                self._notice = f"cannot list other animals to add: {error}"
+            return (), f"cannot list other animals to add: {error}"
         except _REQUEST_ERRORS as error:
-            self._notice = f"cannot list other animals to add: {error}"
-        return ()
+            return (), f"cannot list other animals to add: {error}"
 
     def save_session(self, config: SessionConfig) -> None:
         self._save(config)
@@ -231,44 +214,71 @@ class CogmotePanelSource:
                 hardware=None if hardware is None else hardware.model_dump(mode="json"),
             )
         except ProblemError as error:
-            raise self._refused(error) from error
+            if error.code == "revision_stale":
+                self._loaded = None
+                self._options = None
+            raise _not_saved(error) from error
         except _REQUEST_ERRORS as error:
             raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
         self._loaded = RigConfiguration.of(answer)
         self._saved = self._loaded.configuration
         self._options = None
 
-    def _refused(self, error: ProblemError) -> PanelError:
-        """Why cogmote did not save, for the operator; the configuration reloads when stale."""
-        if error.code == "revision_stale":
-            self._loaded = None
-            self._options = None
-        match error.code, error.status:
-            case "revision_stale", _:
-                return PanelError(
-                    "not saved: the configuration changed in cogmote since it was "
-                    "loaded. It is loaded again: check it and save again.",
-                    reloaded=True,
-                )
-            case "run_active", _:
-                return PanelError(
-                    "not saved: a run is active on this device; save after it ends"
-                )
-            case "cogid_sign_in_required", _:
-                return PanelError(
-                    "not saved: sign in to cogmote in a browser once, then save again"
-                )
-            case _, 401:
-                return PanelError(
-                    f"not saved: cogmote did not accept your sign-in ({error}). "
-                    "Sign out, sign in again, then save."
-                )
-            case _, 403:
-                return PanelError(
-                    f"not saved: your account has no control of this device ({error})"
-                )
-            case _:
-                return PanelError(f"not saved: {error}")
+
+def _offered(
+    subjects: Sequence[Subject], candidates: Sequence[SubjectCandidate]
+) -> tuple[tuple[AnimalOption, ...], str]:
+    """``subjects`` and the ``candidates`` that can be added to them, and why the
+    others cannot."""
+    options = {
+        subject.name: AnimalOption(subject.name, subject.rfid_tag, subject.id)
+        for subject in subjects
+    }
+    skipped: list[str] = []
+    for candidate in candidates:
+        name, tags = candidate.name, candidate.rfid_tags
+        if name in options:
+            if options[name].id != candidate.id:
+                skipped.append(f"several CogMatrix subjects are named {name}")
+        elif len(tags) != 1:
+            skipped.append(
+                f"{name} has {len(tags)} RFID tags in CogMatrix; an MXBI "
+                "animal needs exactly one"
+            )
+        else:
+            options[name] = AnimalOption(name, tags[0], candidate.id)
+    notice = f"Not offered: {'; '.join(skipped)}." if skipped else ""
+    return tuple(options.values()), notice
+
+
+def _not_saved(error: ProblemError) -> PanelError:
+    """Why cogmote did not save, for the operator."""
+    match error.code, error.status:
+        case "revision_stale", _:
+            return PanelError(
+                "not saved: the configuration changed in cogmote since it was "
+                "loaded. It is loaded again: check it and save again.",
+                reloaded=True,
+            )
+        case "run_active", _:
+            return PanelError(
+                "not saved: a run is active on this device; save after it ends"
+            )
+        case "cogid_sign_in_required", _:
+            return PanelError(
+                "not saved: sign in to cogmote in a browser once, then save again"
+            )
+        case _, 401:
+            return PanelError(
+                f"not saved: cogmote did not accept your sign-in ({error}). "
+                "Sign out, sign in again, then save."
+            )
+        case _, 403:
+            return PanelError(
+                f"not saved: your account has no control of this device ({error})"
+            )
+        case _:
+            return PanelError(f"not saved: {error}")
 
 
 class CogmoteRig:
