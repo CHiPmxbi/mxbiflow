@@ -2,7 +2,9 @@
 
 It replaces the game loop's window while the steps run on a worker thread and
 stays a little longer once they are done, so the outcome can be read on the
-rig or over VNC. Input is ignored; nothing waits for an operator.
+rig or over VNC. After a run from cogmote it ignores input, since an animal may
+touch it. After a local run someone is there: :func:`show_summary` has buttons to
+close it and to stop the countdown.
 
 The layout is made for the rigs' 1024x600 screen and scales to others. It uses
 the bundled DejaVu Sans (``fonts/``, its licence alongside), so it looks the
@@ -12,6 +14,7 @@ same on every rig.
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from enum import Enum
 from functools import cache
 from pathlib import Path
 from threading import Thread
@@ -23,7 +26,8 @@ from ..gameloop.game import Game
 from ..infra.post_processing import AnimalRun, RunSummary, run_summary
 from ..utils.logger import logger
 
-_FPS = 5
+_FPS = 10
+_HOLD_S = 15.0
 _FONTS = Path(__file__).parent / "fonts"
 #: The screen the layout is drawn for; other sizes scale it.
 _DESIGN = (1024, 600)
@@ -41,63 +45,123 @@ _AMBER = (240, 180, 70)
 Color = tuple[int, int, int]
 
 
-def show_run_end(
-    summary: RunSummary,
-    work: Callable[[], None],
-    *,
-    steps: Callable[[], Sequence[Step]] = tuple,
-    size: tuple[int, int],
-    fullscreen: bool,
-    hold_s: float = 15.0,
-) -> None:
-    """Run ``work`` on a thread while showing ``summary`` and ``steps``; return once it is done.
+class _Button(Enum):
+    STOP_COUNTDOWN = "Stop countdown"
+    CLOSE = "Close"
 
-    ``steps`` returns the steps after the run as they are now; a run without
-    any shows only the summary.
 
-    Without a display, ``work`` runs and nothing is shown.
+class RunEndScreen:
+    """Shows ``summary`` and the steps after the run until :meth:`close`.
+
+    ``steps`` returns the steps as they are now; a run without any shows only the
+    summary. Without a display, nothing is shown.
     """
-    worker = Thread(target=work, name="run-end")
-    try:
-        pygame.display.init()
-        pygame.font.init()
-        screen = pygame.display.set_mode(size, pygame.FULLSCREEN if fullscreen else 0)
-    except pygame.error as error:
-        logger.warning("run end screen unavailable: %s", error)
-        worker.start()
-        worker.join()
-        return
-    worker.start()
-    clock = pygame.time.Clock()
-    finished_at: float | None = None
-    try:
-        while finished_at is None or time.monotonic() - finished_at < hold_s:
-            pygame.event.get()
-            if finished_at is None and not worker.is_alive():
-                finished_at = time.monotonic()
-            closing_s = (
-                None
-                if finished_at is None
-                else max(hold_s - (time.monotonic() - finished_at), 0.0)
+
+    def __init__(
+        self,
+        summary: RunSummary,
+        *,
+        steps: Callable[[], Sequence[Step]] = tuple,
+        size: tuple[int, int],
+        fullscreen: bool,
+    ) -> None:
+        self.summary = summary
+        self._steps = steps
+        self._clock = pygame.time.Clock()
+        self._surface: pygame.Surface | None = None
+        try:
+            pygame.display.init()
+            pygame.font.init()
+            self._surface = pygame.display.set_mode(
+                size, pygame.FULLSCREEN if fullscreen else 0
             )
-            draw(screen, summary, steps(), closing_s=closing_s, hold_s=hold_s)
-            pygame.display.flip()
-            clock.tick(_FPS)
-    finally:
-        worker.join()
+        except pygame.error as error:
+            logger.warning("run end screen unavailable: %s", error)
+
+    def run(self, work: Callable[[], None]) -> None:
+        """Run ``work`` on a thread while showing the steps; return once it is done."""
+        worker = Thread(target=work, name="run-end")
+        worker.start()
+        try:
+            while self._surface is not None and worker.is_alive():
+                pygame.event.get()
+                draw(self._surface, self.summary, self._steps(), finished=False)
+                self._show_frame()
+        finally:
+            worker.join()
+
+    def count_down(self, hold_s: float = _HOLD_S, *, buttons: bool = False) -> None:
+        """Show the outcome for ``hold_s`` seconds.
+
+        With ``buttons``, a person can close it sooner or stop the countdown; it then
+        stays until they close it.
+        """
+        if self._surface is None:
+            return
+        if buttons:
+            pygame.mouse.set_visible(True)
+            pygame.event.clear()  # an animal's last touches
+        closes_at: float | None = time.monotonic() + hold_s
+        while closes_at is None or time.monotonic() < closes_at:
+            closing_s = None if closes_at is None else closes_at - time.monotonic()
+            for event in pygame.event.get():
+                if not buttons:
+                    continue
+                if event.type == pygame.QUIT:
+                    return
+                if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+                    continue
+                pressed = _Screen(self._surface).button_at(
+                    event.pos, counting=closes_at is not None
+                )
+                if pressed is _Button.CLOSE:
+                    return
+                if pressed is _Button.STOP_COUNTDOWN:
+                    closes_at = closing_s = None
+            draw(
+                self._surface,
+                self.summary,
+                self._steps(),
+                finished=True,
+                closing_s=closing_s,
+                hold_s=hold_s,
+                buttons=buttons,
+            )
+            self._show_frame()
+
+    def close(self) -> None:
+        self._surface = None
         pygame.display.quit()
+
+    def _show_frame(self) -> None:
+        pygame.display.flip()
+        self._clock.tick(_FPS)
+
+
+def run_end_screen(
+    game: Game, summary: RunSummary, *, steps: Callable[[], Sequence[Step]] = tuple
+) -> RunEndScreen:
+    """Open the screen in place of the window ``game`` played in."""
+    screen = game.mxbiflow.mxbi.screen_size
+    return RunEndScreen(
+        summary,
+        steps=steps,
+        size=(screen.width, screen.height),
+        fullscreen=game.session.fullscreen,
+    )
 
 
 def show_summary(game: Game) -> None:
-    """Show what the animals did in the run ``game`` played, on the rig screen."""
+    """Show what the animals did in the run ``game`` played, on the rig screen.
+
+    It closes by itself unless someone stops the countdown.
+    """
     flow = game.mxbiflow
-    screen = flow.mxbi.screen_size
-    show_run_end(
-        run_summary(flow.session, flow.trials),
-        lambda: None,
-        size=(screen.width, screen.height),
-        fullscreen=flow.session.fullscreen,
-    )
+    screen = run_end_screen(game, run_summary(flow.session, flow.trials))
+    try:
+        screen.count_down(buttons=True)
+    finally:
+        screen.close()
 
 
 def draw(
@@ -105,11 +169,23 @@ def draw(
     summary: RunSummary,
     steps: Sequence[Step],
     *,
-    closing_s: float | None,
-    hold_s: float = 15.0,
+    finished: bool,
+    closing_s: float | None = None,
+    hold_s: float = _HOLD_S,
+    buttons: bool = False,
 ) -> None:
-    """Draw the run end; ``closing_s`` is the time left once the steps are done."""
-    _Screen(screen).draw(summary, steps, closing_s=closing_s, hold_s=hold_s)
+    """Draw the run end, ``finished`` once the steps are done.
+
+    ``closing_s`` is the time left of ``hold_s``, ``None`` without a countdown.
+    """
+    _Screen(screen).draw(
+        summary,
+        steps,
+        finished=finished,
+        closing_s=closing_s,
+        hold_s=hold_s,
+        buttons=buttons,
+    )
 
 
 @cache
@@ -174,11 +250,13 @@ class _Screen:
         summary: RunSummary,
         steps: Sequence[Step],
         *,
+        finished: bool,
         closing_s: float | None,
         hold_s: float,
+        buttons: bool,
     ) -> None:
         self._surface.fill(_BACKGROUND)
-        self._banner(summary, steps, finished=closing_s is not None)
+        self._banner(summary, steps, finished=finished)
         top, bottom, gap = 128.0, 528.0, 20.0
         if steps:
             width = (self._width - 48 - gap) / 2
@@ -186,8 +264,42 @@ class _Screen:
             self._steps(steps, 24 + width + gap, top, width, bottom - top)
         else:
             self._animals(summary.animals, 24, top, self._width - 48, bottom - top)
-        if closing_s is not None:
+        if buttons:
+            self._buttons(counting=closing_s is not None)
+            self._closing_left(closing_s, hold_s)
+        elif closing_s is not None:
             self._closing(closing_s, hold_s)
+
+    def button_at(self, position: tuple[int, int], *, counting: bool) -> _Button | None:
+        for button, box in self._button_boxes(counting=counting).items():
+            if box.collidepoint(position):
+                return button
+        return None
+
+    def _button_boxes(self, *, counting: bool) -> dict[_Button, pygame.Rect]:
+        """Where the buttons are on the surface; there is a countdown to stop
+        only while ``counting``."""
+        y, height, right = self._height - 62, 48, self._width - 24
+        boxes = {_Button.CLOSE: (right - 140, y, 140, height)}
+        if counting:
+            boxes[_Button.STOP_COUNTDOWN] = (right - 140 - 16 - 190, y, 190, height)
+        return {
+            button: pygame.Rect([self._px(value) for value in box])
+            for button, box in boxes.items()
+        }
+
+    def _buttons(self, *, counting: bool) -> None:
+        font = _font(self._px(18), True)
+        for button, box in self._button_boxes(counting=counting).items():
+            primary = button is _Button.CLOSE
+            pygame.draw.rect(
+                self._surface,
+                _TEXT if primary else _LINE,
+                box,
+                border_radius=self._px(8),
+            )
+            label = font.render(button.value, True, _BACKGROUND if primary else _TEXT)
+            self._surface.blit(label, label.get_rect(center=box.center))
 
     def _banner(
         self, summary: RunSummary, steps: Sequence[Step], *, finished: bool
@@ -411,6 +523,21 @@ class _Screen:
         else:
             pygame.draw.circle(surface, _FAINT, center, radius, max(self._px(2), 1))
 
+    def _closing_left(self, closing_s: float | None, hold_s: float) -> None:
+        """The countdown at the left, where the buttons leave room."""
+        y = self._height - 49
+        if closing_s is None:
+            self._text(
+                "Stays open until closed", 24, y, size=20, color=_MUTED, bold=True
+            )
+            return
+        box = self._text(
+            f"Closing in {round(closing_s)} s", 24, y, size=20, color=_TEXT, bold=True
+        )
+        self._closing_bar(
+            box.right / self._scale + 20, box.centery / self._scale, closing_s, hold_s
+        )
+
     def _closing(self, closing_s: float, hold_s: float) -> None:
         y = self._height - 44
         box = self._text(
@@ -422,12 +549,20 @@ class _Screen:
             bold=True,
             right=True,
         )
-        bar_x = box.left / self._scale - 20 - 160
-        bar_y = box.centery / self._scale - 3
-        self._rect(_LINE, bar_x, bar_y, 160, 6, radius=3)
+        self._closing_bar(
+            box.left / self._scale - 20 - 160,
+            box.centery / self._scale,
+            closing_s,
+            hold_s,
+        )
+
+    def _closing_bar(
+        self, x: float, center_y: float, closing_s: float, hold_s: float
+    ) -> None:
+        self._rect(_LINE, x, center_y - 3, 160, 6, radius=3)
         left = closing_s / hold_s if hold_s else 0.0
         if left:
-            self._rect(_MUTED, bar_x, bar_y, 160 * left, 6, radius=3)
+            self._rect(_MUTED, x, center_y - 3, 160 * left, 6, radius=3)
 
     def _line(self, x: float, y: float, end: float) -> None:
         pygame.draw.line(

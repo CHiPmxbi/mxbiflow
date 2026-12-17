@@ -103,14 +103,8 @@ def main() -> None:
     else:
         assert cogmatrix is not None and camera is not None  # opened with cogmote
         video = camera.stop()
-        files = files_to_upload(game.session)
-        cogmote.finish(
-            [
-                cogmote.write_back(),
-                cogmatrix.upload(files, video),
-                cogmote.send_report(),
-            ]
-        )
+        cogmote.finish()
+        cogmatrix.finish(files_to_upload(game.session), video)
 
 
 if __name__ == "__main__":
@@ -154,7 +148,8 @@ open `Cogmote`, the game loop refuses to play rather than run unseen.
 
 `@report_failures` handles a run that does not start
 (`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. A
-`main` that opened `Cogmote` and returns without `cogmote.finish()` is a crash too. It
+`main` that opened `Cogmote` or `CogMatrix` and returns without its `finish()` is a
+crash too. It
 tells systemd and cogmote the reason, ends the CogMatrix session as `aborted` and
 shows the device as failed. Nothing is uploaded or written back: the data stays on
 the rig, where a person decides whether it is worth keeping.
@@ -504,7 +499,7 @@ loop starts, mxbiflow creates the session with `create_from_device`, using:
   as its implementation;
 - the operator from the config.
 
-After the run, `cogmatrix.upload(files, video)` ends the session and uploads to the
+After the run, `cogmatrix.finish(files, video)` ends the session and uploads to the
 storage repository picked in cogmote the files `main` lists, then the camera recording.
 
 `files` are paths relative to the data directory, which the session gives:
@@ -560,8 +555,8 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 4 GiB. Each MP4 gets a WebVTT subtitle file with one cue per published trial (trial,
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
-An experiment that does not record in CogMatrix uses `camera.export(video)` as the
-step instead, and a crashed run does the same: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
+An experiment that does not record in CogMatrix calls `camera.export(video)`
+instead, and a crashed run does the same: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
 start minus `capture_latency_ms`, the delay from the camera to MediaMTX,
@@ -574,21 +569,31 @@ off, shows in the run end steps and keeps the segments; the next start retries i
 
 ## Run end
 
-`cogmote.finish([...])` runs the steps `main` lists, in order and without a confirm
-step (cagelab/cogmote#424). A failed step does not stop the next ones:
+`main` finishes each service it opened, in the order it wants; what that takes is the
+service's own business:
+
+- `cogmote.finish()` saves where each subject's next run starts in cogmote, then sends
+  the session report when `send_report` asks for it, however the run ended (cogmote's
+  Stop, `q` on the rig, or SIGTERM);
+- `cogmatrix.finish(files, video)` ends the session and uploads.
+
+Finish cogmote first: the subjects' progress is then safe before a long upload. Each
+call returns once its steps are done, without a confirm step (cagelab/cogmote#424), and
+a failed step does not stop the next ones. Both show as one run end, which closes when
+`main` returns:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
-- the steps after the run (end the CogMatrix session, upload the results,
-  export and upload the camera recording, send the report) go to the device status as
-  `steps`, with `state: finishing`, then `failed` when a step failed, else
-  `idle`. Failed CogMatrix steps are retried at the next start; a failed
-  report is not;
+- the steps of every service go to the device status as `steps`, with
+  `state: finishing`, then `failed` when a step failed, else `idle`. Failed
+  CogMatrix steps are retried at the next start; a failed report is not;
 - the rig screen shows both until the steps are done, then 15 seconds longer.
 
-`cogmote.send_report()` sends the report when `send_report` asks for it,
-however the run ended (cogmote's Stop, `q` on the rig, or SIGTERM). The next
-run clears the steps and the summary. A crash marks the status `failed`
+After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
+to close it and one to stop the countdown. The screen of a run from cogmote has none,
+since an animal may touch it.
+
+The next run clears the steps and the summary. A crash marks the status `failed`
 with a failed `run` step.
 
 ## Reports

@@ -6,6 +6,7 @@ from ..gameloop.game import Game
 from .active_run import active_run
 from .archive.camera_recording import CameraRecording, CameraVideo, export_recording
 from .dto.remote import CameraConfig
+from .finishing import finishing
 from .report.run_end import FinishStep, RunEnd, RunEndStep
 
 
@@ -35,15 +36,17 @@ class Camera:
             capture_latency=timedelta(milliseconds=self._config.capture_latency_ms),
         )
 
-    def export(self, video: CameraVideo | None) -> FinishStep:
+    def export(self, video: CameraVideo | None) -> None:
         """Export ``video`` into ``camera/`` in the run's data directory.
 
-        For a run that does not upload it: one that crashed, or an experiment that
-        does not record in CogMatrix. A failed export leaves the recording to
-        MediaMTX's retention.
+        For an experiment that does not record in CogMatrix, which uploads it
+        otherwise. A failed export leaves the recording to MediaMTX's retention.
         """
-        if video is None:
-            return FinishStep((), lambda _: None)
+        if video is not None:
+            finishing(self._game).run(self.export_step(video))
+
+    def export_step(self, video: CameraVideo) -> FinishStep:
+        """The same for a run that crashed, for :mod:`.failures`."""
 
         def run(run_end: RunEnd) -> None:
             directory = self._game.session.absolute_data_path
