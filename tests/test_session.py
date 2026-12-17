@@ -42,8 +42,10 @@ class RecordingSnapshotStore(SessionSnapshotStore):
 def make_session(
     *,
     stages: dict[str, dict[str, Any]] | None = None,
+    id: str | None = None,
 ) -> Session:
     animal_config = make_subject(
+        id=id,
         stages=stages or {},
         rfid_tag="rfid-1",
         name="animal-1",

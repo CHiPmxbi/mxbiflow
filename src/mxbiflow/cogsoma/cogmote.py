@@ -78,7 +78,7 @@ class Cogmote:
 
         A failed step does not stop the next one, nor the other services.
         """
-        after = finishing(self._game)
+        after = finishing()
         self._status.publish_summary(after.summary)
         tasks = [FinishTask((WRITE_BACK,), self._save_subjects)]
         if self._config.send_report:

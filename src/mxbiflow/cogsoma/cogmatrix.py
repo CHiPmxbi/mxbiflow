@@ -1,49 +1,87 @@
-"""CogMatrix, as an experiment's ``main`` uses it (#350).
+"""CogMatrix, as an experiment's ``main`` uses it (#172, #350).
 
 Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.finish`
 ends it and uploads the files ``main`` lists. An experiment that does not open it
 records nothing in CogMatrix.
+
+Everything is written to a record on the rig first (:mod:`.archive.recorded_run`). If
+CogMatrix cannot be reached at the start, the run plays anyway and its session is
+created at the end. What fails at the end, after a few attempts, is told to the device's
+subscribers: the record stays for ``mxbiflow upload`` (:mod:`.archive.upload_command`),
+and the next run does not touch it.
+
+An aborted run uploads nothing: whether its data is worth it is for a person to decide.
+Its list stays open, because CogMatrix would otherwise take the data as complete and
+start the analysis of a session without any.
 """
 
+import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
-from ..gameloop.game import Game
+from cogmatrix import ExperimentSessionStatus
+from cogmatrix.git import code_version
+
+from ..core.path import get_base_path
 from ..infra.progress import Progress
+from ..models.session import Session
+from ..utils.logger import logger
 from .active_run import active_run
+from .archive.assets import files_by_asset
 from .archive.camera_recording import EXPORT_RECORDING, CameraVideo
-from .archive.cogmatrix_sync import CogMatrixSync, files_by_asset
-from .archive.recorded_run import END_SESSION, UPLOAD_RECORDING, UPLOAD_RESULTS
-from .config.cogmote_config import cogmatrix_target, subject_ids
+from .archive.recorded_run import (
+    END_SESSION,
+    UPLOAD_RECORDING,
+    UPLOAD_RESULTS,
+    RecordedRun,
+    UploadRecord,
+    cogmote_client,
+    get_cogmatrix_state_path,
+    milliseconds,
+)
+from .config.cogmote_config import (
+    CogMatrixTarget,
+    CogmoteConfigError,
+    cogmatrix_target,
+    subject_ids,
+)
 from .dto.remote import CogMatrixConfig
 from .finishing import FinishTask, finishing
+from .report.notify import notify
+
+SUBJECT_CONFIGS_ASSET = "subject-configs.json"
+"""Where each subject's next run starts, by subject ID (#307), for the record."""
 
 
 class CogMatrix:
-    """Records the run ``game`` is about to play in CogMatrix.
+    """Records the run of ``session`` in CogMatrix.
 
     It does not look at earlier runs. A run that crashed uploads nothing: its session
     ends as aborted and its data stays on the rig, for a person to look at.
 
     Raises :class:`~mxbiflow.errors.RunRefused` when the run cannot be recorded, such
-    as without a protocol. CogMatrix itself may be out of reach.
+    as without a protocol or a git version. CogMatrix itself may be out of reach.
     """
 
     def __init__(
         self,
-        game: Game,
+        session: Session,
         config: CogMatrixConfig,
         *,
         title: str,
     ) -> None:
-        self._game = game
-        self._session = game.session
+        self._session = session
         self._finished = False
-        self._subject_ids = subject_ids(game.session.config)
+        self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
-        self._sync = CogMatrixSync()
-        self._sync.start(game.session, target=target, title=title)
+        self._run = _record_run(session, target=target, title=title)
         active_run().cogmatrix = self
+        try:
+            # Once: the animals do not wait for it.
+            self._run.upload(Progress(), client_factory=cogmote_client, attempts=1)
+        except Exception as error:  # noqa: BLE001 - the end of the run creates it
+            logger.warning("CogMatrix session not created yet: %s", error)
 
     @property
     def finished(self) -> bool:
@@ -62,34 +100,111 @@ class CogMatrix:
         ``mxbiflow upload``. Raises :class:`ValueError` for a path outside this run's
         directories.
         """
-        self._sync.end(
-            self._session,
-            files=files_by_asset(self._session, files),
-            camera_video=video,
-            subject_configs=self._subject_configs(),
-        )
+        # On the rig first, so that the command can do whatever fails below.
+        record = self._run.record
+        record.files = files_by_asset(self._session, files)
+        record.files[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
+        record.camera_video = video
+        self._save_end(ExperimentSessionStatus.completed)
+
         upload = (END_SESSION, UPLOAD_RESULTS)
         if video is None:
-            tasks = [FinishTask(upload, self._sync.upload)]
+            tasks = [FinishTask(upload, self._upload)]
         else:
+            # The export needs no network, and MediaMTX deletes the segments after a
+            # while, so it does not wait for a successful upload.
             tasks = [
-                FinishTask((EXPORT_RECORDING,), self._sync.export),
-                FinishTask((*upload, UPLOAD_RECORDING), self._sync.upload),
+                FinishTask((EXPORT_RECORDING,), self._run.export),
+                FinishTask((*upload, UPLOAD_RECORDING), self._upload),
             ]
-        finishing(self._game).run(*tasks)
+        finishing().run(*tasks)
         self._finished = True
 
     def abort_task(self) -> FinishTask:
         """End the session as aborted and upload nothing, for :mod:`.failures`."""
 
         def run(progress: Progress) -> None:
-            self._sync.abort(self._session)
-            self._sync.upload(progress)
+            self._save_end(ExperimentSessionStatus.aborted)
+            self._upload(progress)
 
         return FinishTask((END_SESSION,), run)
 
-    def _subject_configs(self) -> dict[str, object]:
-        return {
+    def _save_end(self, status: ExperimentSessionStatus) -> None:
+        record = self._run.record
+        record.ended_at = milliseconds(self._session.end_at or datetime.now(UTC))
+        record.status = status
+        self._run.save()
+
+    def _upload(self, progress: Progress) -> None:
+        try:
+            self._run.upload(progress, client_factory=cogmote_client)
+        except Exception as error:
+            reason = str(error) or type(error).__name__
+            self._run.record.error = reason
+            self._run.save()
+            _tell_not_uploaded(self._run, reason)
+            raise
+        finally:
+            self._run.release()
+
+    def _write_subject_configs(self) -> Path:
+        configs = {
             self._subject_ids[subject.name]: subject.config.model_dump(mode="json")
             for subject in self._session.subjects()
         }
+        path = self._run.directory / SUBJECT_CONFIGS_ASSET
+        path.write_text(
+            json.dumps(configs, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return path
+
+
+def _record_run(
+    session: Session, *, target: CogMatrixTarget, title: str
+) -> RecordedRun:
+    """Write the started run's record, which no other process can then upload."""
+    try:
+        code = code_version(get_base_path())
+    except Exception as error:
+        raise CogmoteConfigError(
+            f"cannot record the run in CogMatrix: the experiment has no git "
+            f"version: {error}"
+        ) from error
+    if (
+        session.start_at is None
+        or session.data_path is None
+        or session.data_root is None
+    ):
+        raise RuntimeError("Session is not started")
+    record = UploadRecord(
+        target=target,
+        code=code,
+        started_at=milliseconds(session.start_at),
+        title=title,
+        notes=session.note or None,
+        data_root=session.data_root,
+        data_path=session.data_path,
+    )
+    name = str(session.data_path).replace("/", "-")
+    run = RecordedRun(get_cogmatrix_state_path() / name, record)
+    run.lock()
+    run.save()
+    return run
+
+
+def _tell_not_uploaded(run: RecordedRun, reason: str) -> None:
+    record = run.record
+    try:
+        notify(
+            f"{record.title} is not complete in CogMatrix",
+            f"{reason}\n\n"
+            f"Its data stays on the device:\n"
+            f"{record.data_root / record.data_path}\n"
+            f"{record.data_root / '<animal>' / record.data_path}\n\n"
+            f"Nothing uploads it by itself. Once the cause is fixed, run on the "
+            f"device, in {get_base_path()}:\n"
+            f"uv run mxbiflow upload {run.name}",
+            severity="critical",
+        )
+    except Exception:  # noqa: BLE001 - the failed step still shows it
+        logger.exception("cannot tell that the run was not uploaded")

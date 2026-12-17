@@ -59,11 +59,13 @@ class Finishing:
         self._screen.close()
 
 
-def finishing(game: Game) -> Finishing:
+def finishing() -> Finishing:
     """The run's :class:`Finishing`, opened by the first service that finishes."""
     run = active_run()
     if run.finishing is None:
-        run.finishing = Finishing(game)
+        if run.cogmote is None:
+            raise RuntimeError("only a run that opened Cogmote finishes its services")
+        run.finishing = Finishing(run.cogmote.game)
     return run.finishing
 
 

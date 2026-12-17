@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import Mock, patch
 from uuid import UUID
 
+from cogmatrix import CodeVersion, ExperimentSessionStatus
 from subjects import make_subject
 
 from mxbiflow import __main__ as cli
@@ -31,7 +32,7 @@ from mxbiflow.cogsoma import (
     start,
 )
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError, CameraVideo
-from mxbiflow.cogsoma.config.cogmote_config import CogMatrixTarget, CogmoteConfigError
+from mxbiflow.cogsoma.config.cogmote_config import CogMatrixTarget
 from mxbiflow.cogsoma.dto.remote import (
     CameraConfig,
     CogMatrixConfig,
@@ -72,6 +73,10 @@ REMOTE = RemoteConfig(
     ),
 )
 FROM_COGMOTE = RemoteConfiguration(session=SESSION, hardware=HARDWARE, remote=REMOTE)
+START = datetime(2026, 12, 16, 9, tzinfo=UTC)
+CODE = CodeVersion(
+    repository="https://git.example/task.git", revision="0" * 40, dirty=False
+)
 SNAPSHOT = Path("20261216/7/session.json")
 VIDEO = CameraVideo(
     segments=[],
@@ -102,7 +107,9 @@ class MainTests(unittest.TestCase):
         (self.data / SNAPSHOT).write_text("{}")
         self.session = Mock(
             config=SESSION,
+            start_at=START,
             end_at=None,
+            note="",
             session_id=7,
             data_root=self.data,
             data_path=SNAPSHOT.parent,
@@ -133,7 +140,8 @@ class MainTests(unittest.TestCase):
                 "run_end_screen": {},
                 "send_crash_report": {},
                 "notify": {},
-                "CogMatrixSync": {},
+                "RecordedRun": {},
+                "code_version": {"return_value": CODE},
                 "clear_trials": {},
                 "CameraRecording": {},
                 "export_with_progress": {},
@@ -145,7 +153,8 @@ class MainTests(unittest.TestCase):
                     patcher = patch.object(module, name, mock)
                     patcher.start()
                     self.addCleanup(patcher.stop)
-        self.sync = self.mocks["CogMatrixSync"].return_value
+        self.recorded = self.mocks["RecordedRun"].return_value
+        self.recorded.directory = self.data
         self.camera = self.mocks["CameraRecording"].return_value
         self.status = self.mocks["CogmoteStatus"].return_value
         self.reporter = self.mocks["StatusReporter"].return_value
@@ -188,7 +197,7 @@ class MainTests(unittest.TestCase):
                 cogmote = Cogmote(game, remote.cogmote)
                 if records:
                     cogmatrix = CogMatrix(
-                        game,
+                        game.session,
                         remote.cogmatrix,
                         title="rig-3 session 7",
                     )
@@ -215,6 +224,12 @@ class MainTests(unittest.TestCase):
     @property
     def progress(self) -> Progress:
         return self.mocks["StatusReporter"].call_args.args[0]
+
+    def assert_ended(self, status: ExperimentSessionStatus) -> None:
+        self.assertEqual(self.recorded.record.status, status)
+        start, end = self.recorded.upload.call_args_list
+        self.assertEqual(start.kwargs["attempts"], 1)
+        self.assertEqual(end.args, (self.progress,))
 
     def step_names(self) -> list[str]:
         return [now.step.name for now in self.progress.steps]
@@ -243,17 +258,18 @@ class RemoteRunTests(MainTests):
             self.mocks["TrialPublisher"].return_value
         )
         self.mocks["RemoteControl"].assert_called_once_with(self.game.commands)
-        self.sync.start.assert_called_once_with(
-            self.session,
-            target=CogMatrixTarget(
+        record = self.mocks["RecordedRun"].call_args.args[1]
+        self.assertEqual(
+            record.target,
+            CogMatrixTarget(
                 url="https://matrix.example/api/graphql",
                 operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
                 protocol_id=PROTOCOL,
                 repository_id=REPOSITORY,
                 subject_ids=(MIRA,),
             ),
-            title="rig-3 session 7",
         )
+        self.assertEqual((record.title, record.started_at), ("rig-3 session 7", START))
         # The configurations go back to cogmote first, then to CogMatrix (#307).
         self.assertEqual(
             self.step_names(),
@@ -267,14 +283,20 @@ class RemoteRunTests(MainTests):
         self.write_back.send.assert_called_once_with(
             self.write_back.configs.return_value
         )
-        self.sync.end.assert_called_once_with(
-            self.session,
-            files={"session.json": self.data / SNAPSHOT},
-            camera_video=None,
-            subject_configs={str(MIRA): SUBJECT.config.model_dump(mode="json")},
+        configs = self.data / "subject-configs.json"
+        self.assertEqual(
+            self.recorded.record.files,
+            {
+                "session.json": self.data / SNAPSHOT,
+                "subject-configs.json": configs,
+            },
         )
-        self.sync.upload.assert_called_once_with(self.progress)
-        self.sync.export.assert_not_called()
+        self.assertEqual(
+            json.loads(configs.read_text()),
+            {str(MIRA): SUBJECT.config.model_dump(mode="json")},
+        )
+        self.assert_ended(ExperimentSessionStatus.completed)
+        self.recorded.export.assert_not_called()
         self.status.publish_summary.assert_called_once_with(
             self.mocks["run_summary"].return_value
         )
@@ -338,7 +360,7 @@ class RemoteRunTests(MainTests):
 
         self.read.assert_not_called()
         self.status.run_started.assert_called_once_with(self.session)
-        self.sync.start.assert_called_once()
+        self.mocks["RecordedRun"].assert_called_once()
 
     def test_without_send_report_no_report_is_sent(self) -> None:
         self.read.return_value = with_remote(
@@ -357,7 +379,7 @@ class RemoteRunTests(MainTests):
         self.run_main()
 
         self.assert_failed("write_back", "not current")
-        self.sync.upload.assert_called_once()
+        self.assert_ended(ExperimentSessionStatus.completed)
         self.assert_failed("send_report", "offline")
         self.reporter.close.assert_called_once_with()
 
@@ -370,8 +392,8 @@ class RemoteRunTests(MainTests):
         self.camera.stop.assert_called_once_with(
             self.game.mxbiflow.trials, capture_latency=timedelta(milliseconds=40)
         )
-        self.assertEqual(self.sync.end.call_args.kwargs["camera_video"], "recorded")
-        self.sync.export.assert_called_once_with(self.progress)
+        self.assertEqual(self.recorded.record.camera_video, "recorded")
+        self.recorded.export.assert_called_once_with(self.progress)
         self.assertEqual(
             self.step_names()[-4:],
             ["export_recording", "end_session", "upload_results", "upload_recording"],
@@ -382,7 +404,7 @@ class UnrecordedRunTests(MainTests):
     def test_without_cogmatrix_no_session_is_created(self) -> None:
         self.run_main(records=False)
 
-        self.mocks["CogMatrixSync"].assert_not_called()
+        self.mocks["RecordedRun"].assert_not_called()
         self.assertEqual(self.step_names(), ["write_back", "send_report"])
 
     def test_the_camera_exports_into_the_data_directory(self) -> None:
@@ -440,7 +462,7 @@ class RefusedRunTests(MainTests):
 
         self.assert_refused("no pid")
 
-        self.sync.start.assert_not_called()
+        self.mocks["RecordedRun"].assert_not_called()
         self.mocks["StatusReporter"].assert_not_called()
 
     def assert_shown_failed(self, reason: str) -> None:
@@ -458,15 +480,19 @@ class RefusedRunTests(MainTests):
         self.assert_refused(reason)
 
         self.assert_shown_failed(reason)
-        self.mocks["CogMatrixSync"].assert_not_called()
+        self.mocks["RecordedRun"].assert_not_called()
 
     def test_a_run_cogmatrix_cannot_record(self) -> None:
-        self.sync.start.side_effect = CogmoteConfigError("no git version")
+        self.mocks["code_version"].side_effect = ValueError("not a repository")
+        reason = (
+            "cannot record the run in CogMatrix: the experiment has no git version: "
+            "not a repository"
+        )
 
-        self.assert_refused("no git version")
+        self.assert_refused(reason)
 
-        self.assert_shown_failed("no git version")
-        self.sync.end.assert_not_called()
+        self.assert_shown_failed(reason)
+        self.mocks["RecordedRun"].assert_not_called()
 
     def test_a_camera_that_cannot_record_ends_the_session(self) -> None:
         self.read.return_value = RECORDED
@@ -475,8 +501,7 @@ class RefusedRunTests(MainTests):
         self.assert_refused("MediaMTX refused")
 
         self.assert_shown_failed("MediaMTX refused")
-        self.sync.abort.assert_called_once_with(self.session)
-        self.sync.upload.assert_called_once_with(self.progress)
+        self.assert_ended(ExperimentSessionStatus.aborted)
 
 
 class CrashedRunTests(MainTests):
@@ -500,9 +525,7 @@ class CrashedRunTests(MainTests):
             error, self.session, device_name="rig-3"
         )
         self.session.end.assert_called_once_with()
-        self.sync.abort.assert_called_once_with(self.session)
-        self.sync.upload.assert_called_once_with(self.progress)
-        self.sync.end.assert_not_called()
+        self.assert_ended(ExperimentSessionStatus.aborted)
         self.mocks["export_with_progress"].assert_called_once_with(
             VIDEO, self.data / SNAPSHOT.parent / "camera", self.progress
         )
@@ -517,17 +540,14 @@ class CrashedRunTests(MainTests):
             self.run_main(finishes=False)
 
         self.mocks["send_crash_report"].assert_called_once()
-        self.sync.abort.assert_called_once_with(self.session)
-        self.sync.upload.assert_called_once_with(self.progress)
+        self.assert_ended(ExperimentSessionStatus.aborted)
         self.write_back.send.assert_not_called()
 
     def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:
         with self.assertRaisesRegex(RuntimeError, r"did not call cogmatrix\.finish"):
             self.run_main(finishes_cogmatrix=False)
 
-        self.sync.abort.assert_called_once_with(self.session)
-        self.sync.upload.assert_called_once_with(self.progress)
-        self.sync.end.assert_not_called()
+        self.assert_ended(ExperimentSessionStatus.aborted)
         self.assertEqual(
             self.step_names(),
             [
@@ -544,8 +564,7 @@ class CrashedRunTests(MainTests):
         with self.assertRaisesRegex(RuntimeError, "late"):
             self.run_main(after=Mock(side_effect=RuntimeError("late")))
 
-        self.sync.upload.assert_called_once()
-        self.sync.abort.assert_not_called()
+        self.assert_ended(ExperimentSessionStatus.completed)
         self.assertEqual(self.step_names()[-1], "run")
         self.reporter.close.assert_called_once_with()
 
@@ -581,7 +600,7 @@ class LocalRunTests(MainTests):
         for name in (
             "clear_trials",
             "CogmoteStatus",
-            "CogMatrixSync",
+            "RecordedRun",
             "CameraRecording",
             "StatusReporter",
             "notify",

@@ -1,0 +1,41 @@
+"""The names a run's files get in CogMatrix."""
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from ...models.session import Session
+from ...utils.logger import logger
+
+
+def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
+    """The existing files among ``paths``, in the data root, by asset name.
+
+    A directory stands for every file in it. The session already fixes the date and
+    number, so ``<animal>/<date>/<number>/<stage>/<file>`` is ``<animal>/<stage>/<file>``,
+    with ``/`` on every system.
+    """
+    if session.data_root is None or session.data_path is None:
+        raise RuntimeError("Session is not started")
+    run = session.data_path.parts
+    files: dict[str, Path] = {}
+    missing: list[str] = []
+    for path in paths:
+        if path.parts[:2] != run and path.parts[1:3] != run:
+            raise ValueError(
+                f"cannot upload {path}: it is not in this run's data, "
+                f"{session.data_path} or <animal>/{session.data_path}"
+            )
+        found = session.data_root / path
+        if found.is_dir():
+            members = sorted(p for p in found.rglob("*") if p.is_file())
+        else:
+            members = [found] if found.is_file() else []
+        if not members:
+            missing.append(str(path))
+        for file in members:
+            parts = file.relative_to(session.data_root).parts
+            at = 0 if parts[:2] == run else 1
+            files["/".join(parts[:at] + parts[at + 2 :])] = file
+    if missing:
+        logger.info("nothing to upload at %s", ", ".join(missing))
+    return files
