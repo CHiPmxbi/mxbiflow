@@ -10,6 +10,7 @@ The device shows idle, or failed when a step failed, once ``main`` has returned.
 from ..core.path import get_base_path
 from ..gameloop.game import Game
 from ..infra.progress import Progress, Step
+from ..models.session import Session
 from ..utils.systemd import notify_ready
 from .active_run import active_run
 from .config.cogmote_config import subject_ids
@@ -59,8 +60,8 @@ class Cogmote:
         game.on_end(self._ended)
 
     @property
-    def game(self) -> Game:
-        return self._game
+    def session(self) -> Session:
+        return self._game.session
 
     @property
     def device_name(self) -> str:
