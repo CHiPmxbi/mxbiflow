@@ -1,4 +1,4 @@
-"""What CogMatrix does not know of a recorded session: where its data is on the rig."""
+"""What CogMatrix does not know of a pending session: where its data is on the rig."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,7 +10,7 @@ from ...core.path import get_internal_state_path
 from ..camera.mediamtx import CameraVideo
 
 LOCAL_DATA = "mxbiflow.json"
-"""Its file, next to the record of ``cogmatrix.recorded_session``."""
+"""Its file, next to the record of ``cogmatrix.pending_session``."""
 
 
 def get_cogmatrix_state_path() -> Path:

@@ -1,6 +1,6 @@
 """Export a camera recording to standard MP4 files.
 
-:func:`export_recording` asks MediaMTX's playback server for one MP4 per recorded
+:func:`export_video` asks MediaMTX's playback server for one MP4 per recorded
 timespan, without re-encoding, and writes its WebVTT subtitles (:mod:`.subtitles`). A
 file is named by the time of its first frame, like a segment.
 
@@ -46,8 +46,8 @@ class _Part:
     file: Path
 
 
-def export_recording(
-    recorded: CameraVideo,
+def export_video(
+    video: CameraVideo,
     directory: Path,
     *,
     http: httpx.Client | None = None,
@@ -62,7 +62,7 @@ def export_recording(
     retry starts over, so what an earlier attempt left in ``directory`` is removed.
     """
     _empty(directory)
-    segments = _existing(recorded.segments)
+    segments = _existing(video.segments)
     if not segments:
         return
     size = sum(segment.stat().st_size for segment in segments)
@@ -72,7 +72,7 @@ def export_recording(
         http = httpx.Client(base_url=MEDIAMTX_PLAYBACK, timeout=_EXPORT_TIMEOUT)
     try:
         with http as client:
-            spans = _timespans(client, path, start, recorded.stopped)
+            spans = _timespans(client, path, start, video.stopped)
             parts = _plan_parts(spans, size, directory)
             written = 0
             for part in parts:
@@ -88,8 +88,8 @@ def export_recording(
         raise
     write_subtitles(
         [part.file for part in parts],
-        recorded.captions,
-        capture_latency=recorded.capture_latency,
+        video.captions,
+        capture_latency=video.capture_latency,
     )
     _sync_names(directory)
 

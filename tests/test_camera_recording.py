@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 
 from mxbiflow.cogsoma.camera.captions import Caption
-from mxbiflow.cogsoma.camera.export import ExportError, export_recording
+from mxbiflow.cogsoma.camera.export import ExportError, export_video
 from mxbiflow.cogsoma.camera.mediamtx import (
     CameraRecording,
     CameraStartError,
@@ -73,7 +73,7 @@ class CameraRecordingTests(unittest.TestCase):
 
         recording.start()
         new = self.segment(datetime.now().astimezone())
-        recorded = recording.stop(
+        video = recording.stop(
             [caption(datetime.now().astimezone(), 1)],
             capture_latency=timedelta(milliseconds=40),
         )
@@ -85,10 +85,10 @@ class CameraRecordingTests(unittest.TestCase):
                 ("PATCH", "/v3/config/paths/patch/live", {"record": False}),
             ],
         )
-        assert recorded is not None
-        self.assertEqual(recorded.segments, [new])
-        self.assertEqual(len(recorded.captions), 1)
-        self.assertEqual(recorded.capture_latency, timedelta(milliseconds=40))
+        assert video is not None
+        self.assertEqual(video.segments, [new])
+        self.assertEqual(len(video.captions), 1)
+        self.assertEqual(video.capture_latency, timedelta(milliseconds=40))
         self.assertTrue(old.is_file())
 
     def test_waits_until_the_last_segment_is_finished(self) -> None:
@@ -104,12 +104,12 @@ class CameraRecordingTests(unittest.TestCase):
             last.write_bytes(fmp4(duration=0 if len(waits) < 3 else 1000))
 
         with patch("mxbiflow.cogsoma.camera.mediamtx.time.sleep", mediamtx_writes):
-            recorded = recording.stop([], capture_latency=timedelta())
+            video = recording.stop([], capture_latency=timedelta())
 
         self.assertEqual(len(waits), 3)
-        assert recorded is not None
-        self.assertEqual(recorded.segments[0], first)
-        self.assertEqual(len(recorded.segments), 4)
+        assert video is not None
+        self.assertEqual(video.segments[0], first)
+        self.assertEqual(len(video.segments), 4)
 
     def test_an_unfinished_segment_is_told_and_returned(self) -> None:
         recording = self.recording(MediaMTX())
@@ -121,10 +121,10 @@ class CameraRecordingTests(unittest.TestCase):
             patch("mxbiflow.cogsoma.camera.mediamtx._FINISH_LIMIT_S", 0.1),
             self.assertLogs("mxbiflow.cogsoma.camera.mediamtx", "WARNING"),
         ):
-            recorded = recording.stop([], capture_latency=timedelta())
+            video = recording.stop([], capture_latency=timedelta())
 
-        assert recorded is not None
-        self.assertEqual(recorded.segments, [segment])
+        assert video is not None
+        self.assertEqual(video.segments, [segment])
 
     def test_a_refused_start_raises(self) -> None:
         mediamtx = MediaMTX(status=500)
@@ -169,7 +169,7 @@ class ExportTests(unittest.TestCase):
         self.exports = root / "exports"
         self.start = local(2026, 10, 27, 9).isoformat()
 
-    def recorded(self, captions: list[Caption] | None = None) -> CameraVideo:
+    def video(self, captions: list[Caption] | None = None) -> CameraVideo:
         return CameraVideo(
             segments=[self.segment],
             stopped=local(2026, 10, 27, 10),
@@ -180,8 +180,8 @@ class ExportTests(unittest.TestCase):
     def export(self, playback: Playback) -> list[int]:
         """Run the export to its end and return what it yielded."""
         return list(
-            export_recording(
-                self.recorded(
+            export_video(
+                self.video(
                     [
                         caption(local(2026, 10, 27, 9, 0, 1), 1),
                         caption(local(2026, 10, 27, 9, 30, 2), 2),
@@ -286,8 +286,8 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ExportError, "playback.*connection refused"):
             list(
-                export_recording(
-                    self.recorded(),
+                export_video(
+                    self.video(),
                     self.exports,
                     http=httpx.Client(
                         base_url="http://playback",
