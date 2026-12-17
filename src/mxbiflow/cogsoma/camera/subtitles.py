@@ -1,7 +1,6 @@
-"""Subtitles of a camera recording (#197), which show the trials.
+"""Subtitles of a camera recording, which show the trials.
 
-Captions are stamped when a trial is published and a video is named by its start, both
-from the rig's clock, so no cross-device sync is needed. The start is when MediaMTX
+Captions and the start of a video have the rig's clock. The start is when MediaMTX
 received the first frame, which the camera captured ``capture_latency`` earlier: a
 caption at ``t`` is at ``t - (start - latency)`` in the video.
 """

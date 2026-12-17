@@ -1,4 +1,4 @@
-"""Why a run does not start (#309)."""
+"""Why a run does not start."""
 
 from pydantic import ValidationError
 
@@ -10,8 +10,7 @@ class RunRefused(Exception):
 def reasons(error: Exception) -> list[str]:
     """Why ``error`` refuses a configuration, one reason for each field it names.
 
-    Pydantic's message and the field's path; its own text adds the input and a link,
-    too long for the operators who read why a run does not start.
+    A reason is the field's path and pydantic's message.
     """
     if not isinstance(error, ValidationError):
         return [str(error)]

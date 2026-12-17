@@ -1,10 +1,8 @@
-"""Keep the wizard's dialogs inside the rig's small screen (#320).
+"""Keep the wizard's dialogs inside the rig's small screen.
 
-The rigs' screen is 1024x600 (:class:`~mxbiflow.driver.MXBIModel`'s default
-``screen_size``). A dialog puts its groups in a :class:`ContentScrollArea` and
-calls :func:`fit_to_screen` when shown: it is as large as its content, at most
-the screen's available area, and the groups scroll when they do not fit, while
-the messages and buttons stay visible.
+A dialog puts its groups in a :class:`ContentScrollArea` and calls :func:`fit_to_screen`
+when shown: it is as large as its content, at most the screen's available area, and the
+groups scroll when they do not fit, while the messages and buttons stay visible.
 """
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt

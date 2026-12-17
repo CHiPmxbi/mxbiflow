@@ -1,4 +1,4 @@
-"""How far a list of steps is. It does not know who shows it."""
+"""How far a list of steps is."""
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager

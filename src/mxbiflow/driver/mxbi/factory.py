@@ -34,7 +34,7 @@ else:
 
 
 class MXBIModel(BaseModel):
-    """The rig hardware; the device name in cogmote identifies the rig."""
+    """The rig hardware."""
 
     screen_size: tuple[int, int] = Field(default=(1024, 600), title="Screen size")
     rewarders: list[RewarderModel] = Field(default_factory=list, title="Rewarders")

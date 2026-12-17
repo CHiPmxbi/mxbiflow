@@ -1,8 +1,7 @@
-"""The experiment manifest, as cogmote reads it (CHiPmxbi/mxbiflow#201).
+"""The experiment manifest, as cogmote reads it.
 
-Serialize it ``by_alias``: a schema is ``schema`` in JSON and ``config_schema`` here, since
-pydantic models have a ``schema`` method. Schemas and templates stay JSON objects; their
-content is the experiment's.
+Serialize it ``by_alias``: a schema is ``schema`` in JSON and ``config_schema`` here.
+Schemas and templates are JSON objects; their content is the experiment's.
 """
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue

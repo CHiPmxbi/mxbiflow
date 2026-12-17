@@ -1,8 +1,6 @@
 """Crash reports sent through cogmoteGO notifications.
 
-Produces a plain-text report for a raised exception, ending with as much
-of the log tail as fits, so host applications can notify the device's
-subscribers without duplicating context gathering.
+A plain-text report for a raised exception, ending with as much of the log tail as fits.
 """
 
 import json

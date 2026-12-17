@@ -15,7 +15,7 @@ from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY
 class Scene(ABC):
     # The levels of a stage whose config.json has no level table.
     level_table: ClassVar[dict[str, list[int]]] = {}
-    # Shown in cogmote and the experiment manifest (CHiPmxbi/mxbiflow#201).
+    # How the stage is shown to people.
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
     # The stage configuration model and its config.json, the default template.
@@ -26,8 +26,8 @@ class Scene(ABC):
     def template(cls) -> dict[str, Any] | None:
         """Return the default in the stage's ``config.json``, ``None`` without one.
 
-        Raises ``ValueError`` for a file with other entries: a subject's own
-        defaults belong in its ``SubjectConfig.stages`` (#307).
+        Raises ``ValueError`` for a file with other entries: a subject's own defaults
+        belong in its ``SubjectConfig.stages``.
         """
         if cls.config_template is None:
             return None
@@ -69,9 +69,9 @@ class Scene(ABC):
         """Return this run's stage configuration document.
 
         It maps ``"default"`` to :meth:`config_default` and each animal with own
-        defaults for this stage to them (#307), as they are now:
-        :meth:`~mxbiflow.models.session.Session.set_stage_config` changes them.
-        Pass it to :func:`~mxbiflow.models.stage_config.for_animal`.
+        defaults for this stage to them, as they are now:
+        :meth:`~mxbiflow.models.session.Session.set_stage_config` changes them. Pass it
+        to :func:`~mxbiflow.models.stage_config.for_animal`.
         """
         from ..core.context import get_mxbiflow
 

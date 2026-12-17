@@ -34,7 +34,7 @@ TEMPLATE: dict[str, Any] = {
     "Apollo": {"levels": [{"id": 2, "target_size": 0.35}]},
 }
 # A stage's config.json holds the default only; an animal's own defaults are in
-# its SubjectConfig.stages (#307).
+# its SubjectConfig.stages.
 STAGE_TEMPLATE: dict[str, Any] = {"default": TEMPLATE["default"]}
 
 

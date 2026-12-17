@@ -40,9 +40,8 @@ DEVICE_CHECK_MS = 1000
 class MXBIPanel(QDialog):
     """The device panel, the wizard's first: the rig hardware.
 
-    With a ``rig`` it shows who is signed in and lets the operator sign in and
-    out (#318); signed in, it reads and saves cogmote's hardware preset instead
-    of ``config/run.json``. Without one it uses the file only.
+    With a ``rig`` it lets the operator sign in and out and uses the rig's source,
+    without one ``config/run.json``.
     """
 
     _REWARDER_CARD_FACTORIES: ClassVar[dict[str, type[QWidget]]] = {
@@ -87,7 +86,7 @@ class MXBIPanel(QDialog):
 
         self._layout_main = QVBoxLayout(self)
 
-        # One line, so the panel fits the rig's 1024x600 screen (#320).
+        # One line, so the panel fits the rig's 1024x600 screen.
         self.group_operator = QWidget(self)
         operator_layout = QHBoxLayout(self.group_operator)
         operator_layout.setContentsMargins(0, 0, 0, 0)
@@ -181,7 +180,7 @@ class MXBIPanel(QDialog):
         self._check_devices()
 
     def _check_devices(self) -> None:
-        """Refuse to continue while an enabled device is missing (#345)."""
+        """Refuse to continue while an enabled device is missing."""
         problems = self.rewarders_group.problems() + self.detectors_group.problems()
         self.label_devices.setText("\n".join(problems))
         self.label_devices.setVisible(bool(problems))

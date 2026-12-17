@@ -1,11 +1,9 @@
-"""Write the subjects' configurations back to cogmote when a run completes (#307).
+"""Write the subjects' configurations back to cogmote when a run completes.
 
-A subject's configuration is where its next run starts: the stage, the level and
-per stage its own defaults (:class:`~mxbiflow.models.subject.SubjectConfig`).
-Only cogmote stores it (cagelab/cogmote#615). A completed run sends every
-subject's configuration through cogmoteGO's ``PUT /subjects`` to the
-configuration it started with; the last write wins. An aborted or crashed run
-writes nothing back, so the next run starts where this one did.
+A subject's configuration is where its next run starts: the stage, the level and per
+stage its own defaults (:class:`~mxbiflow.models.subject.SubjectConfig`). A completed
+run sends every subject's configuration through cogmoteGO's ``PUT /subjects`` to the
+configuration it started with. An aborted or crashed run writes nothing back.
 """
 
 from collections.abc import Mapping

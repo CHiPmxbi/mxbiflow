@@ -6,8 +6,8 @@ entry point group, for example in its ``pyproject.toml``::
     [project.entry-points."mxbiflow.eyetrackers"]
     mx_eye = "mxbiflow_mx_eye:PLUGIN"
 
-mxbiflow keeps the interface and the mock tracker; real backends and their SDKs live in the
-plugin packages, so experiments without a tracker never install them.
+mxbiflow has the interface and the mock tracker; real backends and their SDKs are in the
+plugin packages.
 """
 
 from collections.abc import Callable

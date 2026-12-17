@@ -1,4 +1,4 @@
-"""The core does not import the CogSoma integration (#301).
+"""The core does not import the CogSoma integration.
 
 Everything that talks to cogmote, cogmoteGO or CogMatrix is in
 ``mxbiflow.cogsoma``: the layer between the framework and the libraries that talk to them,

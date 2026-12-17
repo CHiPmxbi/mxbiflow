@@ -1,9 +1,8 @@
 """The steps that give CogMatrix a session, with their progress.
 
-The end of a run (:mod:`.service`) and the command for what failed there
-(:mod:`.upload_command`) do the same steps. The requests are those of
-:class:`cogmatrix.recorded_session.RecordedSession`, which skips what is done; what is
-here is mxbiflow's: the camera recording and the progress.
+The end of a run (:mod:`.service`) and :mod:`.upload_command` do the same steps.
+:class:`cogmatrix.recorded_session.RecordedSession` does the requests and skips what is
+done; this module adds the camera recording and the progress.
 """
 
 from cogmatrix.recorded_session import RecordedSession
@@ -45,7 +44,7 @@ def complete_aborted(recorded: RecordedSession, progress: Progress) -> None:
 def export_camera_video(
     recorded: RecordedSession, local: LocalData, progress: Progress
 ) -> None:
-    """Export the camera video to standard MP4 next to the record (#245).
+    """Export the camera video to standard MP4 next to the record.
 
     Raises with the segments untouched; another export starts over.
     """

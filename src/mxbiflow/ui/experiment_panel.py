@@ -46,9 +46,8 @@ def _configured_levels(config: SessionConfig) -> StageLevelTables:
 class ExperimentPanel(QDialog):
     """The experiment panel, the wizard's second: the run settings and the animals.
 
-    With a ``rig`` it uses the rig's source: cogmote once the operator signed in
-    on the device panel (#318), who is then the experimenter. Without one it
-    uses ``config/run.json`` and ``db.json`` only.
+    With a ``rig`` it uses the rig's source, without one ``config/run.json`` and
+    ``db.json``.
     """
 
     def __init__(self, scene_manager: SceneManager, rig: Rig | None = None) -> None:
@@ -68,7 +67,7 @@ class ExperimentPanel(QDialog):
         self.label_operator.setVisible(rig is not None)
         self._layout_main.addWidget(self.label_operator)
 
-        # The groups scroll when the rig's screen is too small for them (#320).
+        # The groups scroll when the rig's screen is too small for them.
         content = QWidget(self)
         self._layout_groups = QVBoxLayout(content)
         self._layout_groups.setContentsMargins(0, 0, 0, 0)

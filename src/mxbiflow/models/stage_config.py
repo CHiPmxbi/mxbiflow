@@ -1,12 +1,10 @@
-"""Stage configurations: fixed fields plus a level table (CHiPmxbi/mxbiflow#201).
+"""Stage configurations: fixed fields plus a level table.
 
-A stage's ``config.json`` maps ``"default"`` to the stage configuration. An
-animal's own defaults, its ``SubjectConfig.stages`` entry for the stage (#307),
-hold only the fields that differ from the default and are merged over it before
-pydantic validates the result. ``levels``, the level table, is a list of rows
-with an ``id``; own defaults name only the rows they change, and rows merge by
-``id`` (#340). Every other list is replaced as a whole. cogmote edits the
-configuration as JSON, with the stage's schema from the manifest as help (#343).
+A stage's ``config.json`` maps ``"default"`` to the stage configuration. An animal's own
+defaults, its ``SubjectConfig.stages`` entry for the stage, hold only the fields that
+differ from the default and are merged over it before pydantic validates the result.
+``levels``, the level table, is a list of rows with an ``id``; own defaults name only
+the rows they change, and rows merge by ``id``. Every other list is replaced as a whole.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -151,7 +149,7 @@ def _changed_rows(
 
 @dataclass(frozen=True)
 class StageDefinition:
-    """What a run needs to change a stage's configuration for an animal (#307).
+    """What a run needs to change a stage's configuration for an animal.
 
     ``default`` returns the stage default, as the run's configuration gives it.
     """

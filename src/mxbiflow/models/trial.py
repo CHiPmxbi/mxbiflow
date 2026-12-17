@@ -25,11 +25,7 @@ COLUMN: dict[str, JsonValue] = {COLUMN_MARKER: True}
 def split_record(
     record: BaseModel,
 ) -> tuple[AnimalBaseInfo | None, dict[str, JsonValue]]:
-    """Split ``record`` into its ``AnimalBaseInfo``, if any, and the rest as JSON.
-
-    The base info is the animal's state when the trial started, so it is the
-    event's context rather than the state after settlement (a level up).
-    """
+    """Split ``record`` into its ``AnimalBaseInfo``, if any, and the rest as JSON."""
     exclude = {
         name
         for name, field in type(record).model_fields.items()
@@ -66,7 +62,7 @@ def model_of(annotation: Any) -> type[BaseModel] | None:
 
 @dataclass(frozen=True)
 class TrialMark:
-    """A finished trial for the subtitles, stamped with the rig's clock."""
+    """A finished trial, stamped with the rig's clock."""
 
     at: datetime
     animal: str
@@ -74,11 +70,3 @@ class TrialMark:
     level: int
     trial_id: int
     correct: bool | None
-
-    @property
-    def text(self) -> str:
-        result = {True: "correct", False: "incorrect", None: "-"}[self.correct]
-        return (
-            f"trial {self.trial_id} | {self.animal} | "
-            f"{self.stage}@{self.level} | {result}"
-        )

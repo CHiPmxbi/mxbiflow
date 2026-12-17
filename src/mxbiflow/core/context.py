@@ -81,14 +81,11 @@ class MXBIFlow:
     ) -> None:
         """Report a finished trial of the current animal.
 
-        Counts it in the run summary and gives it to the trial publisher, if the
-        run has one (:meth:`set_trial_publisher`). Call it
-        once per trial; ``correct=None`` leaves the trial out of accuracy.
-        Pass the record model, not its dump: its ``AnimalBaseInfo`` becomes the
-        event's context and its fields the table's schema hint
-        (:mod:`mxbiflow.models.trial`). It also gives the subtitle's level and
-        trial, so a level-up trial shows the level it started with; without it
-        they come from the session.
+        Counts it in the run summary and gives it to the trial publisher, if the run has
+        one (:meth:`set_trial_publisher`). Call it once per trial; ``correct=None``
+        leaves the trial out of accuracy. Pass the record model, not its dump: its
+        ``AnimalBaseInfo`` has the level and the trial number the trial started with.
+        Without it they come from the session.
         """
         animal = self._session.require_current_animal()
         stage = animal.current_stage

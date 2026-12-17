@@ -1,12 +1,10 @@
-"""The experiment manifest that ``main.py --manifest`` prints (CHiPmxbi/mxbiflow#201).
+"""The experiment manifest that ``main.py --manifest`` prints.
 
 It describes what cogmote needs of an installed experiment: its framework, the JSON
 Schemas of a configuration's ``session``, ``hardware`` and ``remote``
-(:class:`~mxbiflow.cogsoma.dto.remote.RemoteConfiguration`), and its stages in registration
-order with titles, levels, configuration schema and template, the default in
-``config.json``. The
-schemas are pydantic's, as they are. It is written at deploy time, so building it
-touches no window, hardware or run.
+(:class:`~mxbiflow.cogsoma.dto.remote.RemoteConfiguration`), and its stages in
+registration order with titles, levels, configuration schema and template, the default
+in ``config.json``. Building it touches no window, hardware or run.
 """
 
 import tomllib

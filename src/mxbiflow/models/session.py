@@ -39,9 +39,8 @@ MAX_FPS_LIMIT = 1000
 class SessionConfig(BaseModel):
     """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
 
-    It is all the game loop needs. Where it came from and where the data goes are
-    not here (#350). An editor offers a picker for the fields that carry a marker
-    of :mod:`mxbiflow.models.schema`.
+    It is all the game loop needs. An editor can offer a picker for the fields that
+    carry a marker of :mod:`mxbiflow.models.schema`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -177,8 +176,7 @@ def _atomic_write(path: Path, text: str) -> None:
 class RuntimeStateStore:
     """Counts the sessions of a day in the file ``path``.
 
-    An unreadable file raises :class:`~mxbiflow.errors.RunRefused`: counting from 1
-    again would repeat the numbers of the day's earlier runs.
+    Raises :class:`~mxbiflow.errors.RunRefused` for a file it cannot read.
     """
 
     path: Path
@@ -366,13 +364,12 @@ class Session(BaseModel):
         animal: str | None = None,
         stage: str | None = None,
     ) -> None:
-        """Change the animal's configuration of the stage, the current ones by default (#307).
+        """Change the animal's configuration of the stage, the current ones by default.
 
-        The animal keeps the fields of ``new_config`` that differ from the stage
-        default as its own defaults for the stage; a completed run writes them back.
-        Raises ``ValueError`` for a stage without a configuration model or values that
-        do not fit it, and
-        ``TypeError`` unless ``new_config`` is an instance of the stage's model.
+        The animal keeps the fields of ``new_config`` that differ from the stage default
+        as its own defaults for the stage. Raises ``ValueError`` for a stage without a
+        configuration model or values that do not fit it, and ``TypeError`` unless
+        ``new_config`` is an instance of the stage's model.
         """
         state = self._resolve_animal(animal)
         name = state.current_stage_name if stage is None else stage
@@ -435,8 +432,7 @@ class Session(BaseModel):
         """Give the run its number and its place under ``data_root``.
 
         Raises :class:`~mxbiflow.errors.RunRefused` when an earlier run has the same
-        date and number, as after its counter was lost: the records of both would
-        end up in the same files.
+        date and number.
         """
         if self.state.start_at is not None:
             raise RuntimeError("Session is already started")

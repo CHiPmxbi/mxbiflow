@@ -1,13 +1,11 @@
-"""Record the rig camera during a session (#195).
+"""Record the rig camera during a session with MediaMTX.
 
-MediaMTX serves the camera on path ``live`` and already encodes it for
-live viewing, so recording only remuxes to disk. Recording is switched on for
-the session through MediaMTX's local API and off at its end. MediaMTX writes
-fragmented MP4, which keeps all but the last second after a crash; after the
-session :mod:`.export` makes standard MP4 files of it.
+Recording is switched on for the session through MediaMTX's local API, on path ``live``,
+and off at its end. MediaMTX writes fragmented MP4, which keeps all but the last second
+after a crash; :mod:`.export` makes standard MP4 files of it.
 
-Segment names carry the segment start (``recordPath`` ends in
-``%Y-%m-%d_%H-%M-%S-%f``, local time).
+Segment names carry the segment start (``recordPath`` ends in ``%Y-%m-%d_%H-%M-%S-%f``,
+local time).
 """
 
 import logging

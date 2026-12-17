@@ -48,8 +48,7 @@ class BaseConfig(QGroupBox):
         return self._spin_auto_accept.value()
 
     def load_from_model(self, model: MXBIModel) -> None:
-        # The list is only what the display reports; another size runs too, so it
-        # is kept and marked, not refused.
+        # A size the display does not report is kept and marked.
         size = model.screen_size
         sizes = [
             self._combo_screen.itemData(i) for i in range(self._combo_screen.count())

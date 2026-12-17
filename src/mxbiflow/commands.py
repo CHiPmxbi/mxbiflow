@@ -1,11 +1,9 @@
-"""Remote commands described with pydantic and run from cogmote.
+"""Commands that reach a run from outside the rig, described with pydantic.
 
-Each command has a name, a title for its button, an optional description,
-whether to confirm, and a params model. The registry validates and dispatches
-the commands it is given through a discriminated union;
-:mod:`mxbiflow.cogsoma.cogmote.remote_control` describes them to cogmote, which
-renders the controls. mxbiflow's built-in commands and an
-experiment's own are registered the same way. See ``docs/remote-control.md``.
+Each command has a name, a title for its button, an optional description, whether to
+confirm, and a params model. The registry validates the commands it is given and runs
+them. mxbiflow's built-in commands and an experiment's own are registered the same way.
+See ``docs/remote-control.md``.
 """
 
 from collections.abc import Callable, Iterable
@@ -32,7 +30,7 @@ class NoParams(BaseModel):
 
 
 class Reply(BaseModel):
-    """What a command returns to cogmote: ``{ok, message?, data?}``."""
+    """What a command answers."""
 
     ok: bool = True
     message: str | None = None

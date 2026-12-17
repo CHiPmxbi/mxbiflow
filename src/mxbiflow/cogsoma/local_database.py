@@ -1,9 +1,8 @@
-"""``db.json`` as the rig's copy of the animals in CogMatrix.
+"""``db.json``, the rig's copy of the animals in CogMatrix.
 
-The database is where animals come from. A run started without it, such as on a test
-machine offline, takes them from ``db.json``, which is updated whenever the rig sees
-them: from the configuration of a run from cogmote, and from CogMatrix's subjects
-while an operator is signed in at the rig.
+A run started offline takes its animals from it. It is updated from the configuration of
+a run from cogmote, and from CogMatrix's subjects while an operator is signed in at the
+rig.
 """
 
 from collections.abc import Mapping
@@ -20,8 +19,7 @@ def update_local_database(
     """Add ``animals``, RFID tags by name, and ``experimenter`` to ``db.json``.
 
     An animal replaces those with its name or its tag; all others stay. A file that
-    cannot be read or written is logged and left alone, because nothing but a later
-    local run needs it.
+    cannot be read or written is logged and left alone.
     """
     try:
         store = ConfigStore(get_database_path(), MXBIDatabase)

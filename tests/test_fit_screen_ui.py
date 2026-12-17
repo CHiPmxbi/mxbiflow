@@ -1,4 +1,4 @@
-"""Dialogs stay inside the screen and scroll their groups (#320)."""
+"""Dialogs stay inside the screen and scroll their groups."""
 
 import os
 import unittest

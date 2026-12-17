@@ -1,17 +1,13 @@
-"""A run started by hand at the rig: offline, or connected once the operator signs in (#318).
+"""A run started by hand at the rig: offline, or connected once the operator signs in.
 
-The wizard's device and experiment panels open offline, on the experiment's own
-file. The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs
-the operator's CogID sign-in and keeps the tokens, and the dialog shows its
-code and URL, as text and as a QR code. Signed in, both panels read the device's
-configuration from cogmote and save it there as the operator
-(:class:`CogmotePanelSource`), and the run is a run from cogmote. A sign-in
-cogmoteGO already holds when the panels open counts: whoever does not want it
-signs out.
+The wizard's device and experiment panels open offline, on the experiment's own file.
+The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs the operator's
+CogID sign-in and keeps the tokens, and the dialog shows its code and URL, as text and
+as a QR code. Signed in, both panels read the device's configuration from cogmote and
+save it there as the operator (:class:`CogmotePanelSource`), and the run is a run from
+cogmote. A sign-in cogmoteGO already holds when the panels open counts.
 
-Every save, also one with no change, makes the operator the one cogmote creates
-the run's CogMatrix session for, so the person signed in when the run starts is
-its operator and experimenter.
+cogmote creates the run's CogMatrix session for the operator of the last save.
 """
 
 import io

@@ -1,14 +1,12 @@
-"""Export a camera recording to standard MP4 files (#245).
+"""Export a camera recording to standard MP4 files.
 
-MediaMTX's fragmented MP4 has no index, so a browser walks every fragment to open
-it. :func:`export_recording` asks MediaMTX's playback server for standard MP4,
-without re-encoding, one file per recorded timespan with its WebVTT subtitles
-(:mod:`.subtitles`). An export starts at the first frame
-of its timespan and is named like a segment, by its own start.
+:func:`export_recording` asks MediaMTX's playback server for one MP4 per recorded
+timespan, without re-encoding, and writes its WebVTT subtitles (:mod:`.subtitles`). A
+file is named by the time of its first frame, like a segment.
 
-MediaMTX writes MP4 sizes and offsets in 32 bits, so a file over 4 GiB comes out
-corrupt while the request succeeds. A long timespan is split by its bitrate into
-files below ``_MP4_LIMIT``, and every export is checked before it gets its name.
+MediaMTX writes MP4 sizes and offsets in 32 bits, so a file over 4 GiB would be corrupt.
+A long timespan is split by its bitrate into files below ``_MP4_LIMIT``, and every file
+is checked before it gets its name.
 """
 
 import logging

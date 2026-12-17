@@ -1,4 +1,4 @@
-"""The wizard's panels signed in at the rig, against a fake cogmoteGO (#318)."""
+"""The wizard's panels signed in at the rig, against a fake cogmoteGO."""
 
 import copy
 import json

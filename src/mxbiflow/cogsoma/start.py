@@ -1,11 +1,10 @@
-"""How a run starts: its flags and where its configuration comes from (#350).
+"""How a run starts: its flags and where its configuration comes from.
 
-``main.py --config <path>`` takes the whole configuration from a file, as cogmote
-starts a run. Without it the wizard opens
-(:func:`~mxbiflow.cogsoma.rig.run_rig_wizard`, #318): offline the panels use the
-experiment's own ``config/run.json``, and once the operator signs in, cogmote's
-configuration. Every run leaves its configuration in ``config/run.json``
-(:meth:`~mxbiflow.gameloop.game.Game.play`).
+``main.py --config <path>`` takes the whole configuration from a file, as cogmote starts
+a run. Without it the wizard opens (:func:`~mxbiflow.cogsoma.rig.run_rig_wizard`):
+offline the panels use the experiment's own ``config/run.json``, and once the operator
+signs in, cogmote's configuration. Every run leaves its configuration in
+``config/run.json`` (:meth:`~mxbiflow.gameloop.game.Game.play`).
 """
 
 from collections.abc import Sequence
