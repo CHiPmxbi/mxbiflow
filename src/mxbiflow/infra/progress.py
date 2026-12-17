@@ -1,9 +1,11 @@
 """How far a list of steps is. It does not know who shows it."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from threading import Lock
 from typing import Literal
+
+from ..utils.logger import logger
 
 
 @dataclass(frozen=True)
@@ -31,27 +33,46 @@ class StepProgress:
 class Progress:
     """The steps in order, each with its state.
 
-    The thread that runs the steps updates them; :attr:`steps` may be read from any.
+    Whoever shows them is told of every change (:meth:`on_change`) and reads
+    :attr:`steps`.
     """
 
     def __init__(self) -> None:
-        self._lock = Lock()
         self._steps: list[StepProgress] = []
         self._listeners: list[Callable[[], None]] = []
 
     @property
     def steps(self) -> tuple[StepProgress, ...]:
-        with self._lock:
-            return tuple(self._steps)
+        return tuple(self._steps)
 
     def on_change(self, listener: Callable[[], None]) -> None:
-        """Call ``listener`` after every change, on the thread that made it."""
+        """Call ``listener`` after every change. The step waits for it, and an
+        error it raises would fail the step."""
         self._listeners.append(listener)
+
+    @contextmanager
+    def step(self, *steps: Step) -> Iterator[None]:
+        """Show ``steps`` while the ``with`` block does them.
+
+        The first is running from the start. The block may mark them itself; the ones
+        it leaves open are done when it ends. When it raises, they are failed and the
+        program goes on after the block.
+        """
+        self.add(steps)
+        self.start(steps[0])
+        try:
+            yield
+        except Exception as error:  # noqa: BLE001 - shown as a failed step
+            logger.exception("failed: %s", ", ".join(step.label for step in steps))
+            self.fail(steps, str(error) or type(error).__name__)
+        else:
+            for now in self.steps:
+                if now.step in steps and now.state in ("waiting", "running"):
+                    self.done(now.step)
 
     def add(self, steps: Iterable[Step]) -> None:
         """Append ``steps``, waiting."""
-        with self._lock:
-            self._steps.extend(StepProgress(step) for step in steps)
+        self._steps.extend(StepProgress(step) for step in steps)
         self._changed()
 
     def start(
@@ -59,11 +80,10 @@ class Progress:
     ) -> None:
         """Mark ``step`` running; one that was not added before is appended."""
         started = StepProgress(step, state="running", total=total, in_bytes=in_bytes)
-        with self._lock:
-            if (index := self._find(step)) is None:
-                self._steps.append(started)
-            else:
-                self._steps[index] = started
+        if (index := self._find(step)) is None:
+            self._steps.append(started)
+        else:
+            self._steps[index] = started
         self._changed()
 
     def advance(self, step: Step, done: float) -> None:
@@ -75,13 +95,12 @@ class Progress:
     def fail(self, steps: Iterable[Step], reason: str) -> None:
         """Mark those of ``steps`` that are listed and not done as failed."""
         wanted = set(steps)
-        with self._lock:
-            self._steps = [
-                replace(now, state="failed", reason=reason)
-                if now.step in wanted and now.state != "done"
-                else now
-                for now in self._steps
-            ]
+        self._steps = [
+            replace(now, state="failed", reason=reason)
+            if now.step in wanted and now.state != "done"
+            else now
+            for now in self._steps
+        ]
         self._changed()
 
     def _find(self, step: Step) -> int | None:
@@ -90,11 +109,10 @@ class Progress:
     def _update(
         self, step: Step, change: Callable[[StepProgress], StepProgress]
     ) -> None:
-        with self._lock:
-            index = self._find(step)
-            if index is None:
-                raise ValueError(f"step {step.name} was not started")
-            self._steps[index] = change(self._steps[index])
+        index = self._find(step)
+        if index is None:
+            raise ValueError(f"step {step.name} was not started")
+        self._steps[index] = change(self._steps[index])
         self._changed()
 
     def _changed(self) -> None:

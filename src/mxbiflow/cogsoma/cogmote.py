@@ -9,7 +9,7 @@ The device shows idle, or failed when a step failed, once ``main`` has returned.
 
 from ..core.path import get_base_path
 from ..gameloop.game import Game
-from ..infra.progress import Progress, Step
+from ..infra.progress import Step
 from ..models.session import Session
 from ..utils.systemd import notify_ready
 from .active_run import active_run
@@ -18,7 +18,7 @@ from .config.local_database import update_local_database
 from .config.manifest import experiment_name
 from .config.subject_configs import SubjectWriteBack
 from .dto.remote import CogmoteConfig
-from .finishing import Finishing, FinishTask, finishing
+from .finishing import Finishing, finishing
 from .live.remote_control import RemoteControl
 from .live.trial_status import TrialPublisher, clear_trials
 from .report.run_end import CogmoteStatus
@@ -86,19 +86,15 @@ class Cogmote:
 
         A failed step does not stop the next one, nor the other services.
         """
-        tasks = [FinishTask((WRITE_BACK,), self._save_subjects)]
+        progress = finishing().progress
+        with progress.step(WRITE_BACK):
+            self._write_back.send(self._write_back.configs(self.session))
         if self._config.send_report:
-            tasks.append(FinishTask((SEND_REPORT,), self._send_report))
-        finishing().run(*tasks)
+            with progress.step(SEND_REPORT):
+                progress.done(SEND_REPORT, url=self._send_report())
         self._finished = True
 
-    def _save_subjects(self, progress: Progress) -> None:
-        progress.start(WRITE_BACK)
-        self._write_back.send(self._write_back.configs(self._game.session))
-        progress.done(WRITE_BACK)
-
-    def _send_report(self, progress: Progress) -> None:
-        progress.start(SEND_REPORT)
+    def _send_report(self) -> str:
         flow = self._game.mxbiflow
         report = build_session_report(
             flow.session,
@@ -106,4 +102,4 @@ class Cogmote:
             experiment_name(get_base_path()),
             device_name=self.device_name,
         )
-        progress.done(SEND_REPORT, url=deliver_session_report(report))
+        return deliver_session_report(report)

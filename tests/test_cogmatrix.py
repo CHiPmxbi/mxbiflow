@@ -41,7 +41,6 @@ from mxbiflow.cogsoma.dto.remote import (
     OperatorIdentity,
     RecordRef,
 )
-from mxbiflow.cogsoma.finishing import FinishTask, run_tasks
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
     DataLogger,
@@ -184,7 +183,7 @@ class CogMatrixTests(unittest.TestCase):
         self.steps = Progress()
         self.patch("code_version", return_value=CODE)
         self.patch("cogmote_client", self.fake)
-        self.patch("finishing", return_value=SimpleNamespace(run=self.run_tasks))
+        self.patch("finishing", return_value=SimpleNamespace(progress=self.steps))
         self.notify = self.patch("notify")
         waits = stamina.set_testing(True, attempts=10, cap=True)
         waits.__enter__()
@@ -205,11 +204,6 @@ class CogMatrixTests(unittest.TestCase):
         patcher = patch(f"mxbiflow.cogsoma.cogmatrix.{name}", *args, **kwargs)
         self.addCleanup(patcher.stop)
         return patcher.start()
-
-    def run_tasks(self, *tasks: FinishTask) -> None:
-        """Like ``Finishing.run``, without a screen and cogmote."""
-        self.steps.add(step for task in tasks for step in task.steps)
-        run_tasks(tasks, self.steps)
 
     def start(self, number: int = 0) -> tuple[Session, CogMatrix]:
         session = make_session(id=SUBJECT)
@@ -595,7 +589,7 @@ class CogMatrixTests(unittest.TestCase):
         session, cogmatrix = self.start()
         DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
-        self.run_tasks(cogmatrix.abort_task())
+        cogmatrix.abort(self.steps)
 
         # Its list stays open, so CogMatrix does not take the data as complete.
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
@@ -609,7 +603,7 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.offline = True
         session, cogmatrix = self.start()
         session.end()
-        self.run_tasks(cogmatrix.abort_task())
+        cogmatrix.abort(self.steps)
         self.fake.offline = False
 
         self.upload()
