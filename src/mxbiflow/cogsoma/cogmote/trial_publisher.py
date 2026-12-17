@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from pymotego import Broadcast, Client, StatusPatch
 from pymotego.errors import ProblemError
 
+from ...models.animal import Animal
 from ...models.session import Session
 from ...models.trial import TrialEvent, schema_hint, split_record
 from ...utils.logger import logger
@@ -36,6 +37,12 @@ class _Tally:
     trials: int = 0
     judged: int = 0
     correct: int = 0
+
+    def add(self, correct: bool | None) -> None:
+        self.trials += 1
+        if correct is not None:
+            self.judged += 1
+            self.correct += correct
 
     @property
     def accuracy(self) -> float | None:
@@ -95,13 +102,34 @@ class TrialPublisher:
         hint, published again whenever the record model changes.
         """
         animal = self._session.require_current_animal()
-        stage = animal.current_stage
         tally = self._tallies.setdefault(animal.name, _Tally())
-        tally.trials += 1
-        if correct is not None:
-            tally.judged += 1
-            tally.correct += correct
+        tally.add(correct)
+        event = self._event(animal, record, correct)
+        self._send_status(animal, tally)
+        self._send_changed_hint(record)
+        self._send_event(event)
 
+    def _event(
+        self,
+        animal: Animal,
+        record: BaseModel | Mapping[str, object],
+        correct: bool | None,
+    ) -> dict[str, Any]:
+        if isinstance(record, BaseModel):
+            base_info, data = split_record(record)
+        else:
+            base_info = None
+            data = json.loads(json.dumps(record, default=str))
+        return TrialEvent(
+            **(base_info or animal.base_info).model_dump(),
+            stage=animal.current_stage.stage_name,
+            correct=correct,
+            session_id=self._session.session_id,
+            record=data,
+        ).model_dump(mode="json")
+
+    def _send_status(self, animal: Animal, tally: _Tally) -> None:
+        stage = animal.current_stage
         status: StatusPatch = {
             "state": "running",
             "pid": os.getpid(),
@@ -114,23 +142,16 @@ class TrialPublisher:
                 "accuracy": tally.accuracy,
             },
         }
-        if isinstance(record, BaseModel):
-            record_type: type[BaseModel] | None = type(record)
-            base_info, data = split_record(record)
-        else:
-            record_type, base_info = None, None
-            data = json.loads(json.dumps(record, default=str))
-        event = TrialEvent(
-            **(base_info or animal.base_info).model_dump(),
-            stage=stage.stage_name,
-            correct=correct,
-            session_id=self._session.session_id,
-            record=data,
-        ).model_dump(mode="json")
         self._jobs.put(lambda: self._client.patch_status(**status))
-        if (hint := schema_hint(record_type)) != self._hint:
-            self._hint = hint
-            self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, hint))
+
+    def _send_changed_hint(self, record: BaseModel | Mapping[str, object]) -> None:
+        hint = schema_hint(type(record) if isinstance(record, BaseModel) else None)
+        if hint == self._hint:
+            return
+        self._hint = hint
+        self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, hint))
+
+    def _send_event(self, event: dict[str, Any]) -> None:
         self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
 
     def close(self) -> None:

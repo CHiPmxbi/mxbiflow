@@ -47,7 +47,8 @@ class Cogmote:
             subject_ids=subject_ids(game.session.config),
         )
         clear_trials()
-        self._status.run_started(game.session)
+        self._status.show_running(game.session)
+        self._status.clear_summary()
         session = game.session.config
         update_local_database(
             animals={s.name: s.rfid_tag for s in session.subjects},
