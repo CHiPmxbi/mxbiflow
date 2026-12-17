@@ -1,8 +1,8 @@
 """cogmote, as an experiment's ``main`` uses it (#350).
 
 Opening :class:`Cogmote` shows the device running, reports each trial and takes
-cogmote's commands while the game loop plays. When that ends, the device and the rig
-screen show the run finishing;
+cogmote's commands while the game loop plays. When that ends, the device
+shows the run finishing;
 :meth:`Cogmote.finish` then saves the subjects' progress in cogmote and sends the report.
 The device shows idle, or failed when a step failed, once ``main`` has returned.
 """

@@ -9,6 +9,7 @@ from .camera import Camera
 from .cogmatrix import CogMatrix
 from .cogmote import Cogmote
 from .failures import report_failures
+from .finishing import show_finish_progress
 from .start import load_config, parse_flags, print_manifest
 
 __all__ = [
@@ -19,4 +20,5 @@ __all__ = [
     "parse_flags",
     "print_manifest",
     "report_failures",
+    "show_finish_progress",
 ]
