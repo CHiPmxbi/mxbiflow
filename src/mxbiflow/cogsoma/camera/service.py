@@ -9,7 +9,7 @@ from ...infra.progress import Progress, Step
 from ...models.trial import TrialMark
 from ..active_run import active_run
 from ..dto.remote import CameraConfig
-from ..finishing import finishing
+from ..finish_steps import finish_steps
 from .captions import Caption
 from .export import export_video
 from .mediamtx import CameraRecording, CameraStartError, CameraVideo
@@ -75,7 +75,7 @@ class Camera:
         """
         if video is None:
             return
-        progress = finishing().progress
+        progress = finish_steps().progress
         with progress.step(EXPORT_VIDEO):
             directory = self._game.session.absolute_data_path
             if directory is None:

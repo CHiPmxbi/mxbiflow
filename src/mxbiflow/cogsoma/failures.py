@@ -20,7 +20,7 @@ from ..utils.logger import logger
 from .active_run import ActiveRun, new_run
 from .cogmote.crash_report import send_crash_report
 from .cogmote.service import Cogmote
-from .finishing import Finishing, open_finishing
+from .finish_steps import FinishSteps, open_finish_steps
 from .notify import notify
 from .systemd import notify_failed
 
@@ -37,8 +37,8 @@ def report_failures(main: Callable[[], None]) -> Callable[[], None]:
         try:
             main()
             _check_finished(run)
-            if run.finishing is not None:
-                run.finishing.close()
+            if run.finish_steps is not None:
+                run.finish_steps.close()
         except RunRefused as error:
             logger.error("run not started: %s", error)
             # First: the rest may outlast systemd's patience.
@@ -88,23 +88,23 @@ def _notify_not_started(reason: str) -> None:
 
 def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
     """Show that the run failed for ``reason`` and keep its data on the rig."""
-    steps = _show_failed(run, reason)
+    finish_steps = _show_failed(run, reason)
     try:
         _end_session(cogmote.session)
         _keep_data(run)
     except Exception:  # noqa: BLE001 - the reason is already reported
         logger.exception("cannot keep the data of the aborted run")
     finally:
-        steps.reporter.close()
+        finish_steps.reporter.close()
 
 
-def _show_failed(run: ActiveRun, reason: str) -> Finishing:
+def _show_failed(run: ActiveRun, reason: str) -> FinishSteps:
     """Show the run as failed, after the steps of one that crashed after the game."""
-    steps = run.finishing or open_finishing()
-    steps.close_screen()
-    steps.progress.add([RUN])
-    steps.progress.fail([RUN], reason)
-    return steps
+    finish_steps = run.finish_steps or open_finish_steps()
+    finish_steps.close_screen()
+    finish_steps.progress.add([RUN])
+    finish_steps.progress.fail([RUN], reason)
+    return finish_steps
 
 
 def _end_session(session: Session) -> None:
