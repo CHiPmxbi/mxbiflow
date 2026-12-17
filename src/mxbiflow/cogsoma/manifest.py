@@ -1,7 +1,7 @@
 """The experiment manifest that ``main.py --manifest`` prints.
 
 It describes what cogmote needs of an installed experiment: its framework, the JSON
-Schemas of a configuration's ``session``, ``hardware`` and ``remote``
+Schemas of a configuration's ``session``, ``hardware`` and ``cogsoma_config``
 (:class:`~mxbiflow.cogsoma.dto.remote.RemoteSessionConfig`), and its stages in
 registration order with titles, levels, configuration schema and template, the default
 in ``config.json``. Building it touches no window, hardware or run.
@@ -19,7 +19,7 @@ from ..scene.idle.idle import IDLE
 from .dto.manifest import ExperimentManifest, StageManifest
 from .dto.remote import CogsomaConfig
 
-MANIFEST_VERSION = 4
+MANIFEST_VERSION = 5
 
 
 def experiment_manifest(
@@ -39,7 +39,7 @@ def experiment_manifest(
         version=project["version"],
         session=SessionConfig.model_json_schema(),
         hardware=MXBIModel.model_json_schema(),
-        remote=CogsomaConfig.model_json_schema(),
+        cogsoma_config=CogsomaConfig.model_json_schema(),
         stages=stages,
     )
 

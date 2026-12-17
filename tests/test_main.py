@@ -50,7 +50,7 @@ from mxbiflow.cogsoma.dto.remote import (
     RemoteSessionConfig,
 )
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
-from mxbiflow.core.config_store import InvalidConfigError
+from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import (
     get_database_path,
     get_run_config_path,
@@ -70,7 +70,7 @@ SUBJECT = make_subject("Mira", "t1", id=str(MIRA))
 
 HARDWARE = MXBIModel()
 SESSION = SessionConfig(subjects=(SUBJECT,), unknown_animal_as="Mira")
-REMOTE = CogsomaConfig(
+COGSOMA = CogsomaConfig(
     cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3", send_report=True),
     cogmatrix=CogMatrixConfig(
         url="https://matrix.example/api/graphql",
@@ -79,7 +79,8 @@ REMOTE = CogsomaConfig(
         repository=RecordRef(id=str(REPOSITORY)),
     ),
 )
-FROM_COGMOTE = RemoteSessionConfig(session=SESSION, hardware=HARDWARE, remote=REMOTE)
+LOCAL = Configuration(session=SESSION, hardware=HARDWARE)
+FROM_COGMOTE = RemoteSessionConfig(experiment_config=LOCAL, cogsoma_config=COGSOMA)
 START = datetime(2026, 12, 16, 9, tzinfo=UTC)
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
@@ -91,14 +92,15 @@ VIDEO = CameraVideo(
     captions=[],
     capture_latency=timedelta(milliseconds=40),
 )
-LOCAL = RemoteSessionConfig(session=SESSION, hardware=HARDWARE)
 
 
-def with_remote(**changes: object) -> RemoteSessionConfig:
-    return FROM_COGMOTE.model_copy(update={"remote": REMOTE.model_copy(update=changes)})
+def with_cogsoma(**changes: object) -> RemoteSessionConfig:
+    return RemoteSessionConfig(
+        experiment_config=LOCAL, cogsoma_config=COGSOMA.model_copy(update=changes)
+    )
 
 
-RECORDED = with_remote(camera=CameraConfig(capture_latency_ms=40))
+RECORDED = with_cogsoma(camera=CameraConfig(capture_latency_ms=40))
 
 
 class MainTests(unittest.TestCase):
@@ -182,12 +184,11 @@ class MainTests(unittest.TestCase):
         self.write_back = self.mocks["SubjectWriteBack"].return_value
         self.init_gameloop = Mock(return_value=self.game)
         self.show_summary = Mock()
-        self.read = self.patch_configuration("read", return_value=FROM_COGMOTE)
+        self.config_file = self.data / "c.json"
+        self.write_config(FROM_COGMOTE)
 
-    def patch_configuration(self, method: str, **kwargs: Any) -> Mock:
-        patcher = patch.object(RemoteSessionConfig, method, **kwargs)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
+    def write_config(self, config: Configuration | RemoteSessionConfig) -> None:
+        self.config_file.write_text(config.model_dump_json())
 
     def play(self) -> None:
         self.begin()
@@ -201,8 +202,8 @@ class MainTests(unittest.TestCase):
 
     def run_main(
         self,
-        config_file: Path | None = Path("c.json"),
         *,
+        by_hand: bool = False,
         records: bool = True,
         shows_progress: bool = True,
         finishes: bool = True,
@@ -213,37 +214,45 @@ class MainTests(unittest.TestCase):
 
         @report_failures
         def main() -> None:
-            config = load_config(self.scenes, config_file)
-            if config is None:
-                return
+            match load_config(self.scenes, None if by_hand else self.config_file):
+                case Configuration() as config:
+                    run_local(config)
+                case RemoteSessionConfig() as config:
+                    run_remote(config)
+                case None:
+                    return
+
+        def run_local(config: Configuration) -> None:
             game = self.init_gameloop(self.scenes, config.session, config.hardware)
-            cogmote = cogmatrix = camera = None
-            if (remote := config.remote) is not None:
-                cogmote = Cogmote(game, remote.cogmote)
-                if records:
-                    cogmatrix = CogMatrix(
-                        game.session,
-                        remote.cogmatrix,
-                        title="rig-3 session 7",
-                    )
-                camera = Camera(game, remote.camera)
+            game.play()
+            self.show_summary(game)
+
+        def run_remote(config: RemoteSessionConfig) -> None:
+            experiment_config = config.experiment_config
+            cogsoma_config = config.cogsoma_config
+            game = self.init_gameloop(
+                self.scenes, experiment_config.session, experiment_config.hardware
+            )
+            cogmote = Cogmote(game, cogsoma_config.cogmote)
+            cogmatrix = None
+            if records:
+                cogmatrix = CogMatrix(
+                    game.session, cogsoma_config.cogmatrix, title="rig-3 session 7"
+                )
+            camera = Camera(game, cogsoma_config.camera)
 
             game.play()
 
-            if cogmote is None:
-                self.show_summary(game)
-            else:
-                assert camera is not None
-                if shows_progress:
-                    show_finish_progress(game)
-                video = camera.stop()
-                if not finishes:
-                    return
-                cogmote.finish()
-                if cogmatrix is None:
-                    camera.export(video)
-                elif finishes_cogmatrix:
-                    cogmatrix.finish([SNAPSHOT], video)
+            if shows_progress:
+                show_finish_progress(game)
+            video = camera.stop()
+            if not finishes:
+                return
+            cogmote.finish()
+            if cogmatrix is None:
+                camera.export(video)
+            elif finishes_cogmatrix:
+                cogmatrix.finish([SNAPSHOT], video)
             after()
 
         main()
@@ -383,7 +392,7 @@ class RemoteRunTests(MainTests):
         self.assert_failed("run", "the run crashed; see the crash report")
 
     def test_the_device_is_finishing_before_the_camera_stops(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
 
         def stop(*_: object, **__: object) -> None:
             self.mocks["StatusReporter"].assert_called_once()
@@ -414,7 +423,7 @@ class RemoteRunTests(MainTests):
         self.camera.start.side_effect = lambda: self.mocks[
             "notify_ready"
         ].assert_not_called()
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
 
         self.run_main()
 
@@ -424,7 +433,7 @@ class RemoteRunTests(MainTests):
     def test_a_main_that_does_not_open_cogmote_is_refused(self) -> None:
         @report_failures
         def main() -> None:
-            assert load_config(self.scenes, Path("c.json")) is not None
+            assert load_config(self.scenes, self.config_file) is not None
             self.scenes.check_start()
 
         with self.assertRaisesRegex(RuntimeError, "main does not open"):
@@ -436,15 +445,16 @@ class RemoteRunTests(MainTests):
     def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
         self.mocks["run_rig_wizard"].return_value = SavedToCogmote(FROM_COGMOTE)
 
-        self.run_main(None)
+        self.run_main(by_hand=True)
 
-        self.read.assert_not_called()
         self.status.show_running.assert_called_once_with(self.session)
         self.mocks["PendingSession"].assert_called_once()
 
     def test_without_send_report_no_report_is_sent(self) -> None:
-        self.read.return_value = with_remote(
-            cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3")
+        self.write_config(
+            with_cogsoma(
+                cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3")
+            )
         )
 
         self.run_main()
@@ -464,7 +474,7 @@ class RemoteRunTests(MainTests):
         self.reporter.close.assert_called_once_with()
 
     def test_the_camera_is_recorded_when_configured(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         video = CameraVideo(
             segments=[], stopped=START, captions=[], capture_latency=timedelta()
         )
@@ -504,7 +514,7 @@ class UnrecordedRunTests(MainTests):
         self.assertEqual(self.step_names(), ["write_back", "send_report"])
 
     def test_the_camera_exports_into_the_data_directory(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         video = self.camera.stop.return_value = Mock(segments=[])
         self.session.absolute_data_path = Path("/data/20261216/7")
 
@@ -516,7 +526,7 @@ class UnrecordedRunTests(MainTests):
         self.assertIn("export_recording", self.step_names())
 
     def test_a_failed_export_is_shown_and_not_raised(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         self.camera.stop.return_value = Mock(segments=[])
         self.session.absolute_data_path = Path("/data")
         self.mocks["export_with_progress"].side_effect = OSError("disk full")
@@ -540,9 +550,12 @@ class RefusedRunTests(MainTests):
         self.mocks["send_crash_report"].assert_not_called()
 
     def test_a_missing_file(self) -> None:
-        self.read.side_effect = InvalidConfigError("cannot read c.json")
+        self.config_file.unlink()
 
-        self.assert_refused("cannot read c.json")
+        self.assert_refused(
+            f"cannot read the configuration {self.config_file}: "
+            "No such file or directory"
+        )
 
         self.init_gameloop.assert_not_called()
 
@@ -568,8 +581,10 @@ class RefusedRunTests(MainTests):
         self.reporter.close.assert_called_once_with()
 
     def test_a_run_without_a_protocol(self) -> None:
-        self.read.return_value = with_remote(
-            cogmatrix=REMOTE.cogmatrix.model_copy(update={"protocol": None})
+        self.write_config(
+            with_cogsoma(
+                cogmatrix=COGSOMA.cogmatrix.model_copy(update={"protocol": None})
+            )
         )
         reason = "cannot record the run in CogMatrix: choose a protocol in cogmote"
 
@@ -591,7 +606,7 @@ class RefusedRunTests(MainTests):
         self.mocks["PendingSession"].assert_not_called()
 
     def test_a_camera_that_cannot_record_ends_the_session(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         self.camera.start.side_effect = CameraStartError("MediaMTX refused")
 
         self.assert_refused("MediaMTX refused")
@@ -611,7 +626,7 @@ class CrashedRunTests(MainTests):
             self.run_main()
 
     def test_a_crash_is_reported_and_its_data_stays_on_the_rig(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         self.camera.stop.return_value = VIDEO
         error = RuntimeError("boom")
 
@@ -671,7 +686,7 @@ class CrashedRunTests(MainTests):
         self.reporter.close.assert_called_once_with()
 
     def test_a_camera_that_cannot_stop_still_shows_the_failure(self) -> None:
-        self.read.return_value = RECORDED
+        self.write_config(RECORDED)
         self.camera.stop.side_effect = RuntimeError("no clock")
 
         self.crash(RuntimeError("boom"))
@@ -679,9 +694,10 @@ class CrashedRunTests(MainTests):
         self.reporter.close.assert_called_once_with()
 
     def test_a_crash_before_cogmote_is_open_is_told_too(self) -> None:
-        self.read.side_effect = RuntimeError("boom")
-
-        with self.assertRaises(RuntimeError):
+        with (
+            patch.object(start, "read_config", side_effect=RuntimeError("boom")),
+            self.assertRaises(RuntimeError),
+        ):
             self.run_main()
 
         self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
@@ -705,17 +721,17 @@ class LocalRunTests(MainTests):
             self.mocks[name].assert_not_called()
 
     def test_a_run_by_hand_starts_from_the_experiments_file(self) -> None:
-        self.read.return_value = LOCAL
+        LOCAL.write(get_run_config_path())
 
-        self.run_main(None)
+        self.run_main(by_hand=True)
 
-        self.read.assert_called_once_with(get_run_config_path())
+        self.init_gameloop.assert_called_once_with(self.scenes, SESSION, HARDWARE)
         self.assertFalse(get_database_path().exists())  # it came from there
         self.show_summary.assert_called_once_with(self.game)
         self.assert_reports_nothing()
 
-    def test_a_file_without_remote_is_a_local_run(self) -> None:
-        self.read.return_value = LOCAL
+    def test_a_file_without_cogsoma_config_is_a_local_run(self) -> None:
+        self.write_config(LOCAL)
 
         self.run_main()
 
@@ -723,16 +739,17 @@ class LocalRunTests(MainTests):
         self.assert_reports_nothing()
 
     def test_an_invalid_file_exits_1_without_a_notification(self) -> None:
-        self.read.side_effect = InvalidConfigError("none")
+        get_run_config_path().parent.mkdir(parents=True, exist_ok=True)
+        get_run_config_path().write_text("{")
 
         with self.assertRaises(SystemExit) as raised:
-            self.run_main(None)
+            self.run_main(by_hand=True)
 
         self.assertEqual(raised.exception.code, 1)
         self.assert_reports_nothing()
 
     def test_a_crash_is_only_logged(self) -> None:
-        self.read.return_value = LOCAL
+        self.write_config(LOCAL)
         self.game.play.side_effect = RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
@@ -743,9 +760,8 @@ class LocalRunTests(MainTests):
     def test_closing_the_panels_starts_nothing(self) -> None:
         self.mocks["run_rig_wizard"].return_value = None
 
-        self.run_main(None)
+        self.run_main(by_hand=True)
 
-        self.read.assert_not_called()
         self.init_gameloop.assert_not_called()
 
 
@@ -847,7 +863,7 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(
             set(json.loads(out.getvalue())["properties"]),
-            {"session", "hardware", "remote"},
+            {"experiment_config", "cogsoma_config"},
         )
 
     def test_help_lists_the_commands_and_flags(self) -> None:

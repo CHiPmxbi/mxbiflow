@@ -87,8 +87,6 @@ class RigConfiguration:
             raise PanelError(
                 f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
             ) from error
-        if configuration.remote is None:
-            raise PanelError("the configuration in cogmote has no remote section")
         return cls(answer.revision, configuration)
 
 
@@ -149,16 +147,18 @@ class CogmotePanelSource:
         return self._rig_configuration
 
     def hardware(self) -> MXBIModel:
-        return self._load().configuration.hardware
+        return self._load().configuration.experiment_config.hardware
 
     def save_hardware(self, hardware: MXBIModel) -> None:
-        self._save(self._load().configuration.session, hardware=hardware)
+        self._save(
+            self._load().configuration.experiment_config.session, hardware=hardware
+        )
 
     def experimenters(self) -> list[str]:
         return [operator_name(self._operator)]
 
     def session(self) -> SessionConfig:
-        session = self._load().configuration.session
+        session = self._load().configuration.experiment_config.session
         return session.model_copy(
             update={"experimenter": operator_name(self._operator)}
         )
@@ -171,7 +171,7 @@ class CogmotePanelSource:
         """
         if self._animal_options is None:
             self._notice = ""
-            subjects = self._load().configuration.session.subjects
+            subjects = self._load().configuration.experiment_config.session.subjects
             candidates, unavailable = self._candidates()
             self._animal_options, skipped = _offered(subjects, candidates)
             self._notice = " ".join(text for text in (unavailable, skipped) if text)

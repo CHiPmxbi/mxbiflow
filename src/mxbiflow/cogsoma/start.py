@@ -13,6 +13,8 @@ from pathlib import Path
 
 from cyclopts import App, Parameter
 
+from ..core.config_store import read_json_file, validate_config
+from ..core.configuration import Configuration
 from ..core.path import get_base_path, get_run_config_path
 from ..scene import SceneManager
 from .active_run import active_run
@@ -64,30 +66,43 @@ def print_manifest(scene_manager: SceneManager) -> None:
     print(manifest.model_dump_json(by_alias=True, indent=2))
 
 
+def read_config(path: Path) -> Configuration | RemoteSessionConfig:
+    """Return the configuration in the file ``path``.
+
+    It is from cogmote when it has a ``cogsoma_config``, else the experiment's own.
+    Raises :class:`~mxbiflow.core.config_store.InvalidConfigError`.
+    """
+    data = read_json_file(path)
+    if isinstance(data, dict) and "cogsoma_config" in data:
+        return validate_config(RemoteSessionConfig, data, path)
+    return validate_config(Configuration, data, path)
+
+
 def load_config(
     scene_manager: SceneManager, config_file: Path | None = None
-) -> RemoteSessionConfig | None:
+) -> Configuration | RemoteSessionConfig | None:
     """Return the run's configuration, or ``None`` when the panels are closed.
 
-    It comes from ``config_file``, else from the panels. A configuration with
-    ``remote`` needs ``main`` to open :class:`~mxbiflow.cogsoma.Cogmote`; the
-    game loop refuses to play without it. Raises
+    It comes from ``config_file``, else from the panels. A local run
+    has a :class:`~mxbiflow.core.configuration.Configuration`, a run from cogmote a
+    :class:`~mxbiflow.cogsoma.RemoteSessionConfig`. With the latter ``main`` has to open
+    :class:`~mxbiflow.cogsoma.Cogmote`: the game loop refuses to play without it. Raises
     :class:`~mxbiflow.core.config_store.InvalidConfigError`.
     """
     run = active_run()
     if config_file is not None:
         # Until it is read, a file is taken to be from cogmote.
         run.remote = True
-        configuration = RemoteSessionConfig.read(config_file)
+        configuration = read_config(config_file)
     else:
         match run_rig_wizard(scene_manager):
             case None:
                 return None
             case SavedLocally():
-                configuration = RemoteSessionConfig.read(get_run_config_path())
+                configuration = Configuration.read(get_run_config_path())
             case SavedToCogmote() as saved_to_cogmote:
                 configuration = saved_to_cogmote.configuration
-    run.remote = configuration.remote is not None
+    run.remote = isinstance(configuration, RemoteSessionConfig)
     if run.remote:
         scene_manager.add_start_check(_check_cogmote)
     return configuration

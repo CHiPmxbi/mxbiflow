@@ -53,20 +53,22 @@ def rig_answer() -> dict[str, Any]:
         "revision": "r1",
         "experiment": "task",
         "configuration": {
-            "session": {
-                "experimenter": "Bob",
-                "subjects": [
-                    subject("s1", "Mira", "t1", "train", 2),
-                    subject("s2", "Nico", "t2", "idle", 0),
-                ],
-                "unknown_animal_as": "Mira",
-                "note": "keep me",
-                "max_fps": 45,
-                "stage_configs": {"train": {"x": 0}},
-                "stage_order": ["idle", "train"],
+            "experiment_config": {
+                "session": {
+                    "experimenter": "Bob",
+                    "subjects": [
+                        subject("s1", "Mira", "t1", "train", 2),
+                        subject("s2", "Nico", "t2", "idle", 0),
+                    ],
+                    "unknown_animal_as": "Mira",
+                    "note": "keep me",
+                    "max_fps": 45,
+                    "stage_configs": {"train": {"x": 0}},
+                    "stage_order": ["idle", "train"],
+                },
+                "hardware": HARDWARE,
             },
-            "hardware": HARDWARE,
-            "remote": {
+            "cogsoma_config": {
                 "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
                 "cogmatrix": {
                     "protocol": {"id": "p1", "name": "P"},
@@ -135,7 +137,7 @@ class FakeCogmoteGO:
             return problem(409, "revision_stale")
         self.saved.append(body)
         config = copy.deepcopy(self.config)
-        configuration = config["configuration"]
+        configuration = config["configuration"]["experiment_config"]
         configuration["session"] = {**body["session"], "experimenter": "Ada"}
         if "hardware" in body:
             configuration["hardware"] = body["hardware"]
@@ -312,7 +314,7 @@ class ConnectedPanelTests(Panels):
             body["session"],
             SessionConfig.model_validate(
                 {
-                    **rig_answer()["configuration"]["session"],
+                    **rig_answer()["configuration"]["experiment_config"]["session"],
                     "experimenter": "Ada",
                     "default_scene": "idle",
                     "fault_fallback": "idle",
@@ -379,7 +381,9 @@ class ConnectedPanelTests(Panels):
     def test_a_stale_revision_reloads_and_says_so(self) -> None:
         panel = self.experiment_panel(self.rig())
         self.fake.config = {**self.fake.config, "revision": "r9"}
-        self.fake.config["configuration"]["session"]["note"] = "edited on the web"
+        self.fake.config["configuration"]["experiment_config"]["session"]["note"] = (
+            "edited on the web"
+        )
         panel.button_continue.click()
 
         self.assertIn("changed in cogmote", panel.label_error.text())
@@ -414,14 +418,14 @@ class ConnectedPanelTests(Panels):
             self.assertIn("control is needed", panel.label_error.text())
 
     def test_a_configuration_without_hardware_blocks_the_device_panel(self) -> None:
-        del self.fake.config["configuration"]["hardware"]
+        del self.fake.config["configuration"]["experiment_config"]["hardware"]
         panel = MXBIPanel(self.rig())
 
         self.assertRegex(panel.label_error.text(), "(?s)invalid.*hardware")
         self.assertFalse(panel.continue_button.isEnabled())
 
     def test_a_stage_the_experiment_lacks_blocks_the_experiment_panel(self) -> None:
-        session = self.fake.config["configuration"]["session"]
+        session = self.fake.config["configuration"]["experiment_config"]["session"]
         session["subjects"][0]["config"]["stage"] = "gone"
         panel = self.experiment_panel(self.rig())
 
