@@ -2,7 +2,7 @@ import io
 import json
 import logging
 import unittest
-from collections.abc import Callable
+from collections.abc import Iterator
 from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -255,15 +255,14 @@ class CogMatrixTests(unittest.TestCase):
         self,
         _recorded: CameraVideo,
         directory: Path,
-        on_bytes: Callable[[int], None] = lambda _: None,
-    ) -> None:
+    ) -> Iterator[int]:
         self.exports += 1
         if self.export_error is not None:
             raise self.export_error
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "2026-10-27_09-00-00-000000.mp4").write_bytes(b"x" * 1000)
         (directory / "2026-10-27_09-00-00-000000.vtt").write_bytes(b"x")
-        on_bytes(1000)
+        yield 1000
 
     def names(self) -> list[str]:
         return [name for name, _ in self.fake.calls]

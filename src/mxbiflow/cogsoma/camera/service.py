@@ -23,14 +23,8 @@ def export_with_progress(
     """:func:`export_recording` as the step :data:`EXPORT_RECORDING`."""
     total = sum(s.stat().st_size for s in recorded.segments if s.is_file())
     progress.start(EXPORT_RECORDING, total=total, in_bytes=True)
-    written = 0
-
-    def count_written(size: int) -> None:
-        nonlocal written
-        written += size
+    for written in export_recording(recorded, directory):
         progress.advance(EXPORT_RECORDING, written)
-
-    export_recording(recorded, directory, on_bytes=count_written)
     progress.done(EXPORT_RECORDING)
 
 

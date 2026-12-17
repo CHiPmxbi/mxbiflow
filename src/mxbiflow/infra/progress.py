@@ -80,18 +80,13 @@ class Progress:
         self, step: Step, *, total: float | None = None, in_bytes: bool = False
     ) -> None:
         """Mark ``step`` running; one that was not added before is appended."""
-        started = StepProgress(step, state="running", total=total, in_bytes=in_bytes)
-        if (index := self._find(step)) is None:
-            self._steps.append(started)
-        else:
-            self._steps[index] = started
-        self._changed()
+        self._set(StepProgress(step, state="running", total=total, in_bytes=in_bytes))
 
     def advance(self, step: Step, done: float) -> None:
-        self._update(step, lambda now: replace(now, done=done))
+        self._set(replace(self._started(step), done=done))
 
     def done(self, step: Step, *, url: str | None = None) -> None:
-        self._update(step, lambda now: replace(now, state="done", url=url))
+        self._set(replace(self._started(step), state="done", url=url))
 
     def fail(self, steps: Iterable[Step], reason: str) -> None:
         """Mark those of ``steps`` that are listed and not done as failed."""
@@ -107,13 +102,19 @@ class Progress:
     def _find(self, step: Step) -> int | None:
         return next((i for i, now in enumerate(self._steps) if now.step == step), None)
 
-    def _update(
-        self, step: Step, change: Callable[[StepProgress], StepProgress]
-    ) -> None:
+    def _started(self, step: Step) -> StepProgress:
         index = self._find(step)
         if index is None:
             raise ValueError(f"step {step.name} was not started")
-        self._steps[index] = change(self._steps[index])
+        return self._steps[index]
+
+    def _set(self, progress: StepProgress) -> None:
+        """Replace the entry of ``progress.step``, or append it when there is none."""
+        index = self._find(progress.step)
+        if index is None:
+            self._steps.append(progress)
+        else:
+            self._steps[index] = progress
         self._changed()
 
     def _changed(self) -> None:
