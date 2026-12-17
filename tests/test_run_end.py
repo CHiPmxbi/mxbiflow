@@ -45,7 +45,7 @@ class ProgressTests(unittest.TestCase):
         progress.start(UPLOAD)
         progress.done(UPLOAD)
 
-        progress.fail([UPLOAD, REPORT], "offline", retry=True)
+        progress.fail([UPLOAD, REPORT], "offline")
 
         self.assertEqual([s.state for s in progress.steps], ["done"])
 
@@ -75,7 +75,7 @@ class StatusReporterTests(unittest.TestCase):
         self.progress.start(UPLOAD, total=10, in_bytes=True)
         self.progress.done(UPLOAD)
         self.progress.start(REPORT)
-        self.progress.fail([REPORT], "offline", retry=False)
+        self.progress.fail([REPORT], "offline")
         self.reporter.close()
 
         sent = self.sent()
@@ -204,7 +204,7 @@ class RunEndScreenTests(unittest.TestCase):
         steps.add([UPLOAD, REPORT])
         steps.start(UPLOAD, total=2e7, in_bytes=True)
         steps.advance(UPLOAD, 5e6)
-        steps.fail([REPORT], "offline", retry=False)
+        steps.fail([REPORT], "offline")
         pygame.display.init()
         pygame.font.init()
         try:

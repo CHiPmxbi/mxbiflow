@@ -490,9 +490,7 @@ class _Screen:
                     color=_RED,
                     width=text_width,
                 )
-                then = "Retried at the next start" if step.retry else "Not retried"
-                self._text(then, text_x, row_y + 16, size=13, color=_MUTED)
-                row_y += 42
+                row_y += 22
             row_y += 8
 
     def _icon(self, state: str, cx: float, cy: float) -> None:

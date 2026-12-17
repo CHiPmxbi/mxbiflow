@@ -1,6 +1,8 @@
+import io
 import json
 import unittest
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,11 +12,14 @@ from unittest.mock import patch
 from uuid import UUID
 
 import httpx
+import stamina
 from cogmatrix import (
     CodeVersion,
     ExperimentSessionStatus,
+    GraphQLError,
     SessionDataMismatch,
     SessionFileOutcome,
+    TransportError,
     UnregisteredDeviceError,
 )
 from cogmatrix.resources.sessions import config_operator, device_subjects
@@ -25,18 +30,20 @@ from mxbiflow.cogsoma.archive.camera_recording import (
     CameraVideo,
     ExportError,
 )
-from mxbiflow.cogsoma.archive.cogmatrix_sync import (
+from mxbiflow.cogsoma.archive.cogmatrix_sync import CogMatrixSync, files_by_asset
+from mxbiflow.cogsoma.archive.recorded_run import (
     END_SESSION,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
-    CogMatrixSync,
+    RecordedRun,
     UploadRecord,
-    files_by_asset,
 )
+from mxbiflow.cogsoma.archive.upload_command import list_runs, upload_run
 from mxbiflow.cogsoma.config.cogmote_config import (
     CogMatrixTarget,
 )
 from mxbiflow.cogsoma.dto.remote import OperatorIdentity
+from mxbiflow.cogsoma.finishing import FinishTask, run_tasks
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
     DataLogger,
@@ -62,7 +69,10 @@ CODE = CodeVersion(
 
 
 class FakeCogMatrix:
-    """Records calls; `fail` names the calls that raise once, `offline` fails all.
+    """Records calls; `fail` names the calls the network drops once, `offline` fails all.
+
+    ``refuse`` names the calls CogMatrix refuses, and ``lose_answer`` those that
+    succeed once without the client learning it.
 
     ``upload_data`` keeps what the session has, so a repeated call uploads only
     the rest; ``uploads`` lists every file it sent. ``mismatch`` names assets
@@ -72,6 +82,10 @@ class FakeCogMatrix:
     def __init__(self) -> None:
         self.calls: list[tuple[str, Any]] = []
         self.fail: set[str] = set()
+        self.refuse: set[str] = set()
+        self.lose_answer: set[str] = set()
+        self.tries = 0
+        self.ended = False
         self.offline = False
         self.endpoints: list[str] = []
         self.sessions = self
@@ -96,18 +110,28 @@ class FakeCogMatrix:
         pass
 
     def _record(self, name: str, value: Any) -> None:
+        self.tries += 1
         if self.offline:
-            raise ConnectionError("CogMatrix is unreachable")
+            raise TransportError("offline") from httpx.ConnectError("offline")
+        if name in self.refuse:
+            raise GraphQLError([{"message": f"{name} refused"}], None, None)
         if name in self.fail:
             self.fail.discard(name)
-            raise ConnectionError(f"{name} failed")
+            raise TransportError(f"{name} failed") from httpx.ConnectError("down")
         self.calls.append((name, value))
+        if name in self.lose_answer:
+            self.lose_answer.discard(name)
+            self.ended = self.ended or name == "end"
+            raise TransportError("no answer") from httpx.ReadTimeout("no answer")
 
     def create_from_device(self, config: Any, **kwargs: Any) -> Any:
         self._record("create", {"config": config, **kwargs})
         return type("Created", (), {"id": UUID(int=7)})()
 
     def end(self, input: Any) -> None:
+        if self.ended:
+            error = {"message": "ended", "extensions": {"code": "CONFLICT"}}
+            raise GraphQLError([error], None, None)
         self._record("end", input)
 
     def upload_data(
@@ -133,7 +157,9 @@ class FakeCogMatrix:
                 continue
             if "upload" in self.fail:
                 self.fail.discard("upload")
-                raise ConnectionError("upload failed")
+                raise TransportError("upload failed")
+            if "upload" in self.refuse:
+                raise GraphQLError([{"message": "upload refused"}], None, None)
             # Sends the file in one storage PUT, as small CogMatrix uploads do.
             request = httpx.Request(
                 "PUT", "https://s3.example/x", content=path.read_bytes()
@@ -167,6 +193,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         notify = patch("mxbiflow.cogsoma.archive.cogmatrix_sync.notify")
         self.notify = notify.start()
         self.addCleanup(notify.stop)
+        waits = stamina.set_testing(True, attempts=10, cap=True)
+        waits.__enter__()
+        self.addCleanup(waits.__exit__, None, None, None)
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
@@ -180,10 +209,17 @@ class CogMatrixSyncTests(unittest.TestCase):
         self._temporary_directory.cleanup()
 
     def cogmatrix(self) -> CogMatrixSync:
-        return CogMatrixSync(
+        sync = CogMatrixSync(
             records_dir=self.state,
             client_factory=self.fake,  # type: ignore[arg-type]
         )
+        self.addCleanup(self.die, sync)
+        return sync
+
+    def die(self, sync: CogMatrixSync) -> None:
+        """The process ends: the system releases the lock of its run."""
+        if sync._started is not None:  # pyright: ignore[reportPrivateUsage]
+            sync._started.release()  # pyright: ignore[reportPrivateUsage]
 
     def run_session(
         self,
@@ -200,7 +236,7 @@ class CogMatrixSyncTests(unittest.TestCase):
             {"trial": 1}
         )
         session.end()
-        cogmatrix.finish(
+        cogmatrix.end(
             session,
             files=files_by_asset(
                 session,
@@ -211,9 +247,37 @@ class CogMatrixSyncTests(unittest.TestCase):
             ),
             camera_video=camera_video,
             subject_configs=subject_configs,
-            progress=steps or Progress(),
         )
+        tasks = [FinishTask((END_SESSION, UPLOAD_RESULTS), cogmatrix.upload)]
+        if camera_video is not None:
+            tasks = [
+                FinishTask((EXPORT_RECORDING,), cogmatrix.export),
+                FinishTask(
+                    (END_SESSION, UPLOAD_RESULTS, UPLOAD_RECORDING), cogmatrix.upload
+                ),
+            ]
+        run_tasks(tasks, steps or Progress())
         return session
+
+    def record(self) -> UploadRecord:
+        [directory] = list(self.state.iterdir())
+        return RecordedRun.load(directory).record
+
+    def upload(self) -> str:
+        """Run ``mxbiflow upload`` for the one run left; gives what it printed."""
+        [directory] = list(self.state.iterdir())
+        with redirect_stdout(io.StringIO()) as output:
+            upload_run(
+                directory.name,
+                records_dir=self.state,
+                client_factory=self.fake,  # type: ignore[arg-type]
+            )
+        return output.getvalue()
+
+    def listed(self) -> str:
+        with redirect_stdout(io.StringIO()) as output:
+            list_runs(self.state)
+        return output.getvalue()
 
     def camera_video(self) -> CameraVideo:
         segment = self.root / "2026-10-27_09-00-00-000000.mp4"
@@ -301,28 +365,101 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(self.names(), ["create", "upload_data"])
         self.assertEqual(self.data_calls()[0]["complete"], False)
 
-    def test_an_offline_run_is_completed_at_the_next_start(self) -> None:
+    def test_an_offline_run_waits_for_the_command(self) -> None:
         self.fake.offline = True
-        self.run_session(self.cogmatrix())
+        session = self.run_session(self.cogmatrix())
 
-        self.assertEqual(self.names(), [])
-        [record_dir] = list(self.state.iterdir())
-        pending = UploadRecord.model_validate_json(
-            (record_dir / "run.json").read_text()
-        )
-        self.assertIsNone(pending.session_id)
-        self.assertIsNotNone(pending.ended_at)
+        self.assertEqual(self.fake.tries, 1 + 4)  # the start does not wait
+        record = self.record()
+        self.assertIsNone(record.session_id)
+        self.assertIsNotNone(record.ended_at)
+        self.assertEqual(record.error, "offline")
+        self.notify.assert_called_once()
+        title, body = self.notify.call_args.args
+        self.assertIn(TITLE, title)
+        [directory] = list(self.state.iterdir())
+        self.assertIn(f"mxbiflow upload {directory.name}", body)
+        self.assertIn(str(session.absolute_data_path), body)
+        self.assertIn(f"{directory.name}  {TITLE}: offline", self.listed())
 
         self.fake.offline = False
-        self.cogmatrix().retry_pending()
+        self.assertIn("CogMatrix has run", self.upload())
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
         )
         self.assertEqual(len(self.fake.uploads), 2)
         self.assertEqual(list(self.state.iterdir()), [])
+        self.assertIn("has every run", self.listed())
 
-    def test_an_unregistered_rig_logs_its_code_and_retries_at_the_next_start(
+    def test_the_next_run_does_not_touch_an_earlier_one(self) -> None:
+        self.fake.refuse = {"upload"}
+        self.run_session(self.cogmatrix())
+        [before] = list(self.state.iterdir())
+        kept = (before / "run.json").read_bytes()
+        self.fake.refuse = set()
+        self.fake.calls.clear()
+
+        session = make_session()
+        session.state.session_id = 1
+        session.start(self.root / "data")
+        self.cogmatrix().start(session, target=TARGET, title=TITLE)
+
+        self.assertEqual(self.names(), ["create", "upload_data"])
+        self.assertEqual((before / "run.json").read_bytes(), kept)
+
+    def test_a_dropped_request_is_tried_again(self) -> None:
+        self.fake.fail = {"end", "upload"}
+        steps = self.steps()
+        self.run_session(self.cogmatrix(), steps=steps)
+
+        self.assertEqual([s.state for s in steps.steps[:2]], ["done", "done"])
+        self.assertEqual(len(self.fake.uploads), 2)
+        self.notify.assert_not_called()
+        self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_a_session_ended_without_an_answer_is_ended(self) -> None:
+        self.fake.lose_answer = {"end"}
+
+        self.run_session(self.cogmatrix())
+
+        self.assertEqual(self.names().count("end"), 1)
+        self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_a_session_created_without_an_answer_is_not_created_again(self) -> None:
+        cogmatrix = self.cogmatrix()
+        self.fake.offline = True
+        session = make_session()
+        session.start(self.root / "data")
+        cogmatrix.start(session, target=TARGET, title=TITLE)
+        self.fake.offline = False
+        self.fake.lose_answer = {"create"}
+        session.end()
+        cogmatrix.end(session, files={})
+
+        with self.assertRaises(TransportError):
+            cogmatrix.upload(Progress())
+
+        self.assertEqual(self.names(), ["create"])
+
+    def test_what_cogmatrix_refuses_is_not_tried_again(self) -> None:
+        self.fake.refuse = {"end"}
+
+        self.run_session(self.cogmatrix())
+
+        self.assertEqual(self.fake.tries, 3)  # create, register, end
+        self.assertEqual(self.record().error, "end refused")
+
+    def test_a_failed_notification_does_not_hide_the_failure(self) -> None:
+        self.fake.refuse = {"end"}
+        self.notify.side_effect = ConnectionError("no cogmoteGO")
+        steps = self.steps()
+
+        self.run_session(self.cogmatrix(), steps=steps)
+
+        self.assertEqual(steps.steps[0].reason, "end refused")
+
+    def test_an_unregistered_rig_tells_its_code(
         self,
     ) -> None:
         def unregistered(config: Any, **kwargs: Any) -> Any:
@@ -337,28 +474,26 @@ class CogMatrixSyncTests(unittest.TestCase):
             self.run_session(self.cogmatrix())
 
         self.assertIn("No device has the code mxbi-01.", "\n".join(logs.output))
-        [record_dir] = list(self.state.iterdir())
-        pending = UploadRecord.model_validate_json(
-            (record_dir / "run.json").read_text()
-        )
-        self.assertIsNone(pending.session_id)
+        self.assertIn("mxbi-01", self.notify.call_args.args[1])
+        self.assertIsNone(self.record().session_id)
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(
             self.names(), ["create", "upload_data", "end", "upload_data", "upload_data"]
         )
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_failed_uploads_are_retried_without_repeating_done_steps(self) -> None:
-        self.fake.fail = {"upload"}
+    def test_the_command_does_not_repeat_done_steps(self) -> None:
+        self.fake.refuse = {"upload"}
         self.run_session(self.cogmatrix())
 
         self.assertEqual(self.names(), ["create", "upload_data", "end", "upload_data"])
         self.assertEqual(self.fake.uploads, [])
         [record_dir] = list(self.state.iterdir())
+        self.fake.refuse = set()
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(
             self.names()[4:], ["upload_data", "upload_data"], "end is not repeated"
@@ -379,23 +514,24 @@ class CogMatrixSyncTests(unittest.TestCase):
         [record_dir] = list(self.state.iterdir())
         self.assertTrue(camera_video.segments[0].is_file())
         _, results, _, _ = steps.steps
-        self.assertEqual((results.state, results.retry), ("failed", True))
+        self.assertEqual(results.state, "failed")
         self.assertIn("session.json", results.reason or "")
 
         self.fake.mismatch = set()  # someone invalidated the wrong asset
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertFalse(record_dir.exists())
         self.assertFalse(camera_video.segments[0].exists())
 
     def test_the_exports_are_uploaded_last_and_the_segments_deleted(self) -> None:
         camera_video = self.camera_video()
-        self.fake.fail = {"upload"}
+        self.fake.refuse = {"upload"}
         self.run_session(self.cogmatrix(), camera_video)
 
         self.assertTrue(camera_video.segments[0].is_file())
+        self.fake.refuse = set()
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(
             [u["name"] for u in self.fake.uploads[2:]],
@@ -407,7 +543,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertFalse(camera_video.segments[0].exists())
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_a_failed_export_keeps_the_segments_and_retries_at_the_next_start(
+    def test_a_failed_export_keeps_the_segments(
         self,
     ) -> None:
         steps = self.steps()
@@ -419,8 +555,8 @@ class CogMatrixSyncTests(unittest.TestCase):
         _, results, export, upload = steps.steps
         self.assertEqual(results.state, "done")
         self.assertEqual(
-            (export.state, export.reason, export.retry),
-            ("failed", "playback is off", True),
+            (export.state, export.reason),
+            ("failed", "playback is off"),
         )
         self.assertEqual(upload.state, "failed")
         self.assertTrue(camera_video.segments[0].is_file())
@@ -428,16 +564,16 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertFalse(self.data_calls()[-1]["complete"])
 
         self.export_error = None
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(len(self.fake.uploads), 4)
         self.assertFalse(camera_video.segments[0].exists())
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_a_crash_between_export_and_upload_only_uploads_next_time(self) -> None:
+    def test_a_finished_export_is_not_repeated(self) -> None:
         camera_video = self.camera_video()
         self.fake.arrived |= {"session.json", "animal-1/s/result.jsonl"}
-        self.fake.fail = {"upload"}
+        self.fake.refuse = {"upload"}
         self.run_session(self.cogmatrix(), camera_video)
         [record_dir] = list(self.state.iterdir())
         record = UploadRecord.model_validate_json((record_dir / "run.json").read_text())
@@ -445,8 +581,9 @@ class CogMatrixSyncTests(unittest.TestCase):
         assert record.camera_video is not None
         self.assertEqual(record.camera_video.segments, camera_video.segments)
         self.export_error = ExportError("MediaMTX is down now")
+        self.fake.refuse = set()
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(self.exports, 1)
         self.assertEqual(list(self.state.iterdir()), [])
@@ -467,9 +604,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.end()
 
         with self.assertRaisesRegex(RuntimeError, "not recorded in CogMatrix"):
-            self.cogmatrix().finish(
-                session, files={}, camera_video=camera_video, progress=Progress()
-            )
+            self.cogmatrix().end(session, files={}, camera_video=camera_video)
 
         self.assertEqual(self.names(), [])
         self.assertTrue(camera_video.segments[0].is_file())
@@ -499,7 +634,8 @@ class CogMatrixSyncTests(unittest.TestCase):
         DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
         steps = self.steps()
-        cogmatrix.abort(session, progress=steps)
+        cogmatrix.abort(session)
+        cogmatrix.upload(steps)
 
         # Its list stays open, so CogMatrix does not take the data as complete.
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
@@ -509,21 +645,22 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(list(self.state.iterdir()), [])
         self.notify.assert_not_called()  # the crash report tells them
 
-    def test_an_aborted_run_offline_ends_at_the_next_start(self) -> None:
+    def test_an_aborted_run_offline_ends_by_the_command(self) -> None:
         self.fake.offline = True
         cogmatrix = self.cogmatrix()
         session = make_session()
         session.start(self.root / "data")
         cogmatrix.start(session, target=TARGET, title=TITLE)
         session.end()
-        cogmatrix.abort(session, progress=Progress())
+        cogmatrix.abort(session)
+        with self.assertRaises(TransportError):
+            cogmatrix.upload(Progress())
         self.fake.offline = False
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
         self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
-        self.notify.assert_not_called()
 
     def steps(self) -> Progress:
         progress = Progress()
@@ -549,32 +686,34 @@ class CogMatrixSyncTests(unittest.TestCase):
             ("done", 1001, 1001, True),
         )
 
-    def test_a_failed_upload_fails_the_steps_left_for_the_next_start(self) -> None:
+    def test_a_failed_upload_fails_the_steps_left(self) -> None:
         steps = self.steps()
-        self.fake.fail = {"upload"}
+        self.fake.refuse = {"upload"}
 
         self.run_session(self.cogmatrix(), self.camera_video(), steps)
 
         end, results, export, upload = steps.steps
-        self.assertEqual(end.state, "done")
-        self.assertEqual(
-            (results.state, results.reason, results.retry),
-            ("failed", "upload failed", True),
-        )
-        self.assertEqual((export.state, upload.state), ("failed", "failed"))
+        self.assertEqual((end.state, export.state), ("done", "done"))
+        self.assertEqual((results.state, results.reason), ("failed", "upload refused"))
+        self.assertEqual(upload.state, "failed")
 
-    def test_a_run_that_never_ended_is_aborted_and_told_at_the_next_start(
-        self,
-    ) -> None:
+    def interrupted(self) -> Session:
+        """A run whose process died."""
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE)
+        cogmatrix = self.cogmatrix()
+        cogmatrix.start(session, target=TARGET, title=TITLE)
+        self.die(cogmatrix)
+        return session
+
+    def test_the_command_aborts_a_run_that_never_ended(self) -> None:
+        session = self.interrupted()
         session.set_current_animal("animal-1")
         logger = DataLogger(session, animal="animal-1", stage="s", name="result")
         logger.save({"trial": 1})
-        # The process dies here.
 
-        self.cogmatrix().retry_pending()
+        self.assertIn("never ended", self.listed())
+        printed = self.upload()
 
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
         end = self.fake.calls[2][1]
@@ -584,53 +723,54 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(self.fake.uploads, [])
         self.assertTrue(logger.path.is_file())
         self.assertEqual(list(self.state.iterdir()), [])
-        self.notify.assert_called_once()
-        title, body = self.notify.call_args.args
-        self.assertIn(TITLE, title)
-        self.assertIn(str(session.absolute_data_path), body)
+        self.assertIn(str(session.absolute_data_path), printed)
 
-    def test_an_interrupted_run_waits_until_someone_can_be_told(self) -> None:
+    def test_the_command_leaves_a_run_that_is_still_playing(self) -> None:
         session = make_session()
         session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE)
-        self.notify.side_effect = ConnectionError("no cogmoteGO")
+        playing = self.cogmatrix()
+        playing.start(session, target=TARGET, title=TITLE)
 
-        with self.assertLogs("mxbiflow", "WARNING"):
-            self.cogmatrix().retry_pending()
+        self.assertIn("still running", self.listed())
+        with self.assertRaisesRegex(SystemExit, "still running"):
+            self.upload()
+
         self.assertEqual(self.names(), ["create", "upload_data"])
 
-        self.notify.side_effect = None
-        self.cogmatrix().retry_pending()
+    def test_the_command_says_why_it_failed(self) -> None:
+        self.fake.refuse = {"upload"}
+        self.run_session(self.cogmatrix())
+        self.fake.refuse = {"end", "upload"}
 
-        self.assertEqual(self.names()[2:], ["end"])
-        self.assertEqual(self.notify.call_count, 2)
+        with self.assertRaisesRegex(SystemExit, "Not uploaded: upload refused"):
+            self.upload()
+        with self.assertRaisesRegex(SystemExit, "no run 20000101-1"):
+            upload_run("20000101-1", records_dir=self.state)
 
     def test_a_run_that_died_at_once_ends_after_its_start(self) -> None:
-        session = make_session()
-        session.start(self.root / "data")
-        self.cogmatrix().start(session, target=TARGET, title=TITLE)
+        self.interrupted()
 
-        self.cogmatrix().retry_pending()
+        self.upload()
 
         self.assertGreater(
             self.fake.calls[2][1].ended_at, self.fake.calls[0][1]["started_at"]
         )
 
     def test_a_record_in_another_format_is_kept_and_not_completed(self) -> None:
-        self.fake.fail = {"upload"}
+        self.fake.refuse = {"upload"}
         self.run_session(self.cogmatrix())
         [record_dir] = list(self.state.iterdir())
         path = record_dir / "run.json"
         record = json.loads(path.read_text())
         record["run_files"] = record.pop("files")
         path.write_text(json.dumps(record))
-        self.fake.fail = set()
+        self.fake.refuse = set()
         calls = len(self.fake.calls)
 
-        with self.assertLogs("mxbiflow", "WARNING") as logs:
-            self.cogmatrix().retry_pending()
+        self.assertIn("unreadable record", self.listed())
+        with self.assertRaisesRegex(SystemExit, "Cannot read the record"):
+            self.upload()
 
-        self.assertIn("unreadable CogMatrix record", "".join(logs.output))
         self.assertEqual(len(self.fake.calls), calls)
         self.assertTrue(path.is_file())
 

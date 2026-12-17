@@ -26,8 +26,6 @@ class StepProgress:
     """Where to see the result."""
     reason: str | None = None
     """Why the step failed."""
-    retry: bool = False
-    """The failed step is retried at the next start."""
 
 
 class Progress:
@@ -74,12 +72,12 @@ class Progress:
     def done(self, step: Step, *, url: str | None = None) -> None:
         self._update(step, lambda now: replace(now, state="done", url=url))
 
-    def fail(self, steps: Iterable[Step], reason: str, *, retry: bool) -> None:
+    def fail(self, steps: Iterable[Step], reason: str) -> None:
         """Mark those of ``steps`` that are listed and not done as failed."""
         wanted = set(steps)
         with self._lock:
             self._steps = [
-                replace(now, state="failed", reason=reason, retry=retry)
+                replace(now, state="failed", reason=reason)
                 if now.step in wanted and now.state != "done"
                 else now
                 for now in self._steps
