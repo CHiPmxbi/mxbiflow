@@ -23,6 +23,7 @@ from ..rewarder import (
     RewarderModel,
     RPIGpioRewarder,
 )
+from ..screen import Screen
 from .mxbi import MXBI
 
 # The eye tracker backends: the mock tracker and the installed plugins (mxbiflow.eyetrackers).
@@ -51,12 +52,12 @@ class MXBIModel(BaseModel):
 
 def build_mxbi(config: MXBIModel, logger=None) -> MXBI:
     return MXBI(
-        config.screen_size,
-        _build_rewarders(config.rewarders, logger),
-        _build_detectors(config.detectors),
-        _build_eyetrackers(config.eyetrackers),
+        screen_size=Screen(*config.screen_size),
+        rewarders=_build_rewarders(config.rewarders, logger),
+        detectors=_build_detectors(config.detectors),
+        eyetrackers=_build_eyetrackers(config.eyetrackers),
         # An empty table is no table: stages test for None before looking up a volume.
-        FrequencyResponseTable(config.frequency_response_table)
+        frequency_response_table=FrequencyResponseTable(config.frequency_response_table)
         if config.frequency_response_table
         else None,
     )
