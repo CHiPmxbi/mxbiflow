@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from loguru import logger as loguru_logger
 from pymotego import MAX_NOTIFICATION_BODY_BYTES
 
 from mxbiflow.cogsoma.cogmote.crash_report import build_crash_report, send_crash_report
@@ -67,6 +68,28 @@ class BuildCrashReportTests(unittest.TestCase):
             tail = report.body.split("Log tail (mxbi.log):\n")[1]
             self.assertTrue(tail.startswith("line "))
             self.assertTrue(tail.endswith("line 04999"))
+
+    def test_log_tail_shows_json_entries_without_variable_values(self) -> None:
+        with TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "mxbi.log"
+            sink = loguru_logger.add(log_file, serialize=True, diagnose=True)
+            password = "hunter" + str(2)
+            try:
+                int(password)
+            except ValueError:
+                loguru_logger.exception("cannot read the number")
+            loguru_logger.remove(sink)
+            self.assertIn("hunter2", log_file.read_text(encoding="utf-8"))
+
+            report = build_crash_report(
+                RuntimeError("x"), _make_session(), log_file, device_name="mxbi5"
+            )
+
+        tail = report.body.split("Log tail (mxbi.log):\n")[1]
+        self.assertRegex(
+            tail,
+            r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} ERROR cannot read the number$",
+        )
 
     def test_missing_log_file_is_skipped(self) -> None:
         report = build_crash_report(

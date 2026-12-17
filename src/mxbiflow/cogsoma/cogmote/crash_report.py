@@ -5,6 +5,7 @@ of the log tail as fits, so host applications can notify the device's
 subscribers without duplicating context gathering.
 """
 
+import json
 import traceback
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -57,19 +58,36 @@ def _session_context(session: Session) -> str:
         return "unavailable"
 
 
+def _readable(line: str) -> str:
+    """The time, level and message of a JSON log line; any other line as it is.
+
+    The rest of the record stays in the file: a logged exception there shows the
+    values of variables, which do not belong in a notification.
+    """
+    try:
+        record = json.loads(line)["record"]
+        time = record["time"]["repr"][:23]  # to the millisecond
+        return f"{time} {record['level']['name']} {record['message']}"
+    except ValueError, TypeError, KeyError:
+        return line
+
+
 def _log_tail(log_file: Path, max_bytes: int) -> str | None:
-    """Return the last whole lines of ``log_file`` within ``max_bytes``."""
-    if max_bytes <= 0 or not log_file.exists():
+    """Return the last entries of ``log_file`` that fit in ``max_bytes``, readable."""
+    if not log_file.exists():
         return None
     try:
-        content = log_file.read_bytes()
+        content = log_file.read_text(encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001 - best-effort log gathering
         return None
-    if len(content) > max_bytes:
-        content = content[-max_bytes:]
-        # Drop the partial first line.
-        _, _, content = content.partition(b"\n")
-    return content.decode(errors="replace")
+    entries: list[str] = []
+    for line in reversed(content.rstrip("\n").split("\n")):
+        entry = _readable(line)
+        max_bytes -= len(entry.encode()) + 1
+        if max_bytes < 0:
+            break
+        entries.append(entry)
+    return "\n".join(reversed(entries))
 
 
 def build_crash_report(
