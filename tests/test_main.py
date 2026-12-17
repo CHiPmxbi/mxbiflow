@@ -10,10 +10,11 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 from uuid import UUID
 
-from cogmatrix import CodeVersion, ExperimentSessionStatus
+from cogmatrix import CodeVersion, DeclaredOperatorInput, ExperimentSessionStatus
+from cogmatrix.recorded_session import SessionRecord
 from subjects import make_subject
 
 from mxbiflow import __main__ as local_cli
@@ -36,7 +37,7 @@ from mxbiflow.cogsoma.camera import service as camera_service
 from mxbiflow.cogsoma.camera.captions import Caption
 from mxbiflow.cogsoma.camera.mediamtx import CameraStartError, CameraVideo
 from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
-from mxbiflow.cogsoma.cogmatrix.target import CogMatrixTarget
+from mxbiflow.cogsoma.cogmatrix.local_data import LocalData
 from mxbiflow.cogsoma.cogmote import service as cogmote_service
 from mxbiflow.cogsoma.cogmote.device_status import CogmoteStatusError
 from mxbiflow.cogsoma.dto.remote import (
@@ -148,7 +149,10 @@ class MainTests(unittest.TestCase):
                 "run_end_screen": {},
                 "send_crash_report": {},
                 "notify": {},
-                "RecordedRun": {},
+                "RecordedSession": {},
+                "complete": {},
+                "complete_aborted": {},
+                "export_camera_video": {},
                 "code_version": {"return_value": CODE},
                 "clear_trials": {},
                 "CameraRecording": {},
@@ -168,7 +172,7 @@ class MainTests(unittest.TestCase):
                     patcher = patch.object(module, name, mock)
                     patcher.start()
                     self.addCleanup(patcher.stop)
-        self.recorded = self.mocks["RecordedRun"].return_value
+        self.recorded = self.mocks["RecordedSession"].return_value
         self.recorded.directory = self.data
         self.camera = self.mocks["CameraRecording"].return_value
         self.status = self.mocks["CogmoteStatus"].return_value
@@ -252,10 +256,14 @@ class MainTests(unittest.TestCase):
         start = self.recorded.create_session.call_args_list[0]
         self.assertEqual(start.kwargs["attempts"], 1)
         if status is ExperimentSessionStatus.completed:
-            self.recorded.complete.assert_called_once_with(self.progress)
+            self.mocks["complete"].assert_called_once_with(
+                self.recorded, ANY, self.progress
+            )
         else:
-            self.recorded.complete.assert_not_called()
-            self.recorded.end_session.assert_called_once_with(self.progress)
+            self.mocks["complete"].assert_not_called()
+            self.mocks["complete_aborted"].assert_called_once_with(
+                self.recorded, self.progress
+            )
 
     def step_names(self) -> list[str]:
         return [now.step.name for now in self.progress.steps]
@@ -285,18 +293,22 @@ class RemoteRunTests(MainTests):
             self.mocks["TrialPublisher"].return_value
         )
         self.mocks["RemoteControl"].assert_called_once_with(self.game.commands)
-        record = self.mocks["RecordedRun"].call_args.args[1]
+        record = self.mocks["RecordedSession"].call_args.args[1]
         self.assertEqual(
-            record.target,
-            CogMatrixTarget(
-                url="https://matrix.example/api/graphql",
-                operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
+            record,
+            SessionRecord(
+                endpoint="https://matrix.example/api/graphql",
+                operator=DeclaredOperatorInput(
+                    issuer="https://id.example", subject="u1"
+                ),
                 protocol_id=PROTOCOL,
                 repository_id=REPOSITORY,
                 subject_ids=(MIRA,),
+                code=CODE,
+                started_at=START,
+                title="rig-3 session 7",
             ),
         )
-        self.assertEqual((record.title, record.started_at), ("rig-3 session 7", START))
         # The configurations go back to cogmote first, then to CogMatrix (#307).
         self.assertEqual(
             self.step_names(),
@@ -312,7 +324,7 @@ class RemoteRunTests(MainTests):
         )
         configs = self.data / "subject-configs.json"
         self.assertEqual(
-            self.recorded.save_end.call_args.kwargs["files"],
+            self.recorded.save_end.call_args.args[2],
             {
                 "session.json": self.data / SNAPSHOT,
                 "subject-configs.json": configs,
@@ -323,7 +335,7 @@ class RemoteRunTests(MainTests):
             {str(MIRA): SUBJECT.config.model_dump(mode="json")},
         )
         self.assert_ended(ExperimentSessionStatus.completed)
-        self.recorded.export.assert_not_called()
+        self.mocks["export_camera_video"].assert_not_called()
         self.status.publish_summary.assert_called_once_with(
             self.mocks["run_summary"].return_value
         )
@@ -426,7 +438,7 @@ class RemoteRunTests(MainTests):
 
         self.read.assert_not_called()
         self.status.show_running.assert_called_once_with(self.session)
-        self.mocks["RecordedRun"].assert_called_once()
+        self.mocks["RecordedSession"].assert_called_once()
 
     def test_without_send_report_no_report_is_sent(self) -> None:
         self.read.return_value = with_remote(
@@ -451,7 +463,10 @@ class RemoteRunTests(MainTests):
 
     def test_the_camera_is_recorded_when_configured(self) -> None:
         self.read.return_value = RECORDED
-        self.camera.stop.return_value = "recorded"
+        video = CameraVideo(
+            segments=[], stopped=START, captions=[], capture_latency=timedelta()
+        )
+        self.camera.stop.return_value = video
         self.game.mxbiflow.trials = [Mock(at=START, text="trial 1")]
 
         self.run_main()
@@ -459,8 +474,10 @@ class RemoteRunTests(MainTests):
         self.camera.stop.assert_called_once_with(
             [Caption(START, "trial 1")], capture_latency=timedelta(milliseconds=40)
         )
-        self.assertEqual(self.recorded.save_end.call_args.kwargs["video"], "recorded")
-        self.recorded.export.assert_called_once_with(self.progress)
+        self.assertEqual(LocalData.load(self.data).camera_video, video)
+        self.mocks["export_camera_video"].assert_called_once_with(
+            self.recorded, ANY, self.progress
+        )
         self.assertEqual(
             self.step_names()[-4:],
             ["export_recording", "end_session", "upload_results", "upload_recording"],
@@ -471,7 +488,7 @@ class UnrecordedRunTests(MainTests):
     def test_without_cogmatrix_no_session_is_created(self) -> None:
         self.run_main(records=False)
 
-        self.mocks["RecordedRun"].assert_not_called()
+        self.mocks["RecordedSession"].assert_not_called()
         self.assertEqual(self.step_names(), ["write_back", "send_report"])
 
     def test_the_camera_exports_into_the_data_directory(self) -> None:
@@ -529,7 +546,7 @@ class RefusedRunTests(MainTests):
 
         self.assert_refused("no pid")
 
-        self.mocks["RecordedRun"].assert_not_called()
+        self.mocks["RecordedSession"].assert_not_called()
         self.mocks["StatusReporter"].assert_not_called()
 
     def assert_shown_failed(self, reason: str) -> None:
@@ -547,7 +564,7 @@ class RefusedRunTests(MainTests):
         self.assert_refused(reason)
 
         self.assert_shown_failed(reason)
-        self.mocks["RecordedRun"].assert_not_called()
+        self.mocks["RecordedSession"].assert_not_called()
 
     def test_a_run_cogmatrix_cannot_record(self) -> None:
         self.mocks["code_version"].side_effect = ValueError("not a repository")
@@ -559,7 +576,7 @@ class RefusedRunTests(MainTests):
         self.assert_refused(reason)
 
         self.assert_shown_failed(reason)
-        self.mocks["RecordedRun"].assert_not_called()
+        self.mocks["RecordedSession"].assert_not_called()
 
     def test_a_camera_that_cannot_record_ends_the_session(self) -> None:
         self.read.return_value = RECORDED
@@ -667,7 +684,7 @@ class LocalRunTests(MainTests):
         for name in (
             "clear_trials",
             "CogmoteStatus",
-            "RecordedRun",
+            "RecordedSession",
             "CameraRecording",
             "StatusReporter",
             "notify",

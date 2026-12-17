@@ -26,7 +26,6 @@ dependencies = [
     "segno>=1.6.6",
     "sounddevice>=0.5.6",
     "soundfile>=0.14.0",
-    "stamina>=26.1.0",
     "varname>=1.0.0",
 ]
 
@@ -42,7 +41,7 @@ reportPrivateUsage = "error"
 
 [tool.uv.sources]
 pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "6433628e038f5a9ffa6e407c3d1c647a7fc9494e" }
-cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "53b2d7b5b24a00db057a8728de3f2220a02671bb" }
+cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "6d695dd4b534dbb01fa73227a5d9bba9861eb0f0" }
 
 
 [project.scripts]
@@ -58,4 +57,5 @@ dev = [
     "prompt-toolkit>=3.0.53",
     "pyright[nodejs]>=1.1.411",
     "ruff>=0.16.4",
+    "stamina>=26.1.0",
 ]
