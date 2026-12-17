@@ -22,8 +22,7 @@ def validate_context_key(key: str) -> None:
 
 
 class ContextState(BaseModel):
-    # Kept for the run only and left out of the session snapshot: experiments
-    # keep trial records here, which grew the snapshot with every trial (#327).
+    # Kept for the run only: not in the session snapshot.
     contexts: ContextMap = Field(default_factory=dict, exclude=True)
 
     def get_context[T: BaseModel](self, key: str, context_type: type[T]) -> T | None:
@@ -96,8 +95,7 @@ class Animal(ContextState):
     trial_id: int = Field(default=0, ge=0)
     current_stage_name: str = "idle"
     stages: dict[str, StageState] = Field(default_factory=dict)
-    # The animal's own defaults now: its config's, as set_stage_config changes
-    # them (#307).
+    # Its own defaults by stage; Session.set_stage_config changes them.
     own_defaults: dict[str, dict[str, Any]] = Field(default_factory=dict)
     initial_stage: StageSnapshot | None = None
     final_stage: StageSnapshot | None = None

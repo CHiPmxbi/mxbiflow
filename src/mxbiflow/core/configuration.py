@@ -1,9 +1,4 @@
-"""The configuration of one run, complete enough to run the experiment once (#350).
-
-It says nothing of where it came from or where the data goes. Whoever starts a
-run from elsewhere adds that around it
-(:class:`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`).
-"""
+"""The configuration of one run, complete enough to run the experiment once."""
 
 from collections.abc import Iterable
 from pathlib import Path

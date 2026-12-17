@@ -8,7 +8,7 @@ class MXBIDatabase(BaseModel):
 
     @model_validator(mode="after")
     def _one_tag_per_animal(self) -> MXBIDatabase:
-        # An MXBI animal carries exactly one RFID tag (#300).
+        # An MXBI animal carries exactly one RFID tag.
         tags: dict[str, list[str]] = {}
         for tag, name in self.animals.items():
             tags.setdefault(name, []).append(tag)

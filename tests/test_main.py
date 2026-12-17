@@ -59,6 +59,7 @@ from mxbiflow.core.path import (
 from mxbiflow.driver import MXBIModel
 from mxbiflow.infra.progress import Progress, StepProgress
 from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.trial import TrialMark
 from mxbiflow.scene import SceneManager
 from mxbiflow.validation import UnfitConfigError
 
@@ -309,7 +310,7 @@ class RemoteRunTests(MainTests):
                 title="rig-3 session 7",
             ),
         )
-        # The configurations go back to cogmote first, then to CogMatrix (#307).
+        # The configurations go back to cogmote first, then to CogMatrix.
         self.assertEqual(
             self.step_names(),
             [
@@ -467,12 +468,22 @@ class RemoteRunTests(MainTests):
             segments=[], stopped=START, captions=[], capture_latency=timedelta()
         )
         self.camera.stop.return_value = video
-        self.game.mxbiflow.trials = [Mock(at=START, text="trial 1")]
+        self.game.mxbiflow.trials = [
+            TrialMark(
+                at=START,
+                animal="Kiwi",
+                stage="detect",
+                level=2,
+                trial_id=1,
+                correct=True,
+            )
+        ]
 
         self.run_main()
 
         self.camera.stop.assert_called_once_with(
-            [Caption(START, "trial 1")], capture_latency=timedelta(milliseconds=40)
+            [Caption(START, "trial 1 | Kiwi | detect@2 | correct")],
+            capture_latency=timedelta(milliseconds=40),
         )
         self.assertEqual(LocalData.load(self.data).camera_video, video)
         self.mocks["export_camera_video"].assert_called_once_with(

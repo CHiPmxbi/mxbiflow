@@ -1,19 +1,15 @@
-"""CogMatrix, as an experiment's ``main`` uses it (#172, #350).
+"""CogMatrix, as an experiment's ``main`` uses it.
 
 Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.finish`
-ends it and uploads the files ``main`` lists. An experiment that does not open it
-records nothing in CogMatrix.
+ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
+start, the session is created at the end.
 
-This module gathers what CogMatrix needs from the run; cogmatrix-python keeps it in a
-record on the rig and does the requests (:mod:`cogmatrix.recorded_session`). If
-CogMatrix cannot be reached at the start, the run plays anyway and its session is
-created at the end. What fails at the end, after a few attempts, is told to the device's
-subscribers: the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`),
-and the next run does not touch it.
+:mod:`cogmatrix.recorded_session` does the requests and keeps the session's record on
+the rig. What still fails after a few attempts is told to the device's subscribers, and
+the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`).
 
-An aborted run uploads nothing: whether its data is worth it is for a person to decide.
-Its list stays open, because CogMatrix would otherwise take the data as complete and
-start the analysis of a session without any.
+An aborted run uploads nothing, and its list of files stays open: CogMatrix starts the
+analysis when the list is closed.
 """
 
 import json
@@ -51,17 +47,17 @@ from .steps import (
 from .target import CogMatrixTarget, cogmatrix_target
 
 SUBJECT_CONFIGS_ASSET = "subject-configs.json"
-"""Where each subject's next run starts, by subject ID (#307), for the record."""
+"""Where each subject's next run starts, by subject ID, for the record."""
 
 
 class CogMatrix:
     """Records the run of ``session`` in CogMatrix.
 
-    It does not look at earlier runs. A run that crashed uploads nothing: its session
-    ends as aborted and its data stays on the rig, for a person to look at.
+    A run that crashed uploads nothing: its session ends as aborted and its data stays
+    on the rig.
 
-    Raises :class:`~mxbiflow.errors.RunRefused` when the run cannot be recorded, such
-    as without a protocol or a git version. CogMatrix itself may be out of reach.
+    Raises :class:`~mxbiflow.errors.RunRefused` when the run cannot be recorded, such as
+    without a protocol or a git version. CogMatrix itself may be out of reach.
     """
 
     def __init__(

@@ -8,7 +8,7 @@ from .schema import COGMATRIX_MARKER, STAGE_MARKER
 
 
 class SubjectConfig(BaseModel):
-    """Where a subject's next run starts, and its own defaults (#307)."""
+    """Where a subject's next run starts, and its own defaults."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -24,7 +24,7 @@ class SubjectConfig(BaseModel):
 
 
 class Subject(BaseModel):
-    """An animal that takes part; ``id`` is its CogMatrix ID, which mxbiflow does not read."""
+    """An animal that takes part; ``id`` is its CogMatrix ID."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -32,6 +32,6 @@ class Subject(BaseModel):
         default=None, min_length=1, json_schema_extra={COGMATRIX_MARKER: "subject"}
     )
     name: str = Field(min_length=1)
-    # An MXBI animal carries exactly one RFID tag (#300).
+    # An MXBI animal carries exactly one RFID tag.
     rfid_tag: str = Field(min_length=1)
     config: SubjectConfig = Field(default_factory=SubjectConfig)

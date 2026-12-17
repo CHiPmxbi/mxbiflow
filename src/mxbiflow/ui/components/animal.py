@@ -19,7 +19,7 @@ StageLevelTables = dict[str, dict[str, list[int]]]
 
 
 class AnimalOption(NamedTuple):
-    """An animal the wizard offers; ``id`` is its CogMatrix ID, absent offline."""
+    """An animal the wizard offers; ``id`` is its CogMatrix ID, if known."""
 
     name: str
     rfid_tag: str
@@ -132,7 +132,7 @@ class AnimalCard(CardFrame):
             self.combo_level.addItem(level)
             self.combo_level.setEnabled(True)
         self.combo_level.setCurrentText(level)
-        # Not edited in the wizard; kept so saving does not drop them (#307).
+        # Not edited in the wizard; kept so saving does not drop them.
         self._stages = subject.config.stages
 
     @property

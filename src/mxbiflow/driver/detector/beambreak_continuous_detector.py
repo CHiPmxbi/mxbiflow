@@ -1,8 +1,7 @@
 """Beam-break-only continuous detector.
 
-Uses a through-beam sensor to detect animal presence via edge detection,
-driven by a table-driven state machine matching the pattern used by
-:class:`FusionContinuousDetector` and :class:`MockDetector`.
+Uses a through-beam sensor to detect animal presence via edge detection, driven by a
+table-driven state machine.
 """
 
 from __future__ import annotations

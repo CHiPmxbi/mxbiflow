@@ -1,5 +1,5 @@
 # pyright: reportPrivateUsage=false
-"""The device panel keeps a configured port or screen size it does not find (#345)."""
+"""The device panel keeps a configured port or screen size it does not find."""
 
 import os
 import tempfile

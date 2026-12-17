@@ -1,9 +1,9 @@
 """``python -m mxbiflow.cogsoma upload``: what a person runs after an upload to CogMatrix failed.
 
-It is apart from running an experiment: both only share what is on the rig
-(:mod:`cogmatrix.recorded_session`, :mod:`.local_data`) and the :mod:`.steps`. It also
-ends the session of a run that never ended, because the rig lost power or the process
-was killed (#193), as ``aborted``.
+It does the :mod:`.steps` again from what is on the rig
+(:mod:`cogmatrix.recorded_session`, :mod:`.local_data`). It also ends the session of a
+run that never ended, because the rig lost power or the process was killed, as
+``aborted``.
 """
 
 import sys

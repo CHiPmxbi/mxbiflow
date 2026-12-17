@@ -1,8 +1,6 @@
 """mxbiflow's own remote commands: the keyboard shortcuts' actions, and a reward.
 
-A run from cogmote serves them, with the experiment's own commands, through
-cogmoteGO's command proxy (:mod:`mxbiflow.cogsoma.cogmote.remote_control`). See
-``docs/remote-control.md``.
+See ``docs/remote-control.md``.
 """
 
 from collections.abc import Callable, Sequence

@@ -1,8 +1,6 @@
 """RFID-only continuous detector.
 
-Turns raw RFID tag reads into detector events using a table-driven state
-machine, matching the pattern used by :class:`FusionContinuousDetector` and
-:class:`MockDetector`.
+Turns raw RFID tag reads into detector events using a table-driven state machine.
 """
 
 from __future__ import annotations

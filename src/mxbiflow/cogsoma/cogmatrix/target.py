@@ -1,4 +1,4 @@
-"""What CogMatrix needs of a run's configuration (#334, #350)."""
+"""What CogMatrix needs of a run's configuration."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass

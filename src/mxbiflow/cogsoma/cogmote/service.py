@@ -1,10 +1,10 @@
-"""cogmote, as an experiment's ``main`` uses it (#350).
+"""cogmote, as an experiment's ``main`` uses it.
 
 Opening :class:`Cogmote` shows the device running, reports each trial and takes
-cogmote's commands while the game loop plays. When that ends, the device
-shows the run finishing;
-:meth:`Cogmote.finish` then saves the subjects' progress in cogmote and sends the report.
-The device shows idle, or failed when a step failed, once ``main`` has returned.
+cogmote's commands while the game loop plays. When that ends, the device shows the run
+finishing; :meth:`Cogmote.finish` then saves the subjects' progress in cogmote and sends
+the report. The device shows idle, or failed when a step failed, once ``main`` has
+returned.
 """
 
 import logging
@@ -35,10 +35,9 @@ SEND_REPORT = Step("send_report", "Send the report")
 class Cogmote:
     """Reports the run ``game`` is about to play to cogmote.
 
-    Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the
-    run start, since cogmote would neither show the run nor lock its
-    configuration, and when a subject has no ID to write back to. The run's animals
-    and experimenter go to the rig's ``db.json``.
+    Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the run
+    start, and when a subject has no ID to write back to. The run's animals and
+    experimenter go to the rig's ``db.json``.
     """
 
     def __init__(self, game: Game, config: CogmoteConfig) -> None:
@@ -89,8 +88,8 @@ class Cogmote:
         self._status.publish_summary(run_summary(flow.session, flow.trials))
 
     def finish(self) -> None:
-        """Save where each subject's next run starts (#307), then send the session
-        report if the configuration asks for it.
+        """Save where each subject's next run starts, then send the session report if
+        the configuration asks for it.
 
         A failed step does not stop the next one, nor the other services.
         """

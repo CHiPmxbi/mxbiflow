@@ -372,7 +372,7 @@ class SessionModelTests(unittest.TestCase):
             session.clear_current_animal()
             session.end()
 
-            # Setting a context does not write the snapshot (#327).
+            # Setting a context does not write the snapshot.
             self.assertEqual(len(store.snapshots), 7)
             self.assertIsNone(session.current_animal)
             self.assertIsNotNone(session.end_at)

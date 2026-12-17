@@ -132,12 +132,11 @@ class Game:
     def play(self) -> None:
         """Run the experiment until it quits.
 
-        SIGTERM, as from ``systemctl stop``, quits it like the quit command;
-        before this it ends the process.
+        SIGTERM quits it like the quit command.
 
-        ``config/run.json`` gets the run's configuration now, and once more after
-        the run with the subjects' progress (#307): a next start by hand begins
-        there. A crashed run leaves the first.
+        ``config/run.json`` gets the run's configuration at the start, and once more
+        after the run with the subjects' progress: a next start by hand begins there. A
+        crashed run leaves the first.
         """
         self._scene_manager.check_start()
         signal.signal(signal.SIGTERM, lambda *_: self.request_quit())

@@ -4,6 +4,7 @@ from unittest.mock import Mock
 from pydantic import BaseModel
 from test_session import make_session
 
+from mxbiflow.cogsoma.camera.service import trial_caption
 from mxbiflow.core.context import MXBIFlow
 from mxbiflow.infra.post_processing import run_summary
 from mxbiflow.models import AnimalBaseInfo
@@ -39,11 +40,11 @@ class PublishTrialMarkTests(unittest.TestCase):
         self.assertEqual(mark.level, 2)
         self.assertEqual(mark.trial_id, 1)
 
-    def test_the_text_shows_the_starting_level(self) -> None:
+    def test_the_caption_shows_the_starting_level(self) -> None:
         self.level_up_trial()
 
         self.assertEqual(
-            self.flow.trials[0].text,
+            trial_caption(self.flow.trials[0]).text,
             "trial 1 | animal-1 | vocalization_discriminate@2 | correct",
         )
 

@@ -33,11 +33,10 @@ type _Job = Callable[[], object]
 
 
 def clear_trials(broadcast: Broadcast | None = None) -> None:
-    """Drop the previous run's trials and hint from the broadcasts (#196).
+    """Drop the previous run's trials and hint from the broadcasts.
 
-    cogmoteGO keeps a broadcast's newest events until it is deleted, so a new
-    run would replay the last run's trials; whoever publishes a broadcast
-    clears it. An absent cogmoteGO is not an error.
+    cogmoteGO keeps a broadcast's newest events until it is deleted. An absent cogmoteGO
+    is not an error.
     """
     owned = broadcast is None
     broadcast = broadcast if broadcast is not None else Broadcast()
@@ -141,9 +140,9 @@ class TrialPublisher:
     def close(self) -> None:
         """Clear the trial fields, flush queued requests and release connections.
 
-        The state stays as it is: the run end reports ``finishing`` and then
-        ``idle`` or ``failed`` (:class:`~mxbiflow.cogsoma.cogmote.device_status.StatusReporter`),
-        so the device never shows idle while the subjects are still written back.
+        The state stays as it is:
+        :class:`~mxbiflow.cogsoma.cogmote.device_status.StatusReporter` reports the end
+        of the run.
         """
         self._jobs.put(
             lambda: self._device_status.patch(

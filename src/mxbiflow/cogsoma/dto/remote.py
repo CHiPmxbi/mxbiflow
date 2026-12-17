@@ -1,10 +1,9 @@
-"""The outer layer of a configuration: a run started through cogmote (#350).
+"""The outer layer of a configuration: a run started through cogmote.
 
-mxbiflow's configuration (:class:`~mxbiflow.core.configuration.Configuration`) is
-complete without it. ``remote`` says whom the run reports to and where its data
-goes; the experiment's ``main`` hands each section to the object that uses it. A
-field with ``readOnly`` in its JSON Schema is filled in by cogmote, the others by
-the operator.
+``remote`` says whom the run reports to and where its data goes, next to what mxbiflow's
+:class:`~mxbiflow.core.configuration.Configuration` has. The experiment's ``main`` hands
+each section to the object that uses it. A field with ``readOnly`` in its JSON Schema is
+filled in by cogmote, the others by the operator.
 """
 
 from typing import Any

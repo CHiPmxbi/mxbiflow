@@ -1,13 +1,11 @@
-"""The ``trials`` broadcast event and its schema hint (CHiPmxbi/mxbiflow#206).
+"""The ``trials`` broadcast event and its schema hint.
 
-An event is the trial's context from mxbiflow at the top level and the
-experiment's own record under ``record``. A record model's ``AnimalBaseInfo``
-field repeats that context, so it is left out of the broadcast (it stays in the
-saved record).
+An event has the trial's context from mxbiflow at the top level and the experiment's own
+record, without its ``AnimalBaseInfo`` field, under ``record``.
 
-The hint for cogmote's live data table (cagelab/cogmote#432) is derived from
-:class:`TrialEvent` and the record model: field ``title``, and ``unit``,
-``decimals`` and :data:`~mxbiflow.models.schema.COLUMN_MARKER` in ``json_schema_extra``
+The hint describes the columns of cogmote's live data table. It comes from
+:class:`TrialEvent` and the record model: field ``title``, and ``unit``, ``decimals``
+and :data:`~mxbiflow.models.schema.COLUMN_MARKER` in ``json_schema_extra``
 (:mod:`mxbiflow.models.trial`).
 """
 

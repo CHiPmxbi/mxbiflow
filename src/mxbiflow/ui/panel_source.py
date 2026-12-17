@@ -1,10 +1,7 @@
-"""Where the wizard's panels read and save their configuration (#318).
+"""Where the wizard's panels read and save their configuration.
 
-A run started by hand goes through the same two panels whether it is offline or
-connected to cogmote. Offline they use the experiment's own file
-(:class:`LocalPanelSource`). Once the operator signs in at the rig, a
-:class:`Rig` hands them cogmote instead
-(:class:`mxbiflow.cogsoma.rig.CogmotePanelSource`); the core never imports it.
+That is the experiment's own file (:class:`LocalPanelSource`), or the source a
+:class:`Rig` gives once the operator signed in.
 """
 
 from collections.abc import Mapping

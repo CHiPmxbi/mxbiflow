@@ -21,8 +21,7 @@ def get_cogmatrix_state_path() -> Path:
 class LocalData(BaseModel):
     """Where the session's data is, and its camera video until that is uploaded.
 
-    Unknown fields are refused: a file in another format is kept, rather than completed
-    without the video it names.
+    Unknown fields are refused.
     """
 
     model_config = ConfigDict(extra="forbid")

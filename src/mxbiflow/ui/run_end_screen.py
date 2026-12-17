@@ -1,15 +1,11 @@
-"""The rig screen after a run: the summary and the steps, with no confirm step.
+"""The rig screen after a run: the summary and the steps.
 
 It replaces the game loop's window, is drawn again when a step changes and stays a
-little longer once they are done, so the outcome can be read on the rig or over VNC.
-Between two changes it stands still. A run from cogmote shows it only when the
-experiment's ``main`` asks for it, and it then ignores input, since an animal may touch
-it. After a local run someone is there: :func:`show_summary` has buttons to close it and
-to stop the countdown.
+little longer once they are done. It ignores input, since an animal may touch it; only
+:func:`show_summary` has buttons, to close it and to stop the countdown.
 
-The layout is made for the rigs' 1024x600 screen and scales to others. It uses
-the bundled DejaVu Sans (``fonts/``, its licence alongside), so it looks the
-same on every rig.
+The layout is made for a 1024x600 screen and scales to others. Its font is the bundled
+DejaVu Sans (``fonts/``, its licence alongside).
 """
 
 import time
@@ -330,7 +326,7 @@ class _Screen:
                 note = f"Step {current} of {len(steps)}  ·  keep the rig on"
         elif failed:
             color, heading = _RED, f"{failed} of {len(steps)} steps failed"
-            note = "Details below and in cogmote"
+            note = "Details below"
         else:
             color, heading = _GREEN, "Run finished"
             note = "All steps done" if steps else ""

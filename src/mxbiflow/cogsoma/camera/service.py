@@ -1,4 +1,4 @@
-"""The rig camera, as an experiment's ``main`` uses it (#350)."""
+"""The rig camera, as an experiment's ``main`` uses it."""
 
 from datetime import timedelta
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 from ...errors import RunRefused
 from ...gameloop.game import Game
 from ...infra.progress import Progress, Step
+from ...models.trial import TrialMark
 from ..active_run import active_run
 from ..dto.remote import CameraConfig
 from ..finishing import finishing
@@ -33,6 +34,16 @@ def export_with_progress(
     progress.done(EXPORT_RECORDING)
 
 
+def trial_caption(trial: TrialMark) -> Caption:
+    """The line the recording shows for ``trial``."""
+    result = {True: "correct", False: "incorrect", None: "-"}[trial.correct]
+    return Caption(
+        trial.at,
+        f"trial {trial.trial_id} | {trial.animal} | "
+        f"{trial.stage}@{trial.level} | {result}",
+    )
+
+
 class Camera:
     """Records the run ``game`` is about to play; without a ``config`` it does nothing.
 
@@ -58,16 +69,15 @@ class Camera:
         if recording is None or self._config is None:
             return None
         return recording.stop(
-            [Caption(trial.at, trial.text) for trial in self._game.mxbiflow.trials],
+            [trial_caption(trial) for trial in self._game.mxbiflow.trials],
             capture_latency=timedelta(milliseconds=self._config.capture_latency_ms),
         )
 
     def export(self, video: CameraVideo | None) -> None:
         """Export ``video`` into ``camera/`` in the run's data directory.
 
-        For a run that CogMatrix does not take the recording of: the experiment does
-        not record there, or the run crashed. A failed export leaves the recording to
-        MediaMTX's retention.
+        Use it when CogMatrix does not take the recording. A failed export leaves the
+        recording to MediaMTX's retention.
         """
         if video is None:
             return

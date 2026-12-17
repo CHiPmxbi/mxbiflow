@@ -1,4 +1,4 @@
-"""loguru is the optional ``log`` extra: importing mxbiflow must not need it (#281)."""
+"""loguru is the optional ``log`` extra: importing mxbiflow must not need it."""
 
 import subprocess
 import sys

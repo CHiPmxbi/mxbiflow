@@ -1,14 +1,13 @@
-"""What happens when a run does not start or crashes (#350).
+"""What happens when a run does not start or crashes.
 
 An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
 Ctrl+C among them, is logged and raised; so is a ``main`` that opened a service
-(:class:`~mxbiflow.cogsoma.Cogmote`, :class:`~mxbiflow.cogsoma.CogMatrix`) and
-returned without finishing it. In both, systemd gets the reason unless the run had
-started, and what ``main`` opened is closed: cogmote is told, the CogMatrix session ends
-as aborted, and the device shows the failure. Nothing is uploaded or written back to the
-subjects: the data, the camera recording among it, stays in the run's data directory for
-a person to look at.
+(:class:`~mxbiflow.cogsoma.Cogmote`, :class:`~mxbiflow.cogsoma.CogMatrix`) and returned
+without finishing it. In both, systemd gets the reason unless the run had started, and
+what ``main`` opened is closed: cogmote is told, the CogMatrix session ends as aborted,
+and the device shows the failure. Nothing is uploaded or written back to the subjects:
+the data, the camera recording among it, stays in the run's data directory.
 """
 
 from collections.abc import Callable

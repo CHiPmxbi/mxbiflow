@@ -44,7 +44,7 @@ class BaseConfigTests(unittest.TestCase):
 
     def test_panel_edits_the_experiment_config(self) -> None:
         path = get_run_config_path()
-        # One the panel offers; which ones depends on the machine (#345).
+        # One the panel offers; which ones depends on the machine.
         screen = get_screen_size()[-1]
         size = (screen.width, screen.height)
         Configuration(

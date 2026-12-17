@@ -1,8 +1,8 @@
-"""Report the start of a run to systemd (``Type=notify``, #343).
+"""Report the start of a run to systemd (``Type=notify``).
 
-cogmoteGO's ``systemctl start`` waits until the run is ready or has exited, and
-reads the reason of a refused run from the unit's status text. Outside a unit of
-that type there is no ``NOTIFY_SOCKET`` and nothing is sent.
+cogmoteGO's ``systemctl start`` waits until the run is ready or has exited, and reads
+the reason of a refused run from the unit's status text. Outside a unit of that type
+there is no ``NOTIFY_SOCKET`` and nothing is sent.
 """
 
 import os

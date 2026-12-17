@@ -1,8 +1,4 @@
-"""Check a run's hardware, stages and subjects before it starts (#343).
-
-pydantic validates the fields of a configuration on their own; whether they fit
-the experiment depends on the stages it registers, checked here.
-"""
+"""Check that a run's hardware, stages and subjects fit the experiment."""
 
 from collections.abc import Collection
 

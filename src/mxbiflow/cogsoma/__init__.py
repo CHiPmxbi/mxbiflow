@@ -1,8 +1,6 @@
 """The CogSoma integration: everything that talks to cogmote, cogmoteGO or CogMatrix.
 
-mxbiflow runs an experiment from a complete configuration and does not know where
-that came from or where the data goes (#350). Both are here, for the experiment's
-``main`` to use.
+An experiment's ``main`` uses it to get its configuration and to send its data.
 """
 
 from .camera.service import Camera

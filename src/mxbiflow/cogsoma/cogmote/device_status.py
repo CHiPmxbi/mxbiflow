@@ -1,12 +1,11 @@
-"""The device status and the run summary in cogmote (cagelab/cogmote#424).
+"""The device status and the run summary in cogmote.
 
 The device is ``running`` while the game loop plays. Once that quits, the run summary
-goes to the ``run-summary`` broadcast and the steps after the run (ending the
-CogMatrix session, uploads, the report) to the device status: ``state`` is
-``finishing`` while they run, then ``failed`` when one failed, else ``idle``. The steps stay in the status
-until the next run starts (:meth:`CogmoteStatus.show_running`), so cogmote shows
-them after the rig has gone quiet. Only the start needs cogmoteGO: afterwards
-requests are best effort, and its absence never stops the run from finishing.
+goes to the ``run-summary`` broadcast and the steps after the run (ending the CogMatrix
+session, uploads, the report) to the device status: ``state`` is ``finishing`` while
+they run, then ``failed`` when one failed, else ``idle``. The steps stay in the status
+until the next run starts (:meth:`CogmoteStatus.show_running`). Only the start needs
+cogmoteGO; later requests are best effort.
 """
 
 import os
@@ -33,16 +32,14 @@ class CogmoteStatusError(RunRefused):
 class CogmoteStatus:
     """What cogmote shows of the run: the device status and the run summary.
 
-    Only a run from cogmote uses it. The steps after the run reach the status
-    through :class:`StatusReporter`.
+    The steps after the run reach the status through :class:`StatusReporter`.
     """
 
     def show_running(self, session: Session) -> None:
         """Show the device running, without the last run's steps.
 
-        Raises :class:`CogmoteStatusError` when cogmoteGO refuses the status or
-        cannot be reached: cogmote would neither show the run nor lock its
-        configuration, so the run must not play.
+        Raises :class:`CogmoteStatusError` when cogmoteGO refuses the status or cannot
+        be reached.
         """
         try:
             with DeviceStatus() as device_status:
