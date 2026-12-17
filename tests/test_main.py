@@ -236,10 +236,14 @@ class MainTests(unittest.TestCase):
         return self.mocks["StatusReporter"].call_args.args[0]
 
     def assert_ended(self, status: ExperimentSessionStatus) -> None:
-        self.assertEqual(self.recorded.record.status, status)
-        start, end = self.recorded.upload.call_args_list
+        self.assertEqual(self.recorded.save_end.call_args.args[1], status)
+        start = self.recorded.create_session.call_args_list[0]
         self.assertEqual(start.kwargs["attempts"], 1)
-        self.assertEqual(end.args, (self.progress,))
+        if status is ExperimentSessionStatus.completed:
+            self.recorded.complete.assert_called_once_with(self.progress)
+        else:
+            self.recorded.complete.assert_not_called()
+            self.recorded.end_session.assert_called_once_with(self.progress)
 
     def step_names(self) -> list[str]:
         return [now.step.name for now in self.progress.steps]
@@ -295,7 +299,7 @@ class RemoteRunTests(MainTests):
         )
         configs = self.data / "subject-configs.json"
         self.assertEqual(
-            self.recorded.record.files,
+            self.recorded.save_end.call_args.kwargs["files"],
             {
                 "session.json": self.data / SNAPSHOT,
                 "subject-configs.json": configs,
@@ -441,7 +445,7 @@ class RemoteRunTests(MainTests):
         self.camera.stop.assert_called_once_with(
             self.game.mxbiflow.trials, capture_latency=timedelta(milliseconds=40)
         )
-        self.assertEqual(self.recorded.record.camera_video, "recorded")
+        self.assertEqual(self.recorded.save_end.call_args.kwargs["video"], "recorded")
         self.recorded.export.assert_called_once_with(self.progress)
         self.assertEqual(
             self.step_names()[-4:],
