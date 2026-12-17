@@ -31,6 +31,7 @@ import httpx
 from cogmatrix import (
     CodeVersion,
     CogMatrixClient,
+    DeclaredOperatorInput,
     EndExperimentSessionInput,
     ExperimentSessionStatus,
     GraphQLError,
@@ -214,7 +215,11 @@ class RecordedRun:
             if record.session_id is None:
                 created = retry(
                     lambda: client.sessions.create_from_device(
-                        _device_config(record.target),
+                        subject_ids=record.target.subject_ids,
+                        operator=DeclaredOperatorInput(
+                            issuer=record.target.operator.issuer,
+                            subject=record.target.operator.subject,
+                        ),
                         protocol_id=record.target.protocol_id,
                         code=record.code,
                         started_at=record.started_at,
@@ -356,11 +361,3 @@ def _code(error: dict[str, Any]) -> str | None:
 def milliseconds(moment: datetime) -> datetime:
     # CogMatrix timestamps have millisecond precision.
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
-
-
-def _device_config(target: CogMatrixTarget) -> dict[str, Any]:
-    """The part of cogmote's former device configuration the CogMatrix client reads."""
-    return {
-        "operator": target.operator.model_dump(),
-        "experiment": {"subjects": [{"id": str(id)} for id in target.subject_ids]},
-    }
