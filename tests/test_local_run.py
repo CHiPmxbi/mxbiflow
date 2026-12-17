@@ -39,7 +39,7 @@ from mxbiflow.core.path import (
     set_base_path,
 )
 from mxbiflow.infra.data_logger import DataLogger
-from mxbiflow.infra.post_processing import RunSummary
+from mxbiflow.infra.post_processing import SessionSummary
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
@@ -248,7 +248,7 @@ class LocalRunTests(TemporaryHome):
             raise OSError("local runs make no request")
 
         count_down = RunEndScreen.count_down
-        summaries: list[RunSummary] = []
+        summaries: list[SessionSummary] = []
 
         def show(screen: RunEndScreen, *, buttons: bool) -> None:
             summaries.append(screen.summary)

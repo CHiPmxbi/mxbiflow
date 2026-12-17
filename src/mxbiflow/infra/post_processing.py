@@ -17,20 +17,20 @@ class StageSummary(BaseModel):
 
 class AnimalSummary(BaseModel):
     name: str
-    total_trials: int
-    total_duration_seconds: float
+    trials: int
+    accuracy: float | None
+    """Correct among the trials that count, as the trial status reports it."""
+    duration_seconds: float
     stages: list[StageSummary]
 
 
 class SessionSummary(BaseModel):
+    """What a run did, per animal."""
+
     session_id: int
-    start_at: datetime | None
-    end_at: datetime | None
+    started_at: datetime | None
+    ended_at: datetime | None
     duration_seconds: float
-    experimenter: str = ""
-    reward_type: str
-    total_animals: int
-    note: str = ""
     animals: list[AnimalSummary]
 
 
@@ -56,7 +56,7 @@ def _calc_animal_duration(sessions: Sequence[AnimalSessionState]) -> float:
     return total
 
 
-def summarize(session: Session) -> SessionSummary:
+def summarize(session: Session, trials: Sequence[TrialMark]) -> SessionSummary:
     animal_summaries: list[AnimalSummary] = []
 
     for name, animal in session.animals.items():
@@ -74,8 +74,9 @@ def summarize(session: Session) -> SessionSummary:
         animal_summaries.append(
             AnimalSummary(
                 name=name,
-                total_trials=animal.trial_id,
-                total_duration_seconds=_calc_animal_duration(animal.animal_sessions),
+                trials=animal.trial_id,
+                accuracy=accuracy(trials, name),
+                duration_seconds=_calc_animal_duration(animal.animal_sessions),
                 stages=stages,
             )
         )
@@ -86,51 +87,8 @@ def summarize(session: Session) -> SessionSummary:
 
     return SessionSummary(
         session_id=session.session_id,
-        start_at=session.start_at,
-        end_at=session.end_at,
+        started_at=session.start_at,
+        ended_at=session.end_at,
         duration_seconds=duration,
-        experimenter=session.experimenter,
-        reward_type=session.reward_type.value,
-        total_animals=len(session.animals),
-        note=session.note,
         animals=animal_summaries,
-    )
-
-
-class AnimalRun(BaseModel):
-    name: str
-    trials: int
-    accuracy: float | None
-    """Correct among the trials that count, as the trial status reports it."""
-    duration_seconds: float
-    stages: list[StageSummary]
-
-
-class RunSummary(BaseModel):
-    """What a run did, per animal."""
-
-    session_id: int
-    started_at: datetime | None
-    ended_at: datetime | None
-    duration_seconds: float
-    animals: list[AnimalRun]
-
-
-def run_summary(session: Session, trials: Sequence[TrialMark]) -> RunSummary:
-    summary = summarize(session)
-    return RunSummary(
-        session_id=summary.session_id,
-        started_at=summary.start_at,
-        ended_at=summary.end_at,
-        duration_seconds=summary.duration_seconds,
-        animals=[
-            AnimalRun(
-                name=animal.name,
-                trials=animal.total_trials,
-                accuracy=accuracy(trials, animal.name),
-                duration_seconds=animal.total_duration_seconds,
-                stages=animal.stages,
-            )
-            for animal in summary.animals
-        ],
     )

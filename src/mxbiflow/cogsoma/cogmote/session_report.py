@@ -49,10 +49,12 @@ def _format_accuracy(value: float | None) -> str:
 
 
 def session_overview(
-    summary: SessionSummary, trials: Sequence[TrialMark], task: str
+    session: Session, summary: SessionSummary, trials: Sequence[TrialMark], task: str
 ) -> list[Block]:
     """The report's fixed part: subtitle, stats, animals and session details."""
-    date = summary.start_at.astimezone().date().isoformat() if summary.start_at else ""
+    date = (
+        summary.started_at.astimezone().date().isoformat() if summary.started_at else ""
+    )
     subtitle = " · ".join(
         part for part in (f"Session #{summary.session_id}", date, task) if part
     )
@@ -61,8 +63,8 @@ def session_overview(
         Stats(
             [
                 ("Duration", _format_duration(summary.duration_seconds)),
-                ("Animals", summary.total_animals),
-                ("Trials", sum(a.total_trials for a in summary.animals)),
+                ("Animals", len(summary.animals)),
+                ("Trials", sum(a.trials for a in summary.animals)),
                 ("Accuracy", _format_accuracy(accuracy(trials))),
             ]
         ),
@@ -74,8 +76,8 @@ def session_overview(
                 [
                     [
                         animal.name,
-                        animal.total_trials,
-                        _format_accuracy(accuracy(trials, animal.name)),
+                        animal.trials,
+                        _format_accuracy(animal.accuracy),
                         _format_levels(animal.stages),
                     ]
                     for animal in summary.animals
@@ -83,13 +85,13 @@ def session_overview(
             )
         )
     details = [
-        ("Start", _format_timestamp(summary.start_at)),
-        ("End", _format_timestamp(summary.end_at)),
-        ("Experimenter", summary.experimenter),
-        ("Reward type", summary.reward_type),
+        ("Start", _format_timestamp(summary.started_at)),
+        ("End", _format_timestamp(summary.ended_at)),
+        ("Experimenter", session.experimenter),
+        ("Reward type", session.reward_type.value),
     ]
-    if summary.note:
-        details.append(("Note", summary.note))
+    if session.note:
+        details.append(("Note", session.note))
     blocks += [Heading("Session details"), KeyValue(details)]
     return blocks
 
@@ -115,13 +117,13 @@ def build_session_report(
     ``trials`` are the run's published trials, for accuracy; ``task`` names the
     experiment in the subtitle.
     """
-    summary = summarize(session)
-    total = sum(animal.total_trials for animal in summary.animals)
+    summary = summarize(session, trials)
+    total = sum(animal.trials for animal in summary.animals)
     return SessionReport(
         title=f"{device_name} daily report",
-        summary=f"Session #{summary.session_id}: {summary.total_animals} animals, "
+        summary=f"Session #{summary.session_id}: {len(summary.animals)} animals, "
         f"{total} trials, {_format_duration(summary.duration_seconds)}",
-        blocks=session_overview(summary, trials, task),
+        blocks=session_overview(session, summary, trials, task),
     )
 
 

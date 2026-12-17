@@ -10,7 +10,7 @@ the next run before the last service is done. The rig's own screen is told too w
 """
 
 from ..gameloop.game import Game
-from ..infra.post_processing import RunSummary, run_summary
+from ..infra.post_processing import SessionSummary, summarize
 from ..infra.progress import Progress
 from ..ui.run_end_screen import RunEndScreen, run_end_screen
 from .active_run import active_run
@@ -25,7 +25,7 @@ class FinishSteps:
         self.reporter = StatusReporter(self.progress)
         self._screen: RunEndScreen | None = None
 
-    def open_screen(self, game: Game, summary: RunSummary) -> None:
+    def open_screen(self, game: Game, summary: SessionSummary) -> None:
         self._screen = run_end_screen(game, summary, steps=lambda: self.progress.steps)
         self._screen.show()
         self.progress.on_change(self._screen.show)
@@ -66,4 +66,4 @@ def show_finish_progress(game: Game) -> None:
     input, since an animal may touch it.
     """
     mxbiflow = game.mxbiflow
-    finish_steps().open_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))
+    finish_steps().open_screen(game, summarize(mxbiflow.session, mxbiflow.trials))

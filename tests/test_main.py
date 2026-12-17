@@ -147,7 +147,7 @@ class MainTests(unittest.TestCase):
                 "CogmoteStatus": {},
                 "TrialPublisher": {},
                 "RemoteControl": {},
-                "run_summary": {},
+                "summarize": {},
                 "StatusReporter": {},
                 "run_end_screen": {},
                 "send_crash_report": {},
@@ -348,7 +348,7 @@ class RemoteRunTests(MainTests):
         self.assert_ended(ExperimentSessionStatus.completed)
         self.mocks["export_camera_video"].assert_not_called()
         self.status.publish_summary.assert_called_once_with(
-            self.mocks["run_summary"].return_value
+            self.mocks["summarize"].return_value
         )
         self.mocks["build_session_report"].assert_called_once_with(
             self.session, self.game.mxbiflow.trials, "task", device_name="rig-3"

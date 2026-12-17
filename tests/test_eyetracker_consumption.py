@@ -10,12 +10,18 @@ from mxbiflow.core.context import MXBIFlow
 from mxbiflow.driver.eyetracker import EyeSample, MockEyetracker
 from mxbiflow.driver.eyetracker.eyetracker import Eyetracker
 from mxbiflow.driver.mxbi.mxbi import MXBI
+from mxbiflow.driver.screen import Screen
 from mxbiflow.models.session import Session
 from mxbiflow.scene import Scene, SceneManager
 
 
 def _context(eyetracker: Eyetracker | None = None) -> MXBIFlow:
-    mxbi = MXBI((1024, 600), Mock(), Mock(), eyetracker)
+    mxbi = MXBI(
+        screen_size=Screen(1024, 600),
+        rewarders={0: Mock()},
+        detectors={0: Mock()},
+        eyetrackers={} if eyetracker is None else {0: eyetracker},
+    )
     return MXBIFlow(Mock(spec=Session), mxbi)
 
 
