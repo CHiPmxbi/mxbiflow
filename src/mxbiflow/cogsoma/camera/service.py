@@ -11,21 +11,21 @@ from ..active_run import active_run
 from ..dto.remote import CameraConfig
 from ..finishing import finishing
 from .captions import Caption
-from .export import export_recording
+from .export import export_video
 from .mediamtx import CameraRecording, CameraStartError, CameraVideo
 
-EXPORT_RECORDING = Step("export_recording", "Export the camera recording")
+EXPORT_VIDEO = Step("export_recording", "Export the camera recording")
 
 
 def export_with_progress(
-    recorded: CameraVideo, directory: Path, progress: Progress
+    video: CameraVideo, directory: Path, progress: Progress
 ) -> None:
-    """:func:`export_recording` as the step :data:`EXPORT_RECORDING`."""
-    total = sum(s.stat().st_size for s in recorded.segments if s.is_file())
-    progress.start(EXPORT_RECORDING, total=total, in_bytes=True)
-    for written in export_recording(recorded, directory):
-        progress.advance(EXPORT_RECORDING, written)
-    progress.done(EXPORT_RECORDING)
+    """:func:`export_video` as the step :data:`EXPORT_VIDEO`."""
+    total = sum(s.stat().st_size for s in video.segments if s.is_file())
+    progress.start(EXPORT_VIDEO, total=total, in_bytes=True)
+    for written in export_video(video, directory):
+        progress.advance(EXPORT_VIDEO, written)
+    progress.done(EXPORT_VIDEO)
 
 
 def trial_caption(trial: TrialMark) -> Caption:
@@ -76,7 +76,7 @@ class Camera:
         if video is None:
             return
         progress = finishing().progress
-        with progress.step(EXPORT_RECORDING):
+        with progress.step(EXPORT_VIDEO):
             directory = self._game.session.absolute_data_path
             if directory is None:
                 raise RuntimeError("the session was never started")

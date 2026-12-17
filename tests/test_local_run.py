@@ -257,7 +257,7 @@ class LocalRunTests(TemporaryHome):
         with (
             patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
             patch.object(RunEndScreen, "count_down", show),
-            patch.object(cogmatrix_service, "RecordedSession") as recorded,
+            patch.object(cogmatrix_service, "PendingSession") as pending_session,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
             patch.object(core.context, "_current_mxbiflow", None),
@@ -265,7 +265,7 @@ class LocalRunTests(TemporaryHome):
             run_main(manager)
 
         self.assertEqual(connections, [])
-        recorded.assert_not_called()
+        pending_session.assert_not_called()
         self.assertEqual(
             [
                 json.loads(line)["trial"]

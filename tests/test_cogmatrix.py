@@ -16,7 +16,7 @@ from uuid import uuid4
 import httpx
 import stamina
 from cogmatrix import CodeVersion
-from cogmatrix.recorded_session import RecordedSession, SessionRecord
+from cogmatrix.pending_session import PendingSession, SessionRecord
 from test_session import make_session
 
 from mxbiflow.cogsoma.camera.export import ExportError
@@ -163,7 +163,7 @@ class CogMatrixTests(unittest.TestCase):
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.cogsoma.camera.service.export_recording",
+            "mxbiflow.cogsoma.camera.service.export_video",
             side_effect=self.export,
         )
         export.start()
@@ -187,7 +187,7 @@ class CogMatrixTests(unittest.TestCase):
 
     def die(self, cogmatrix: CogMatrix) -> None:
         """The process ends: the system releases the lock of its run."""
-        cogmatrix._recorded.release()  # pyright: ignore[reportPrivateUsage]
+        cogmatrix._cogmatrix_session.release()  # pyright: ignore[reportPrivateUsage]
 
     def run_session(self, video: CameraVideo | None = None) -> Session:
         session, cogmatrix = self.start()
@@ -207,7 +207,7 @@ class CogMatrixTests(unittest.TestCase):
 
     def record(self) -> SessionRecord:
         [directory] = list(self.state.iterdir())
-        return RecordedSession.load(directory).record
+        return PendingSession.load(directory).record
 
     def upload(self) -> str:
         """Run the upload command for the one run left; gives what it printed."""
@@ -233,7 +233,7 @@ class CogMatrixTests(unittest.TestCase):
 
     def export(
         self,
-        _recorded: CameraVideo,
+        _video: CameraVideo,
         directory: Path,
     ) -> Iterator[int]:
         self.exports += 1

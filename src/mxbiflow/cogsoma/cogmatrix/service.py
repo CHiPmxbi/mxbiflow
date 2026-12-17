@@ -4,7 +4,7 @@ Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.fin
 ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
 start, the session is created at the end.
 
-:mod:`cogmatrix.recorded_session` does the requests and keeps the session's record on
+:mod:`cogmatrix.pending_session` does the requests and keeps the session's record on
 the rig. What still fails after a few attempts is told to the device's subscribers, and
 the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`).
 
@@ -21,14 +21,14 @@ from pathlib import Path
 
 from cogmatrix import DeclaredOperatorInput, ExperimentSessionStatus
 from cogmatrix.git import code_version
-from cogmatrix.recorded_session import RecordedSession, SessionRecord
+from cogmatrix.pending_session import PendingSession, SessionRecord
 
 from ...core.path import get_base_path
 from ...models.session import Session
 from ...utils.logger import logger
 from ..active_run import active_run
 from ..camera.mediamtx import CameraVideo
-from ..camera.service import EXPORT_RECORDING
+from ..camera.service import EXPORT_VIDEO
 from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
 from ..finishing import finishing
@@ -38,8 +38,8 @@ from .assets import files_by_asset
 from .local_data import LocalData, get_cogmatrix_state_path
 from .steps import (
     END_SESSION,
-    UPLOAD_RECORDING,
     UPLOAD_RESULTS,
+    UPLOAD_VIDEO,
     complete,
     complete_aborted,
     export_camera_video,
@@ -71,7 +71,7 @@ class CogMatrix:
         self._finished = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
-        self._recorded, self._local = _record_session(
+        self._cogmatrix_session, self._local = _create_pending_session(
             session, target=target, title=title
         )
         active_run().cogmatrix = self
@@ -79,7 +79,7 @@ class CogMatrix:
         logging.getLogger("cogmatrix").setLevel(logger.getEffectiveLevel())
         try:
             # Once: the animals do not wait for it.
-            self._recorded.create_session(attempts=1)
+            self._cogmatrix_session.create_session(attempts=1)
         except Exception as error:  # noqa: BLE001 - the end of the run creates it
             logger.warning("CogMatrix session not created yet: %s", error)
 
@@ -105,8 +105,8 @@ class CogMatrix:
         assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
         # The video before the end: a session that ended has all it needs.
         self._local.camera_video = video
-        self._local.save(self._recorded.directory)
-        self._recorded.save_end(
+        self._local.save(self._cogmatrix_session.directory)
+        self._cogmatrix_session.save_end(
             self._session.end_at or datetime.now(UTC),
             ExperimentSessionStatus.completed,
             assets,
@@ -117,22 +117,22 @@ class CogMatrix:
         if video is not None:
             # The export needs no network, and MediaMTX deletes the segments after a
             # while, so it does not wait for a successful upload.
-            with progress.step(EXPORT_RECORDING):
-                export_camera_video(self._recorded, self._local, progress)
-            uploads.append(UPLOAD_RECORDING)
+            with progress.step(EXPORT_VIDEO):
+                export_camera_video(self._cogmatrix_session, self._local, progress)
+            uploads.append(UPLOAD_VIDEO)
         with progress.step(*uploads), self._kept_if_it_fails():
-            complete(self._recorded, self._local, progress)
+            complete(self._cogmatrix_session, self._local, progress)
         self._finished = True
 
     def abort(self) -> None:
         """End the session as aborted and upload nothing, for :mod:`..failures`."""
         progress = finishing().progress
         with progress.step(END_SESSION), self._kept_if_it_fails():
-            self._recorded.save_end(
+            self._cogmatrix_session.save_end(
                 self._session.end_at or datetime.now(UTC),
                 ExperimentSessionStatus.aborted,
             )
-            complete_aborted(self._recorded, progress)
+            complete_aborted(self._cogmatrix_session, progress)
 
     @contextmanager
     def _kept_if_it_fails(self) -> Iterator[None]:
@@ -141,27 +141,27 @@ class CogMatrix:
         try:
             yield
         except Exception as error:
-            self._recorded.save_error(error)
-            _tell_not_uploaded(self._recorded, self._local)
+            self._cogmatrix_session.save_error(error)
+            _tell_not_uploaded(self._cogmatrix_session, self._local)
             raise
         finally:
-            self._recorded.release()
+            self._cogmatrix_session.release()
 
     def _write_subject_configs(self) -> Path:
         configs = {
             self._subject_ids[subject.name]: subject.config.model_dump(mode="json")
             for subject in self._session.subjects()
         }
-        path = self._recorded.directory / SUBJECT_CONFIGS_ASSET
+        path = self._cogmatrix_session.directory / SUBJECT_CONFIGS_ASSET
         path.write_text(
             json.dumps(configs, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         return path
 
 
-def _record_session(
+def _create_pending_session(
     session: Session, *, target: CogMatrixTarget, title: str
-) -> tuple[RecordedSession, LocalData]:
+) -> tuple[PendingSession, LocalData]:
     """Write the started session's record, which no other process can then upload."""
     try:
         code = code_version(get_base_path())
@@ -190,16 +190,16 @@ def _record_session(
         notes=session.note or None,
     )
     name = str(session.data_path).replace("/", "-")
-    recorded = RecordedSession(get_cogmatrix_state_path() / name, record)
+    cogmatrix_session = PendingSession(get_cogmatrix_state_path() / name, record)
     local = LocalData(data_root=session.data_root, data_path=session.data_path)
-    recorded.lock()
-    local.save(recorded.directory)
-    recorded.save()
-    return recorded, local
+    cogmatrix_session.lock()
+    local.save(cogmatrix_session.directory)
+    cogmatrix_session.save()
+    return cogmatrix_session, local
 
 
-def _tell_not_uploaded(recorded: RecordedSession, local: LocalData) -> None:
-    record = recorded.record
+def _tell_not_uploaded(cogmatrix_session: PendingSession, local: LocalData) -> None:
+    record = cogmatrix_session.record
     try:
         notify(
             f"{record.title} is not complete in CogMatrix",
@@ -208,7 +208,7 @@ def _tell_not_uploaded(recorded: RecordedSession, local: LocalData) -> None:
             f"{local.places()}\n\n"
             f"Nothing uploads it by itself. Once the cause is fixed, run on the "
             f"device, in {get_base_path()}:\n"
-            f"uv run python -m mxbiflow.cogsoma upload {recorded.directory.name}",
+            f"uv run python -m mxbiflow.cogsoma upload {cogmatrix_session.directory.name}",
             severity="critical",
         )
     except Exception:  # noqa: BLE001 - the failed step still shows it
