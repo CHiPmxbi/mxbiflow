@@ -1,35 +1,20 @@
 """Where the services' ``finish`` meet: one list of steps for all of them.
 
 ``main`` finishes each service it opened by itself, in the order it wants. A service
-only updates the steps of its own tasks. From the end of the game
+only does its own steps, in a ``with progress.step(...)`` block. From the end of the game
 (:class:`.cogmote.Cogmote` opens it) until ``main`` has returned
-(:func:`.failures.report_failures` closes it), the device status mirrors the list, so
-that cogmote shows it and does not start the next run before the last service is done.
-The rig's own screen shows it only when ``main`` calls :func:`show_finish_progress`.
+(:func:`.failures.report_failures` closes it), the device status is told of every change,
+so that cogmote shows the list and does not start the next run before the last service
+is done. The rig's own screen is told too when ``main`` calls
+:func:`show_finish_progress`.
 """
-
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 
 from ..gameloop.game import Game
 from ..infra.post_processing import run_summary
-from ..infra.progress import Progress, Step
+from ..infra.progress import Progress
 from ..ui.run_end_screen import RunEndScreen, run_end_screen
-from ..utils.logger import logger
 from .active_run import active_run
 from .report.run_end import StatusReporter
-
-
-@dataclass(frozen=True)
-class FinishTask:
-    """A part of a service's ``finish``, shown as ``steps``.
-
-    ``run`` starts them and marks them done; when it raises, those left are failed and
-    the next task still runs.
-    """
-
-    steps: tuple[Step, ...]
-    run: Callable[[Progress], None]
 
 
 class Finishing:
@@ -47,14 +32,7 @@ class Finishing:
             game, self.summary, steps=lambda: self.progress.steps
         )
         self._screen.show()
-
-    def run(self, *tasks: FinishTask) -> None:
-        """Run ``tasks`` in order. A failed one does not stop the next ones."""
-        self.progress.add(step for task in tasks for step in task.steps)
-        if self._screen is None:
-            run_tasks(tasks, self.progress)
-        else:
-            self._screen.run(lambda: run_tasks(tasks, self.progress))
+        self.progress.on_change(self._screen.show)
 
     def close(self) -> None:
         """Leave the outcome on an open screen for a moment, then show the device idle,
@@ -85,14 +63,3 @@ def show_finish_progress(game: Game) -> None:
     input, since an animal may touch it.
     """
     finishing().open_screen(game)
-
-
-def run_tasks(tasks: Sequence[FinishTask], progress: Progress) -> None:
-    for task in tasks:
-        try:
-            task.run(progress)
-        except Exception as error:  # noqa: BLE001 - shown as a failed step
-            logger.exception(
-                "a step after the run failed: %s", ", ".join(s.name for s in task.steps)
-            )
-            progress.fail(task.steps, str(error) or type(error).__name__)

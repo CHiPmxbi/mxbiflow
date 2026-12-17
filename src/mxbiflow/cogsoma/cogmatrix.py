@@ -47,7 +47,7 @@ from .config.cogmote_config import (
     subject_ids,
 )
 from .dto.remote import CogMatrixConfig
-from .finishing import FinishTask, finishing
+from .finishing import finishing
 from .report.notify import notify
 
 SUBJECT_CONFIGS_ASSET = "subject-configs.json"
@@ -107,27 +107,23 @@ class CogMatrix:
         record.camera_video = video
         self._save_end(ExperimentSessionStatus.completed)
 
-        upload = (END_SESSION, UPLOAD_RESULTS)
-        if video is None:
-            tasks = [FinishTask(upload, self._upload)]
-        else:
+        progress = finishing().progress
+        uploads = [END_SESSION, UPLOAD_RESULTS]
+        if video is not None:
             # The export needs no network, and MediaMTX deletes the segments after a
             # while, so it does not wait for a successful upload.
-            tasks = [
-                FinishTask((EXPORT_RECORDING,), self._run.export),
-                FinishTask((*upload, UPLOAD_RECORDING), self._upload),
-            ]
-        finishing().run(*tasks)
+            with progress.step(EXPORT_RECORDING):
+                self._run.export(progress)
+            uploads.append(UPLOAD_RECORDING)
+        with progress.step(*uploads):
+            self._upload(progress)
         self._finished = True
 
-    def abort_task(self) -> FinishTask:
+    def abort(self, progress: Progress) -> None:
         """End the session as aborted and upload nothing, for :mod:`.failures`."""
-
-        def run(progress: Progress) -> None:
+        with progress.step(END_SESSION):
             self._save_end(ExperimentSessionStatus.aborted)
             self._upload(progress)
-
-        return FinishTask((END_SESSION,), run)
 
     def _save_end(self, status: ExperimentSessionStatus) -> None:
         record = self._run.record

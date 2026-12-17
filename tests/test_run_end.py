@@ -61,6 +61,37 @@ class ProgressTests(unittest.TestCase):
             Progress().done(UPLOAD)
 
 
+class StepBlockTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.progress = Progress()
+        self.seen: list[list[str]] = []
+        self.progress.on_change(lambda: self.seen.append(self.states()))
+
+    def states(self) -> list[str]:
+        return [now.state for now in self.progress.steps]
+
+    def test_the_steps_are_shown_while_the_block_does_them(self) -> None:
+        with self.progress.step(UPLOAD, REPORT):
+            self.assertEqual(self.states(), ["running", "waiting"])
+            self.progress.done(UPLOAD, url="https://mote/r/1")
+
+        self.assertEqual(self.states(), ["done", "done"])
+        self.assertEqual(self.progress.steps[0].url, "https://mote/r/1")
+        self.assertEqual(self.seen[-1], ["done", "done"])
+
+    def test_an_error_fails_what_is_left_and_the_program_goes_on(self) -> None:
+        with self.progress.step(UPLOAD, REPORT):
+            self.progress.done(UPLOAD)
+            raise ConnectionError("offline")
+
+        self.assertEqual(self.states(), ["done", "failed"])
+        self.assertEqual(self.progress.steps[1].reason, "offline")
+
+    def test_ctrl_c_is_not_a_failed_step(self) -> None:
+        with self.assertRaises(KeyboardInterrupt), self.progress.step(UPLOAD):
+            raise KeyboardInterrupt
+
+
 class StatusReporterTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = Mock()
@@ -237,14 +268,45 @@ class RunEndScreenTests(unittest.TestCase):
         show()
         return time.monotonic() - started
 
-    def test_runs_the_work_and_stays_open_for_the_next(self) -> None:
-        screen, work = self.open(), Mock()
+    def listen(self, progress: Progress) -> RunEndScreen:
+        screen = RunEndScreen(
+            run_summary(make_session(), []),
+            steps=lambda: progress.steps,
+            size=(1024, 600),
+            fullscreen=False,
+        )
+        self.addCleanup(screen.close)
+        progress.on_change(screen.show)
+        return screen
 
-        screen.run(work)
-        screen.run(work)
-        screen.count_down(0)
+    @patch("mxbiflow.ui.run_end_screen.draw")
+    def test_is_drawn_when_a_step_changes_but_not_for_every_byte(
+        self, draw: Mock
+    ) -> None:
+        progress = Progress()
+        self.listen(progress)
 
-        self.assertEqual(work.call_count, 2)
+        with (
+            patch("mxbiflow.ui.run_end_screen._REDRAW_S", 60),
+            progress.step(UPLOAD),
+        ):
+            for done in range(1000):
+                progress.advance(UPLOAD, done)
+
+        drawn = [[now.state for now in call.args[2]] for call in draw.call_args_list]
+        self.assertEqual(drawn, [["waiting"], ["running"], ["done"]])
+
+    @patch("mxbiflow.ui.run_end_screen.draw", side_effect=pygame.error("no display"))
+    def test_a_broken_screen_does_not_fail_the_step(self, draw: Mock) -> None:
+        progress = Progress()
+        screen = self.listen(progress)
+
+        with progress.step(UPLOAD):
+            pass
+        screen.count_down()
+
+        self.assertEqual(progress.steps[0].state, "done")
+        draw.assert_called_once()  # it closed
 
     def test_close_ends_the_countdown(self) -> None:
         screen = self.open()

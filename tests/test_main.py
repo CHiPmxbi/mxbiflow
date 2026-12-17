@@ -162,7 +162,6 @@ class MainTests(unittest.TestCase):
         self.status = self.mocks["CogmoteStatus"].return_value
         self.reporter = self.mocks["StatusReporter"].return_value
         self.screen = self.mocks["run_end_screen"].return_value
-        self.screen.run.side_effect = lambda work: work()
         self.write_back = self.mocks["SubjectWriteBack"].return_value
         self.init_gameloop = Mock(return_value=self.game)
         self.show_summary = Mock()
@@ -328,7 +327,7 @@ class RemoteRunTests(MainTests):
         self.run_main(after=after)
 
         # One screen and one list of steps for both services.
-        self.screen.show.assert_called_once_with()
+        self.screen.show.assert_called()
         self.mocks["run_end_screen"].assert_called_once()
         self.mocks["StatusReporter"].assert_called_once()
         self.screen.count_down.assert_called_once_with()

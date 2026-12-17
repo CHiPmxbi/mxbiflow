@@ -20,7 +20,6 @@ from ..utils.logger import logger
 from ..utils.systemd import notify_failed
 from .active_run import ActiveRun, new_run
 from .cogmote import Cogmote
-from .finishing import FinishTask, run_tasks
 from .report.crash_report import send_crash_report
 from .report.notify import notify
 from .report.run_end import StatusReporter
@@ -89,27 +88,24 @@ def _notify_not_started(reason: str) -> None:
 
 def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
     """Close what the run opened; the device shows it failed for ``reason``."""
-    session = cogmote.session
-    tasks: list[FinishTask] = []
-    try:
-        if session.start_at is not None and session.end_at is None:
-            session.end()
-        video = run.camera.stop() if run.camera is not None else None
-        if run.cogmatrix is not None and not run.cogmatrix.finished:
-            tasks.append(run.cogmatrix.abort_task())
-        if run.camera is not None and video is not None:
-            tasks.append(run.camera.export_task(video))
-    except Exception:  # noqa: BLE001 - the reason is already reported
-        logger.exception("cannot keep the data of the aborted run")
     if run.finishing is None:
         progress = Progress()
         reporter = StatusReporter(progress)
     else:  # it crashed after the game: keep the steps
         run.finishing.close_screen()
         progress, reporter = run.finishing.progress, run.finishing.reporter
-    progress.add([RUN, *(step for task in tasks for step in task.steps)])
+    progress.add([RUN])
     progress.fail([RUN], reason)
     try:
-        run_tasks(tasks, progress)
+        session = cogmote.session
+        if session.start_at is not None and session.end_at is None:
+            session.end()
+        video = run.camera.stop() if run.camera is not None else None
+        if run.cogmatrix is not None and not run.cogmatrix.finished:
+            run.cogmatrix.abort(progress)
+        if run.camera is not None and video is not None:
+            run.camera.export_crashed(video, progress)
+    except Exception:  # noqa: BLE001 - the reason is already reported
+        logger.exception("cannot keep the data of the aborted run")
     finally:
         reporter.close()

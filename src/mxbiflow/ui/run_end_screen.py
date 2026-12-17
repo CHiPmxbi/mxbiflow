@@ -1,10 +1,11 @@
 """The rig screen after a run: the summary and the steps, with no confirm step.
 
-It replaces the game loop's window while the steps run on a worker thread and
-stays a little longer once they are done, so the outcome can be read on the
-rig or over VNC. A run from cogmote shows it only when the experiment's ``main`` asks
-for it, and it then ignores input, since an animal may touch it. After a local run someone is there: :func:`show_summary` has buttons to
-close it and to stop the countdown.
+It replaces the game loop's window, is drawn again when a step changes and stays a
+little longer once they are done, so the outcome can be read on the rig or over VNC.
+Between two changes it stands still. A run from cogmote shows it only when the
+experiment's ``main`` asks for it, and it then ignores input, since an animal may touch
+it. After a local run someone is there: :func:`show_summary` has buttons to close it and
+to stop the countdown.
 
 The layout is made for the rigs' 1024x600 screen and scales to others. It uses
 the bundled DejaVu Sans (``fonts/``, its licence alongside), so it looks the
@@ -17,7 +18,6 @@ from datetime import datetime
 from enum import Enum
 from functools import cache
 from pathlib import Path
-from threading import Thread
 
 import pygame
 
@@ -27,6 +27,7 @@ from ..infra.progress import StepProgress
 from ..utils.logger import logger
 
 _FPS = 10
+_REDRAW_S = 0.1
 _HOLD_S = 15.0
 _FONTS = Path(__file__).parent / "fonts"
 #: The screen the layout is drawn for; other sizes scale it.
@@ -68,6 +69,8 @@ class RunEndScreen:
         self.summary = summary
         self._steps = steps
         self._clock = pygame.time.Clock()
+        self._drawn_at = 0.0
+        self._drawn_states: list[str] = []
         self._surface: pygame.Surface | None = None
         try:
             pygame.display.init()
@@ -79,21 +82,28 @@ class RunEndScreen:
             logger.warning("run end screen unavailable: %s", error)
 
     def show(self) -> None:
-        """Show the steps as they are now."""
-        if self._surface is not None:
-            draw(self._surface, self.summary, self._steps(), finished=False)
-            self._show_frame()
+        """Show the steps as they are now, progress within a step every 0.1 seconds.
 
-    def run(self, work: Callable[[], None]) -> None:
-        """Run ``work`` on a thread while showing the steps; return once it is done."""
-        worker = Thread(target=work, name="run-end")
-        worker.start()
+        The steps wait for it, so what goes wrong here only closes the screen.
+        """
+        if self._surface is None:
+            return
+        steps = self._steps()
+        states = [step.state for step in steps]
+        if (
+            states == self._drawn_states
+            and time.monotonic() - self._drawn_at < _REDRAW_S
+        ):
+            return
         try:
-            while self._surface is not None and worker.is_alive():
-                pygame.event.get()
-                self.show()
-        finally:
-            worker.join()
+            pygame.event.get()
+            draw(self._surface, self.summary, steps, finished=False)
+            pygame.display.flip()
+        except Exception:  # noqa: BLE001 - the upload matters more
+            logger.exception("the run end screen failed")
+            self.close()
+        self._drawn_at = time.monotonic()
+        self._drawn_states = states
 
     def count_down(self, hold_s: float = _HOLD_S, *, buttons: bool = False) -> None:
         """Show the outcome for ``hold_s`` seconds.
@@ -132,15 +142,12 @@ class RunEndScreen:
                 hold_s=hold_s,
                 buttons=buttons,
             )
-            self._show_frame()
+            pygame.display.flip()
+            self._clock.tick(_FPS)
 
     def close(self) -> None:
         self._surface = None
         pygame.display.quit()
-
-    def _show_frame(self) -> None:
-        pygame.display.flip()
-        self._clock.tick(_FPS)
 
 
 def run_end_screen(

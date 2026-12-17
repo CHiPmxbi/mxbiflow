@@ -12,7 +12,7 @@ from .archive.camera_recording import (
     export_with_progress,
 )
 from .dto.remote import CameraConfig
-from .finishing import FinishTask, finishing
+from .finishing import finishing
 
 
 class Camera:
@@ -48,15 +48,12 @@ class Camera:
         otherwise. A failed export leaves the recording to MediaMTX's retention.
         """
         if video is not None:
-            finishing().run(self.export_task(video))
+            self.export_crashed(video, finishing().progress)
 
-    def export_task(self, video: CameraVideo) -> FinishTask:
-        """The same for a run that crashed, for :mod:`.failures`."""
-
-        def run(progress: Progress) -> None:
+    def export_crashed(self, video: CameraVideo, progress: Progress) -> None:
+        """The same, shown in ``progress``, for a run that crashed (:mod:`.failures`)."""
+        with progress.step(EXPORT_RECORDING):
             directory = self._game.session.absolute_data_path
             if directory is None:
                 raise RuntimeError("the session was never started")
             export_with_progress(video, directory / "camera", progress)
-
-        return FinishTask((EXPORT_RECORDING,), run)
