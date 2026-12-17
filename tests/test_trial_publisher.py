@@ -56,25 +56,25 @@ def make_publisher() -> tuple[TrialPublisher, Mock, Mock]:
     session = make_session()
     session.state.start_at = datetime(2026, 10, 26, 9, tzinfo=UTC)
     session.set_current_animal("animal-1")
-    client = Mock()
+    device_status = Mock()
     broadcast = Mock()
     return (
-        TrialPublisher(session, client=client, broadcast=broadcast),
-        client,
+        TrialPublisher(session, device_status=device_status, broadcast=broadcast),
+        device_status,
         broadcast,
     )
 
 
 class TrialPublisherTests(unittest.TestCase):
     def test_patches_status_and_broadcasts_each_trial(self) -> None:
-        publisher, client, broadcast = make_publisher()
+        publisher, device_status, broadcast = make_publisher()
 
         publisher.publish({"result": "correct"}, correct=True)
         publisher.publish({"result": "incorrect"}, correct=False)
         publisher.publish({"result": "aborted"}, correct=None)
         publisher.close()
 
-        patches = [call.kwargs for call in client.patch_status.call_args_list]
+        patches = [call.kwargs for call in device_status.patch.call_args_list]
         self.assertEqual(
             patches[0],
             {
@@ -106,16 +106,16 @@ class TrialPublisherTests(unittest.TestCase):
         self.assertEqual(event["level"], 2)
         self.assertIs(event["correct"], True)
         self.assertEqual(event["record"], {"result": "correct"})
-        client.close.assert_called_once_with()
+        device_status.close.assert_called_once_with()
         broadcast.close.assert_called_once_with()
 
     def test_accuracy_is_none_without_judged_trials(self) -> None:
-        publisher, client, _ = make_publisher()
+        publisher, device_status, _ = make_publisher()
 
         publisher.publish({}, correct=None)
         publisher.close()
 
-        extra = client.patch_status.call_args_list[0].kwargs["extra"]
+        extra = device_status.patch.call_args_list[0].kwargs["extra"]
         self.assertEqual(extra, {"trials": 1, "correct": 0, "accuracy": None})
 
     def test_record_is_made_json_compatible(self) -> None:
@@ -179,7 +179,7 @@ class TrialPublisherTests(unittest.TestCase):
         self.assertIn("record.response_latency_ms", hint["columns"])
 
     def test_failures_do_not_stop_publishing(self) -> None:
-        publisher, client, broadcast = make_publisher()
+        publisher, device_status, broadcast = make_publisher()
         broadcast.publish.side_effect = [Mock(), ConnectionError("down"), Mock()]
 
         with self.assertLogs("mxbiflow", level="INFO") as logs:
@@ -188,7 +188,7 @@ class TrialPublisherTests(unittest.TestCase):
             publisher.close()
 
         self.assertEqual(len(published(broadcast, BROADCAST_NAME)), 2)
-        self.assertEqual(client.patch_status.call_count, 3)
+        self.assertEqual(device_status.patch.call_count, 3)
         self.assertIn("failed to publish trial status", logs.output[0])
         self.assertIn("recovered", logs.output[1])
 

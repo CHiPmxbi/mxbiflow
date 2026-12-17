@@ -12,10 +12,9 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
-from pymotego import Client
+from pymotego import OperatorAuth, RigConfig
 from PySide6.QtWidgets import QApplication, QDialog
 
-from mxbiflow.cogsoma import rig
 from mxbiflow.cogsoma.dto.remote import RemoteConfiguration
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
@@ -169,11 +168,13 @@ class Panels(unittest.TestCase):
         self.addCleanup(home.stop)
         set_base_path(Path(directory.name))
         self.fake = FakeCogmoteGO()
-        self.client = Client(transport=httpx.MockTransport(self.fake.handle))
+        cogmotego = httpx.MockTransport(self.fake.handle)
+        self.auth = OperatorAuth(transport=cogmotego)
+        self.rig_config = RigConfig(transport=cogmotego)
         self.scene_manager = Mock(stage_level_tables=TABLES)
 
     def rig(self) -> CogmoteRig:
-        return CogmoteRig(self.client)
+        return CogmoteRig(self.auth, self.rig_config)
 
     def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
         panel = ExperimentPanel(self.scene_manager, rig)
@@ -215,13 +216,16 @@ class SignInTests(Panels):
         def refuse(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError("refused", request=request)
 
-        rig = CogmoteRig(Client(transport=httpx.MockTransport(refuse)))
+        cogmotego = httpx.MockTransport(refuse)
+        rig = CogmoteRig(
+            OperatorAuth(transport=cogmotego), RigConfig(transport=cogmotego)
+        )
 
         self.assertFalse(rig.signed_in)
         self.assertIn("cannot be reached", rig.status())
 
     def test_the_dialog_shows_the_code_and_accepts_once_approved(self) -> None:
-        dialog = SignInDialog(self.client)
+        dialog = SignInDialog(self.auth)
 
         self.assertIn("ABCD-EFGH", dialog.label_code.text())
         self.assertFalse(dialog.label_qr.pixmap().isNull())
@@ -233,13 +237,13 @@ class SignInTests(Panels):
         self.assertEqual(dialog.operator.name, "Ada")
 
     def test_cancelling_the_dialog_cancels_the_pending_sign_in(self) -> None:
-        dialog = SignInDialog(self.client)
+        dialog = SignInDialog(self.auth)
         dialog.button_cancel.click()
 
         self.assertEqual(self.fake.signed_out, 1)
 
     def test_an_ended_sign_in_in_the_dialog_offers_another(self) -> None:
-        dialog = SignInDialog(self.client)
+        dialog = SignInDialog(self.auth)
         self.fake.operator = {"state": "signed_out", "error": "expired_token"}
         dialog.refresh()
 
@@ -423,11 +427,6 @@ class ConnectedPanelTests(Panels):
 
         self.assertIn("unknown stages gone", panel.label_error.text())
         self.assertFalse(panel.button_continue.isEnabled())
-
-
-class ClientTests(unittest.TestCase):
-    def test_rig_uses_the_default_cogmotego_client(self) -> None:
-        self.assertIs(rig.Client, Client)
 
 
 if __name__ == "__main__":

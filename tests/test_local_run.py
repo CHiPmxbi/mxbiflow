@@ -15,7 +15,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 import httpx
 import pygame
 from pygame import Event, Surface
-from pymotego import Client
+from pymotego import OperatorAuth
 from PySide6.QtWidgets import QApplication
 from subjects import make_subject
 
@@ -68,8 +68,8 @@ class TemporaryHome(unittest.TestCase):
         # cogmoteGO says nobody is signed in: the panels are offline.
         signed_out = patch.object(
             rig,
-            "Client",
-            lambda: Client(transport=httpx.MockTransport(signed_out_cogmote)),
+            "OperatorAuth",
+            lambda: OperatorAuth(transport=httpx.MockTransport(signed_out_cogmote)),
         )
         signed_out.start()
         self.addCleanup(signed_out.stop)

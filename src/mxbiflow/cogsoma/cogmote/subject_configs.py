@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pymotego import Client
 from pymotego import SubjectConfig as WrittenConfig
+from pymotego import SubjectConfigs
 
 from ...models.session import Session
 from ..cogmatrix.target import CogmoteConfigError
@@ -44,8 +44,8 @@ class SubjectWriteBack:
 
     def send(self, configs: Mapping[str, Mapping[str, Any]]) -> None:
         """Write ``configs`` back; raises :class:`pymotego.ProblemError` when refused."""
-        with Client() as client:
-            client.write_back_subjects(
+        with SubjectConfigs() as subject_configs:
+            subject_configs.write_back(
                 self.configuration_id,
                 {id: WrittenConfig.model_validate(c) for id, c in configs.items()},
             )

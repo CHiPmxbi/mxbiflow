@@ -94,12 +94,14 @@ class StepBlockTests(unittest.TestCase):
 
 class StatusReporterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.client = Mock()
+        self.device_status = Mock()
         self.progress = Progress()
-        self.reporter = StatusReporter(self.progress, client=self.client, interval_s=60)
+        self.reporter = StatusReporter(
+            self.progress, device_status=self.device_status, interval_s=60
+        )
 
     def sent(self) -> list[dict[str, Any]]:
-        return [call.kwargs for call in self.client.patch_status.call_args_list]
+        return [call.kwargs for call in self.device_status.patch.call_args_list]
 
     def test_reports_every_change_and_the_final_state(self) -> None:
         self.progress.add([UPLOAD, REPORT])
@@ -130,7 +132,7 @@ class StatusReporterTests(unittest.TestCase):
         self.assertEqual(
             (report.state, report.reason, report.retry), ("failed", "offline", False)
         )
-        self.client.close.assert_called_once_with()
+        self.device_status.close.assert_called_once_with()
 
     def test_all_done_ends_idle(self) -> None:
         self.progress.start(REPORT)
@@ -153,7 +155,7 @@ class StatusReporterTests(unittest.TestCase):
         self.assertEqual(self.sent()[-1]["steps"][0].done, 9)
 
     def test_an_absent_cogmotego_is_not_an_error(self) -> None:
-        self.client.patch_status.side_effect = ConnectionError("refused")
+        self.device_status.patch.side_effect = ConnectionError("refused")
 
         self.progress.start(REPORT)
         self.progress.done(REPORT)
@@ -163,11 +165,11 @@ class StatusReporterTests(unittest.TestCase):
 
 
 class CogmoteStatusTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.DeviceStatus")
     def test_a_run_start_that_cogmotego_does_not_take_refuses_the_run(
-        self, client: Mock
+        self, device_status: Mock
     ) -> None:
-        patch_status = client.return_value.__enter__.return_value.patch_status
+        patch_status = device_status.return_value.__enter__.return_value.patch
         for error, reason in (
             (ConnectionError("refused"), "cannot report the run start"),
             (
@@ -185,16 +187,16 @@ class CogmoteStatusTests(unittest.TestCase):
             with self.assertRaisesRegex(CogmoteStatusError, reason):
                 CogmoteStatus().show_running(make_session())
 
-    @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.DeviceStatus")
     def test_shows_the_device_running_without_the_last_steps(
-        self, client: Mock
+        self, device_status: Mock
     ) -> None:
         session = make_session()
         session.state.start_at = datetime(2026, 10, 27, 9, tzinfo=UTC)
 
         CogmoteStatus().show_running(session)
 
-        client.return_value.__enter__.return_value.patch_status.assert_called_once_with(
+        device_status.return_value.__enter__.return_value.patch.assert_called_once_with(
             state="running", pid=os.getpid(), started_at=session.start_at, steps=None
         )
 

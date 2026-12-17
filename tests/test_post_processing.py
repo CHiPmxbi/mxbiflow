@@ -167,17 +167,17 @@ class SessionReportTests(unittest.TestCase):
             ),
         )
 
-    @patch("mxbiflow.cogsoma.cogmote.session_report.Client")
-    def test_sends_through_cogmotego(self, client: Mock) -> None:
-        report_ = client.return_value.__enter__.return_value.report
-        report_.return_value.url = "https://mote/r/1"
+    @patch("mxbiflow.cogsoma.cogmote.session_report.Reports")
+    def test_sends_through_cogmotego(self, reports: Mock) -> None:
+        send = reports.return_value.__enter__.return_value.send
+        send.return_value.url = "https://mote/r/1"
 
         url = send_session_report(
             SessionReport("mxbi-1 daily report", "summary", [Paragraph("x")])
         )
 
         self.assertEqual(url, "https://mote/r/1")
-        report_.assert_called_once_with(
+        send.assert_called_once_with(
             "mxbi-1 daily report", [Paragraph("x")], summary="summary"
         )
 
@@ -187,9 +187,9 @@ class SessionReportTests(unittest.TestCase):
         self.assertEqual(accuracy(trials, "m2"), 0.0)
         self.assertIsNone(accuracy(trials, "m3"))
 
-    @patch("mxbiflow.cogsoma.cogmote.session_report.Client")
-    def test_a_failure_to_send_is_raised(self, client: Mock) -> None:
-        client.return_value.__enter__.return_value.report.side_effect = RuntimeError(
+    @patch("mxbiflow.cogsoma.cogmote.session_report.Reports")
+    def test_a_failure_to_send_is_raised(self, reports: Mock) -> None:
+        reports.return_value.__enter__.return_value.send.side_effect = RuntimeError(
             "503"
         )
         with self.assertRaises(RuntimeError):

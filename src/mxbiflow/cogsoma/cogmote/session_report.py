@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from pymotego import Block, Client, Heading, KeyValue, Paragraph, Stats, Table
+from pymotego import Block, Heading, KeyValue, Paragraph, Reports, Stats, Table
 
 from ...infra.post_processing import SessionSummary, StageSummary, accuracy, summarize
 from ...models.session import Session
@@ -96,7 +96,7 @@ def session_overview(
 
 @dataclass(frozen=True)
 class SessionReport:
-    """The daily report as pymoteGO ``Client.report`` takes it."""
+    """The daily report as pymoteGO ``Reports.send`` takes it."""
 
     title: str
     summary: str
@@ -127,7 +127,7 @@ def build_session_report(
 
 def send_session_report(report: SessionReport) -> str:
     """Send ``report`` to the device's subscribers and return its URL."""
-    with Client() as client:
-        receipt = client.report(report.title, report.blocks, summary=report.summary)
+    with Reports() as reports:
+        receipt = reports.send(report.title, report.blocks, summary=report.summary)
     logger.info("session report sent: %s url=%s", report.title, receipt.url)
     return receipt.url

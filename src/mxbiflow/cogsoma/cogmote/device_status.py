@@ -13,7 +13,7 @@ import os
 import time
 from collections.abc import Sequence
 
-from pymotego import Broadcast, Client, State, Step
+from pymotego import Broadcast, DeviceStatus, State, Step
 from pymotego.errors import ProblemError
 
 from ...errors import RunRefused
@@ -45,8 +45,8 @@ class CogmoteStatus:
         configuration, so the run must not play.
         """
         try:
-            with Client() as client:
-                client.patch_status(
+            with DeviceStatus() as device_status:
+                device_status.patch(
                     state="running",
                     pid=os.getpid(),
                     started_at=session.start_at,
@@ -89,11 +89,13 @@ class StatusReporter:
         self,
         progress: Progress,
         *,
-        client: Client | None = None,
+        device_status: DeviceStatus | None = None,
         interval_s: float = 1.0,
     ) -> None:
         self._progress = progress
-        self._client = client if client is not None else Client()
+        self._device_status = (
+            device_status if device_status is not None else DeviceStatus()
+        )
         self._interval_s = interval_s
         self._sent_at = 0.0
         self._sent_states: list[str] = []
@@ -106,7 +108,7 @@ class StatusReporter:
         steps = self._progress.steps
         failed = any(step.state == "failed" for step in steps)
         self._send("failed" if failed else "idle", steps)
-        self._client.close()
+        self._device_status.close()
 
     def _changed(self) -> None:
         steps = self._progress.steps
@@ -124,9 +126,9 @@ class StatusReporter:
         sent = [_status_step(step) for step in steps]
         try:
             if state == "finishing":
-                self._client.patch_status(state=state, pid=os.getpid(), steps=sent)
+                self._device_status.patch(state=state, pid=os.getpid(), steps=sent)
             else:
-                self._client.patch_status(state=state, steps=sent)
+                self._device_status.patch(state=state, steps=sent)
         except Exception:  # noqa: BLE001 - cogmoteGO may be absent
             if not self._failing:
                 logger.warning("cannot report the run end steps", exc_info=True)

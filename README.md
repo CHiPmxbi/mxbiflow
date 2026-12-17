@@ -622,7 +622,7 @@ notices are plain-text notifications sent through cogmoteGO's
 `POST /notifications`, cut to the 10 KB limit.
 
 The daily session report is a structured report sent with pymoteGO's
-`Client.report` through cogmoteGO's `POST /reports`: its title, the session
+`Reports.send` through cogmoteGO's `POST /reports`: its title, the session
 stats, a table of the animals and the session details, the same for every
 experiment. cogmote shows it on the device's report page and emails subscribers
 the blocks with a link there. Analysis belongs in the CogMatrix analysis
