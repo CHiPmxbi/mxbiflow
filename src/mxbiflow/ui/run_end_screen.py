@@ -78,6 +78,12 @@ class RunEndScreen:
         except pygame.error as error:
             logger.warning("run end screen unavailable: %s", error)
 
+    def show(self) -> None:
+        """Show the steps as they are now."""
+        if self._surface is not None:
+            draw(self._surface, self.summary, self._steps(), finished=False)
+            self._show_frame()
+
     def run(self, work: Callable[[], None]) -> None:
         """Run ``work`` on a thread while showing the steps; return once it is done."""
         worker = Thread(target=work, name="run-end")
@@ -85,8 +91,7 @@ class RunEndScreen:
         try:
             while self._surface is not None and worker.is_alive():
                 pygame.event.get()
-                draw(self._surface, self.summary, self._steps(), finished=False)
-                self._show_frame()
+                self.show()
         finally:
             worker.join()
 
@@ -313,7 +318,9 @@ class _Screen:
         if not finished:
             current = min(sum(step.state == "done" for step in steps) + 1, len(steps))
             color, heading = _AMBER, "Finishing the run"
-            note = f"Step {current} of {len(steps)}  ·  keep the rig on"
+            note = "Keep the rig on"
+            if steps:
+                note = f"Step {current} of {len(steps)}  ·  keep the rig on"
         elif failed:
             color, heading = _RED, f"{failed} of {len(steps)} steps failed"
             note = "Details below and in cogmote"

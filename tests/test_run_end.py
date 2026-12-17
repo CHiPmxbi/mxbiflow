@@ -79,10 +79,10 @@ class StatusReporterTests(unittest.TestCase):
         self.reporter.close()
 
         sent = self.sent()
-        self.assertEqual([s["state"] for s in sent], ["finishing"] * 5 + ["failed"])
-        self.assertEqual([s.get("pid") for s in sent], [os.getpid()] * 5 + [None])
+        self.assertEqual([s["state"] for s in sent], ["finishing"] * 6 + ["failed"])
+        self.assertEqual([s.get("pid") for s in sent], [os.getpid()] * 6 + [None])
         self.assertEqual(
-            [s.model_dump(exclude_none=True) for s in sent[1]["steps"]],
+            [s.model_dump(exclude_none=True) for s in sent[2]["steps"]],
             [
                 {
                     "name": "upload",
@@ -115,7 +115,7 @@ class StatusReporterTests(unittest.TestCase):
         for done in range(1, 10):
             self.progress.advance(UPLOAD, done)
 
-        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(len(self.sent()), 2)  # opened, started
 
         self.progress.done(UPLOAD)
 

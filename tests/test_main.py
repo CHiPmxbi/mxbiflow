@@ -120,7 +120,9 @@ class MainTests(unittest.TestCase):
         self.game = Mock(session=self.session)
         self.game.mxbiflow.session = self.session
         self.started: list[Any] = []
+        self.ended: list[Any] = []
         self.game.on_start.side_effect = self.started.append
+        self.game.on_end.side_effect = self.ended.append
         self.game.play.side_effect = self.play
         self.mocks = {
             name: Mock(**kwargs)
@@ -171,6 +173,11 @@ class MainTests(unittest.TestCase):
         return patcher.start()
 
     def play(self) -> None:
+        self.begin()
+        for callback in self.ended:
+            callback()
+
+    def begin(self) -> None:
         self.scenes.check_start()
         for callback in self.started:
             callback()
@@ -317,11 +324,33 @@ class RemoteRunTests(MainTests):
         self.run_main(after=after)
 
         # One screen and one list of steps for both services.
+        self.screen.show.assert_called_once_with()
         self.mocks["run_end_screen"].assert_called_once()
         self.mocks["StatusReporter"].assert_called_once()
         self.screen.count_down.assert_called_once_with()
         self.screen.close.assert_called_once_with()
         self.reporter.close.assert_called_once_with()
+
+    def test_the_device_is_finishing_before_the_camera_stops(self) -> None:
+        self.read.return_value = RECORDED
+
+        def stop(*_: object, **__: object) -> None:
+            self.mocks["StatusReporter"].assert_called_once()
+            self.mocks["run_end_screen"].assert_called_once()
+
+        self.camera.stop.side_effect = stop
+
+        self.run_main()
+
+        self.camera.stop.assert_called_once()
+
+    def test_a_service_cannot_finish_before_the_game_ended(self) -> None:
+        self.game.play.side_effect = self.begin
+
+        with self.assertRaisesRegex(RuntimeError, r"only finish after .*play"):
+            self.run_main()
+
+        self.mocks["send_crash_report"].assert_called_once()
 
     def test_the_animals_and_experimenter_go_to_the_rigs_database(self) -> None:
         self.run_main()
@@ -507,7 +536,7 @@ class RefusedRunTests(MainTests):
 class CrashedRunTests(MainTests):
     def crash(self, error: BaseException) -> None:
         def play() -> None:
-            self.play()
+            self.begin()
             raise error
 
         self.game.play.side_effect = play

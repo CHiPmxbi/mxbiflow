@@ -1,10 +1,11 @@
 """Where the services' ``finish`` meet: one list of steps for all of them.
 
 ``main`` finishes each service it opened by itself, in the order it wants. A service
-only updates the steps of its own tasks. From the first ``finish`` until ``main`` has
-returned (:func:`.failures.report_failures` closes it), the rig screen shows the list
-and the device status mirrors it, so that cogmote does not start the next run before
-the last service is done.
+only updates the steps of its own tasks. From the end of the game
+(:class:`.cogmote.Cogmote` opens it) until ``main`` has returned
+(:func:`.failures.report_failures` closes it), the rig screen shows the list and the
+device status mirrors it, so that cogmote does not start the next run before the last
+service is done.
 """
 
 from collections.abc import Callable, Sequence
@@ -42,6 +43,7 @@ class Finishing:
         self._screen = run_end_screen(
             game, self.summary, steps=lambda: self.progress.steps
         )
+        self._screen.show()
 
     def run(self, *tasks: FinishTask) -> None:
         """Run ``tasks`` in order. A failed one does not stop the next ones."""
@@ -60,13 +62,13 @@ class Finishing:
 
 
 def finishing() -> Finishing:
-    """The run's :class:`Finishing`, opened by the first service that finishes."""
-    run = active_run()
-    if run.finishing is None:
-        if run.cogmote is None:
-            raise RuntimeError("only a run that opened Cogmote finishes its services")
-        run.finishing = Finishing(run.cogmote.game)
-    return run.finishing
+    """The run's :class:`Finishing`, open once the game ended."""
+    opened = active_run().finishing
+    if opened is None:
+        raise RuntimeError(
+            "a service can only finish after Cogmote(...) and game.play()"
+        )
+    return opened
 
 
 def run_tasks(tasks: Sequence[FinishTask], progress: Progress) -> None:

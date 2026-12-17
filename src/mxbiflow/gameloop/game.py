@@ -75,6 +75,7 @@ class Game:
         self._commands = CommandRegistry([*builtins, *scene_manager.commands.commands])
         self._remote_control: RemoteControl | None = None
         self._on_start: list[Callable[[], None]] = []
+        self._on_end: list[Callable[[], None]] = []
 
         self._mxbiflow = MXBIFlow(self._session, self._mxbi)
 
@@ -124,6 +125,10 @@ class Game:
         """Call ``callback`` when :meth:`play` starts, before the first frame."""
         self._on_start.append(callback)
 
+    def on_end(self, callback: Callable[[], None]) -> None:
+        """Call ``callback`` when :meth:`play` has closed its window; not after a crash."""
+        self._on_end.append(callback)
+
     def play(self) -> None:
         """Run the experiment until it quits.
 
@@ -171,6 +176,8 @@ class Game:
 
         self.quit()
         self._save_configuration()
+        for callback in self._on_end:
+            callback()
 
     def _save_configuration(self) -> None:
         configuration = Configuration(
