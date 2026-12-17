@@ -320,7 +320,7 @@ mxbiflow takes one configuration, complete enough to run the experiment once
 - `hardware` is `MXBIModel` (`mxbiflow.driver`).
 
 A configuration from cogmote has a third section, `remote`
-(`mxbiflow.cogsoma.dto.remote.RemoteConfiguration`). `python -m mxbiflow.cogsoma schema` prints the JSON
+(`mxbiflow.cogsoma.dto.remote.RemoteSessionConfig`). `python -m mxbiflow.cogsoma schema` prints the JSON
 Schema with it. Without it the run is local; there is no other switch.
 
 ```json

@@ -15,7 +15,7 @@ import httpx
 from pymotego import OperatorAuth, RigConfig
 from PySide6.QtWidgets import QApplication, QDialog
 
-from mxbiflow.cogsoma.dto.remote import RemoteConfiguration
+from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.models.session import SessionConfig
@@ -329,7 +329,7 @@ class ConnectedPanelTests(Panels):
         experiment.button_continue.click()
 
         self.assertEqual(len(self.fake.saved), 2)
-        saved = RemoteConfiguration.model_validate(self.fake.config["configuration"])
+        saved = RemoteSessionConfig.model_validate(self.fake.config["configuration"])
         self.assertEqual(rig.saved, SavedToCogmote(saved))
 
     def test_signed_out_the_run_starts_from_the_files(self) -> None:

@@ -10,7 +10,7 @@ from subjects import make_subject
 
 from mxbiflow.cogsoma.cogmatrix.target import cogmatrix_target
 from mxbiflow.cogsoma.cogmote.subject_configs import SubjectWriteBack
-from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteConfiguration
+from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteSessionConfig
 from mxbiflow.cogsoma.errors import CogmoteConfigError
 from mxbiflow.cogsoma.subject_ids import subject_ids
 from mxbiflow.core.config_store import InvalidConfigError
@@ -65,15 +65,15 @@ class ConfigurationFileTests(unittest.TestCase):
         self.path = Path(directory.name) / "config" / "run.json"
 
     def test_a_configuration_survives_the_file(self) -> None:
-        configuration = RemoteConfiguration.model_validate(CONFIGURATION)
+        configuration = RemoteSessionConfig.model_validate(CONFIGURATION)
 
         configuration.write(self.path)
 
-        self.assertEqual(RemoteConfiguration.read(self.path), configuration)
+        self.assertEqual(RemoteSessionConfig.read(self.path), configuration)
 
     def test_a_missing_file_is_refused(self) -> None:
         with self.assertRaisesRegex(InvalidConfigError, "cannot read.*run.json"):
-            RemoteConfiguration.read(self.path)
+            RemoteSessionConfig.read(self.path)
 
     def test_an_invalid_file_is_refused(self) -> None:
         self.path.parent.mkdir()
@@ -99,7 +99,7 @@ class ConfigurationFileTests(unittest.TestCase):
                 self.subTest(reason),
                 self.assertRaisesRegex(InvalidConfigError, f"(?s)invalid.*{reason}"),
             ):
-                RemoteConfiguration.read(self.path)
+                RemoteSessionConfig.read(self.path)
 
     def test_mxbiflow_alone_takes_no_remote_section(self) -> None:
         self.path.parent.mkdir()
@@ -122,7 +122,7 @@ class ConfigurationFileTests(unittest.TestCase):
                 self.subTest(reason),
                 self.assertRaisesRegex(InvalidConfigError, f"(?s)invalid.*{reason}"),
             ):
-                RemoteConfiguration.read(self.path)
+                RemoteSessionConfig.read(self.path)
 
 
 class CogMatrixTargetTests(unittest.TestCase):
@@ -159,7 +159,7 @@ class CogMatrixTargetTests(unittest.TestCase):
             subject_ids(SessionConfig())
 
     def test_the_target_is_what_the_run_is_recorded_with(self) -> None:
-        configuration = RemoteConfiguration.model_validate(CONFIGURATION)
+        configuration = RemoteSessionConfig.model_validate(CONFIGURATION)
         assert configuration.remote is not None
 
         target = cogmatrix_target(

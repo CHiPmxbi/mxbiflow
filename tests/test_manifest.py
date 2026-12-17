@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from pydantic import Field, ValidationError
 
 from mxbiflow.cogsoma import print_manifest
-from mxbiflow.cogsoma.dto.remote import RemoteConfig
+from mxbiflow.cogsoma.dto.remote import CogsomaConfig
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import SessionConfig
@@ -180,7 +180,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(manifest["framework"], "mxbiflow")
         self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
         self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
-        self.assertEqual(manifest["remote"], RemoteConfig.model_json_schema())
+        self.assertEqual(manifest["remote"], CogsomaConfig.model_json_schema())
         self.assertEqual(
             (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
         )
@@ -215,7 +215,7 @@ class DescribeTests(unittest.TestCase):
         )
 
     def test_the_remote_schema_says_which_fields_cogmote_fills_in(self) -> None:
-        definitions = RemoteConfig.model_json_schema()["$defs"]
+        definitions = CogsomaConfig.model_json_schema()["$defs"]
 
         def fields(model: str, keyword: str) -> dict[str, object]:
             return {

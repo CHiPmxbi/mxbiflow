@@ -16,7 +16,7 @@ from cyclopts import App, Parameter
 from ..core.path import get_base_path, get_run_config_path
 from ..scene import SceneManager
 from .active_run import active_run
-from .dto.remote import RemoteConfiguration
+from .dto.remote import RemoteSessionConfig
 from .manifest import experiment_manifest
 from .rig import SavedLocally, SavedToCogmote, run_rig_wizard
 
@@ -66,7 +66,7 @@ def print_manifest(scene_manager: SceneManager) -> None:
 
 def load_config(
     scene_manager: SceneManager, config_file: Path | None = None
-) -> RemoteConfiguration | None:
+) -> RemoteSessionConfig | None:
     """Return the run's configuration, or ``None`` when the panels are closed.
 
     It comes from ``config_file``, else from the panels. A configuration with
@@ -78,13 +78,13 @@ def load_config(
     if config_file is not None:
         # Until it is read, a file is taken to be from cogmote.
         run.remote = True
-        configuration = RemoteConfiguration.read(config_file)
+        configuration = RemoteSessionConfig.read(config_file)
     else:
         match run_rig_wizard(scene_manager):
             case None:
                 return None
             case SavedLocally():
-                configuration = RemoteConfiguration.read(get_run_config_path())
+                configuration = RemoteSessionConfig.read(get_run_config_path())
             case SavedToCogmote() as saved_to_cogmote:
                 configuration = saved_to_cogmote.configuration
     run.remote = configuration.remote is not None
