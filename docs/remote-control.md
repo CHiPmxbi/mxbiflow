@@ -9,13 +9,13 @@ command, with a form for its params. Nothing in cogmoteGO or cogmote knows
 mxbiflow's commands.
 
 Commands are pydantic models in a `CommandRegistry` (`mxbiflow.commands`).
-The registry builds the descriptions (`model_json_schema()` for the params)
-and a discriminated union that validates every command it receives before the
-handler runs. mxbiflow's built-in commands and an experiment's own are
+The registry builds a discriminated union that validates every command it receives
+before the handler runs; `mxbiflow.cogsoma` describes them to cogmoteGO
+(`model_json_schema()` for the params). mxbiflow's built-in commands and an experiment's own are
 registered the same way and have no privileges over each other.
 
-When cogmoteGO is not running, the game loop keeps going and retries the
-connection every 5 seconds.
+When cogmoteGO is not running, the game loop keeps going and `CommandProxy`
+tries to connect every second.
 
 ## Sending a command
 

@@ -7,11 +7,14 @@ shows the run finishing;
 The device shows idle, or failed when a step failed, once ``main`` has returned.
 """
 
+import logging
+
 from ...core.path import get_base_path
 from ...gameloop.game import Game
 from ...infra.post_processing import run_summary
 from ...infra.progress import Step
 from ...models.session import Session
+from ...utils.logger import logger
 from ...utils.systemd import notify_ready
 from ..active_run import active_run
 from ..dto.remote import CogmoteConfig
@@ -42,6 +45,9 @@ class Cogmote:
         self._game = game
         self._config = config
         self._finished = False
+        # pymoteGO logs the connection of the command proxy: into the same log, as far
+        # as ours.
+        logging.getLogger("pymotego").setLevel(logger.getEffectiveLevel())
         self._status = CogmoteStatus()
         self._write_back = SubjectWriteBack(
             configuration_id=config.configuration_id,

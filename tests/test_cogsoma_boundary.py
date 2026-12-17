@@ -72,6 +72,14 @@ class CogsomaBoundaryTests(unittest.TestCase):
             violations(lambda module: not is_cogsoma(module), is_cogsoma), []
         )
 
+    def test_the_core_does_not_import_the_sdks(self) -> None:
+        self.assertEqual(
+            violations(
+                lambda module: not is_cogsoma(module), within("pymotego", "cogmatrix")
+            ),
+            [],
+        )
+
     def test_cogmote_and_cogmatrix_do_not_know_each_other(self) -> None:
         cogmote = within(f"{COGSOMA}.cogmote")
         cogmatrix = within(f"{COGSOMA}.cogmatrix")

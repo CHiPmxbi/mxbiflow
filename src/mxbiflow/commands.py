@@ -1,10 +1,10 @@
 """Remote commands described with pydantic and run from cogmote.
 
 Each command has a name, a title for its button, an optional description,
-whether to confirm, and a params model. The registry describes every command
-in the command proxy's hello (``model_json_schema()`` for the params), so
-cogmote renders the controls, and validates and dispatches the commands it
-receives through a discriminated union. mxbiflow's built-in commands and an
+whether to confirm, and a params model. The registry validates and dispatches
+the commands it is given through a discriminated union;
+:mod:`mxbiflow.cogsoma.cogmote.remote_control` describes them to cogmote, which
+renders the controls. mxbiflow's built-in commands and an
 experiment's own are registered the same way. See ``docs/remote-control.md``.
 """
 
@@ -21,7 +21,6 @@ from pydantic import (
     ValidationError,
     create_model,
 )
-from pymotego import CommandDescription
 
 from .utils.logger import logger
 
@@ -58,16 +57,6 @@ class RemoteCommand[P: BaseModel]:
     description: str | None = None
     confirm: bool = False
     stop: bool = False
-
-    def describe(self) -> CommandDescription:
-        return CommandDescription.from_model(
-            self.name,
-            self.params if self.params.model_fields else None,
-            title=self.title,
-            description=self.description,
-            confirm=self.confirm,
-            stop=self.stop,
-        )
 
 
 class CommandRegistry:
@@ -116,9 +105,6 @@ class CommandRegistry:
             return handler
 
         return decorate
-
-    def describe(self) -> list[CommandDescription]:
-        return [command.describe() for command in self._commands.values()]
 
     def dispatch(self, command: str, params: dict[str, JsonValue]) -> Reply:
         """Validate and run one command; never raises."""
