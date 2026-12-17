@@ -1,21 +1,21 @@
 import json
-import logging
+import sys
 from pathlib import Path
 
 from cyclopts import App, Parameter
 
 from . import init_gameloop, set_base_path
-from .cogsoma import Camera, Cogmote, load_config, print_manifest, report_failures
-from .cogsoma.cogmatrix.upload_command import list_runs, upload_run
-from .cogsoma.dto.remote import RemoteConfiguration
-from .cogsoma.start import NO_FLAGS, RunFlags
+from .core.configuration import Configuration
+from .core.path import get_run_config_path
+from .errors import RunRefused
 from .scene import SceneManager
 from .ui.run_end_screen import show_summary
-from .utils.logger import setup_logging
+from .ui.wizard import run_wizard
+from .utils.logger import logger, setup_logging
 
 app = App(
     name="mxbiflow",
-    help="Run an experiment, upload a run again, or print the configuration's schema.",
+    help="Run mxbiflow on this machine alone, or print the configuration's schema.",
     version_flags=[],
     default_parameter=Parameter(negative=()),
     result_action="return_value",
@@ -25,55 +25,38 @@ app = App(
 @app.command
 def schema() -> None:
     """Print the JSON Schema of a run's configuration file."""
-    print(json.dumps(RemoteConfiguration.model_json_schema(), indent=2))
-
-
-@app.command
-def upload(run: str | None = None, /) -> None:
-    """Upload a run whose upload to CogMatrix failed, or list those runs.
-
-    Run it on the rig, in the experiment's directory.
-    """
-    set_base_path(Path.cwd())
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if run is None:
-        list_runs()
-    else:
-        upload_run(run)
+    print(json.dumps(Configuration.model_json_schema(), indent=2))
 
 
 @app.default
 @app.command
-def run(flags: RunFlags = NO_FLAGS) -> None:
-    """Run mxbiflow without an experiment, with the idle stage only (the default)."""
+def run(*, config: Path | None = None) -> None:
+    """Run mxbiflow without an experiment, with the idle stage only (the default).
+
+    Parameters
+    ----------
+    config
+        Take the configuration from this file, without the panels.
+    """
     set_base_path(Path.cwd())
     setup_logging()
-    report_failures(lambda: _run(flags))()
+    try:
+        _run(config)
+    except RunRefused as error:
+        logger.error("run not started: %s", error)
+        sys.exit(1)
 
 
-def _run(flags: RunFlags) -> None:
+def _run(config_file: Path | None) -> None:
     scenes = SceneManager()
-    if flags.manifest:
-        print_manifest(scenes)
-        return
-    config = load_config(scenes, flags.config)
-    if config is None:
-        return
+    if config_file is None:
+        if not run_wizard(scenes):  # the panels were closed
+            return
+        config_file = get_run_config_path()
+    config = Configuration.read(config_file)
     game = init_gameloop(scenes, config.session, config.hardware)
-    cogmote = camera = None
-    if config.remote is not None:
-        cogmote = Cogmote(game, config.remote.cogmote)
-        camera = Camera(game, config.remote.camera)
-
     game.play()
-
-    if cogmote is None:
-        show_summary(game)
-    else:
-        assert camera is not None
-        video = camera.stop()
-        cogmote.finish()
-        camera.export(video)
+    show_summary(game)
 
 
 def main(argv: list[str] | None = None) -> None:

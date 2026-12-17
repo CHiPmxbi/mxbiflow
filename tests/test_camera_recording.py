@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 import httpx
 
+from mxbiflow.cogsoma.camera.captions import Caption
 from mxbiflow.cogsoma.camera.export import ExportError, export_recording
 from mxbiflow.cogsoma.camera.mediamtx import (
     CameraRecording,
     CameraStartError,
     CameraVideo,
-    TrialMark,
     segment_start,
 )
 from mxbiflow.cogsoma.camera.subtitles import write_subtitles
@@ -23,10 +23,8 @@ def local(*args: int) -> datetime:
     return datetime(*args).astimezone()  # type: ignore[arg-type]
 
 
-def mark(at: datetime, trial_id: int, correct: bool | None = True) -> TrialMark:
-    return TrialMark(
-        at=at, animal="a1", stage="detect", level=2, trial_id=trial_id, correct=correct
-    )
+def caption(at: datetime, trial: int) -> Caption:
+    return Caption(at, f"trial {trial}")
 
 
 class MediaMTX:
@@ -70,7 +68,7 @@ class CameraRecordingTests(unittest.TestCase):
         recording.start()
         new = self.segment(datetime.now().astimezone())
         recorded = recording.stop(
-            [mark(datetime.now().astimezone(), 1)],
+            [caption(datetime.now().astimezone(), 1)],
             capture_latency=timedelta(milliseconds=40),
         )
 
@@ -83,7 +81,7 @@ class CameraRecordingTests(unittest.TestCase):
         )
         assert recorded is not None
         self.assertEqual(recorded.segments, [new])
-        self.assertEqual(len(recorded.trials), 1)
+        self.assertEqual(len(recorded.captions), 1)
         self.assertEqual(recorded.capture_latency, timedelta(milliseconds=40))
         self.assertTrue(old.is_file())
 
@@ -130,11 +128,11 @@ class ExportTests(unittest.TestCase):
         self.exports = root / "exports"
         self.start = local(2026, 10, 27, 9).isoformat()
 
-    def recorded(self, trials: list[TrialMark] | None = None) -> CameraVideo:
+    def recorded(self, captions: list[Caption] | None = None) -> CameraVideo:
         return CameraVideo(
             segments=[self.segment],
             stopped=local(2026, 10, 27, 10),
-            trials=trials or [],
+            captions=captions or [],
             capture_latency=timedelta(),
         )
 
@@ -142,8 +140,8 @@ class ExportTests(unittest.TestCase):
         export_recording(
             self.recorded(
                 [
-                    mark(local(2026, 10, 27, 9, 0, 1), 1),
-                    mark(local(2026, 10, 27, 9, 30, 2), 2),
+                    caption(local(2026, 10, 27, 9, 0, 1), 1),
+                    caption(local(2026, 10, 27, 9, 30, 2), 2),
                 ]
             ),
             self.exports,
@@ -180,8 +178,7 @@ class ExportTests(unittest.TestCase):
         )
         self.assertEqual(
             (self.exports / "2026-10-27_09-30-00-000000.vtt").read_text(),
-            "WEBVTT\n\n00:00:02.000 --> 00:00:07.000\n"
-            "trial 2 | a1 | detect@2 | correct\n",
+            "WEBVTT\n\n00:00:02.000 --> 00:00:07.000\ntrial 2\n",
         )
         self.assertTrue(self.segment.is_file())
 
@@ -294,16 +291,16 @@ class SubtitleTests(unittest.TestCase):
     def test_cues_are_relative_to_the_capture_of_the_first_frame(self) -> None:
         first = self.directory / "2026-10-27_09-00-00-000000.mp4"
         second = self.directory / "2026-10-27_10-00-00-000000.mp4"
-        trials = [
-            mark(local(2026, 10, 27, 8, 59, 59), 0),
-            mark(local(2026, 10, 27, 9, 0, 1, 500000), 1),
-            mark(local(2026, 10, 27, 9, 0, 3), 2, correct=False),
-            mark(local(2026, 10, 27, 9, 59, 59), 3, correct=None),
-            mark(local(2026, 10, 27, 10, 0, 2), 4),
+        captions = [
+            caption(local(2026, 10, 27, 8, 59, 59), 0),
+            caption(local(2026, 10, 27, 9, 0, 1, 500000), 1),
+            caption(local(2026, 10, 27, 9, 0, 3), 2),
+            caption(local(2026, 10, 27, 9, 59, 59), 3),
+            caption(local(2026, 10, 27, 10, 0, 2), 4),
         ]
 
         written = write_subtitles(
-            [first, second], trials, capture_latency=timedelta(milliseconds=40)
+            [first, second], captions, capture_latency=timedelta(milliseconds=40)
         )
 
         self.assertEqual(
@@ -313,15 +310,15 @@ class SubtitleTests(unittest.TestCase):
             written[0].read_text(),
             "WEBVTT\n\n"
             "00:00:01.540 --> 00:00:03.040\n"
-            "trial 1 | a1 | detect@2 | correct\n\n"
+            "trial 1\n\n"
             "00:00:03.040 --> 00:00:08.040\n"
-            "trial 2 | a1 | detect@2 | incorrect\n\n"
+            "trial 2\n\n"
             "00:59:59.040 --> 01:00:04.040\n"
-            "trial 3 | a1 | detect@2 | -\n",
+            "trial 3\n",
         )
         self.assertEqual(
             written[1].read_text(),
-            "WEBVTT\n\n00:00:02.040 --> 00:00:07.040\ntrial 4 | a1 | detect@2 | correct\n",
+            "WEBVTT\n\n00:00:02.040 --> 00:00:07.040\ntrial 4\n",
         )
 
 

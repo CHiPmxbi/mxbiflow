@@ -192,7 +192,7 @@ class CogMatrixTests(unittest.TestCase):
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.cogsoma.camera.export.export_recording",
+            "mxbiflow.cogsoma.camera.service.export_recording",
             side_effect=self.export,
         )
         export.start()
@@ -239,7 +239,7 @@ class CogMatrixTests(unittest.TestCase):
         return RecordedRun.load(directory).record
 
     def upload(self) -> str:
-        """Run ``mxbiflow upload`` for the one run left; gives what it printed."""
+        """Run the upload command for the one run left; gives what it printed."""
         [directory] = list(self.state.iterdir())
         with redirect_stdout(io.StringIO()) as output:
             upload_run(
@@ -260,7 +260,7 @@ class CogMatrixTests(unittest.TestCase):
         return CameraVideo(
             segments=[segment],
             stopped=datetime.now(UTC),
-            trials=[],
+            captions=[],
             capture_latency=timedelta(),
         )
 
@@ -352,7 +352,7 @@ class CogMatrixTests(unittest.TestCase):
         title, body = self.notify.call_args.args
         self.assertIn(TITLE, title)
         [directory] = list(self.state.iterdir())
-        self.assertIn(f"mxbiflow upload {directory.name}", body)
+        self.assertIn(f"mxbiflow.cogsoma upload {directory.name}", body)
         self.assertIn(str(session.absolute_data_path), body)
         self.assertIn(f"{directory.name}  {TITLE}: offline", self.listed())
 

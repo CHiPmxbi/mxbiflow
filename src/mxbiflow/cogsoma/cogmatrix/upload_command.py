@@ -1,4 +1,4 @@
-"""``mxbiflow upload``: what a person runs after an upload to CogMatrix failed.
+"""``python -m mxbiflow.cogsoma upload``: what a person runs after an upload to CogMatrix failed.
 
 It is apart from running an experiment: both only share the record on the rig and its
 upload (:mod:`.recorded_run`). It also ends the session of a run that never ended,
@@ -31,7 +31,7 @@ def list_runs(records_dir: Path | None = None) -> None:
         return
     for directory in directories:
         print(f"{directory.name}  {_describe(directory)}")
-    print("\nUpload one with: mxbiflow upload <run>")
+    print("\nUpload one with: uv run python -m mxbiflow.cogsoma upload <run>")
 
 
 def upload_run(

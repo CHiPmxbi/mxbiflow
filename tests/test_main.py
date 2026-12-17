@@ -16,7 +16,7 @@ from uuid import UUID
 from cogmatrix import CodeVersion, ExperimentSessionStatus
 from subjects import make_subject
 
-from mxbiflow import __main__ as cli
+from mxbiflow import __main__ as local_cli
 from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
@@ -29,7 +29,11 @@ from mxbiflow.cogsoma import (
     show_finish_progress,
     start,
 )
+from mxbiflow.cogsoma import (
+    __main__ as cli,
+)
 from mxbiflow.cogsoma.camera import service as camera_service
+from mxbiflow.cogsoma.camera.captions import Caption
 from mxbiflow.cogsoma.camera.mediamtx import CameraStartError, CameraVideo
 from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
 from mxbiflow.cogsoma.cogmatrix.target import CogMatrixTarget
@@ -82,7 +86,7 @@ SNAPSHOT = Path("20261216/7/session.json")
 VIDEO = CameraVideo(
     segments=[],
     stopped=datetime.now(UTC),
-    trials=[],
+    captions=[],
     capture_latency=timedelta(milliseconds=40),
 )
 LOCAL = RemoteConfiguration(session=SESSION, hardware=HARDWARE)
@@ -120,6 +124,7 @@ class MainTests(unittest.TestCase):
         self.scenes = SceneManager()
         self.game = Mock(session=self.session)
         self.game.mxbiflow.session = self.session
+        self.game.mxbiflow.trials = []
         self.started: list[Any] = []
         self.ended: list[Any] = []
         self.game.on_start.side_effect = self.started.append
@@ -447,11 +452,12 @@ class RemoteRunTests(MainTests):
     def test_the_camera_is_recorded_when_configured(self) -> None:
         self.read.return_value = RECORDED
         self.camera.stop.return_value = "recorded"
+        self.game.mxbiflow.trials = [Mock(at=START, text="trial 1")]
 
         self.run_main()
 
         self.camera.stop.assert_called_once_with(
-            self.game.mxbiflow.trials, capture_latency=timedelta(milliseconds=40)
+            [Caption(START, "trial 1")], capture_latency=timedelta(milliseconds=40)
         )
         self.assertEqual(self.recorded.save_end.call_args.kwargs["video"], "recorded")
         self.recorded.export.assert_called_once_with(self.progress)
@@ -738,6 +744,55 @@ class FlagTests(unittest.TestCase):
             parse_flags(["--no-manifest"])
 
         self.assertEqual(raised.exception.code, 2)
+
+
+class LocalCliTests(MainTests):
+    """``python -m mxbiflow``, which knows nothing of cogmote."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.data / "c.json").write_text(LOCAL.model_dump_json())
+        for name, value in {
+            "setup_logging": Mock(),
+            "set_base_path": Mock(),
+            "SceneManager": Mock(return_value=self.scenes),
+            "init_gameloop": self.init_gameloop,
+            "show_summary": self.show_summary,
+            "run_wizard": Mock(return_value=False),
+        }.items():
+            patcher = patch.object(local_cli, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_run_from_a_file(self) -> None:
+        local_cli.main(["--config", str(self.data / "c.json")])
+
+        self.init_gameloop.assert_called_once_with(self.scenes, SESSION, HARDWARE)
+        self.game.play.assert_called_once_with()
+        self.show_summary.assert_called_once_with(self.game)
+
+    def test_closing_the_panels_starts_nothing(self) -> None:
+        local_cli.main([])
+
+        self.init_gameloop.assert_not_called()
+
+    def test_a_configuration_from_cogmote_is_refused(self) -> None:
+        (self.data / "c.json").write_text(FROM_COGMOTE.model_dump_json())
+
+        with self.assertRaises(SystemExit) as raised:
+            local_cli.main(["--config", str(self.data / "c.json")])
+
+        self.assertEqual(raised.exception.code, 1)
+        self.init_gameloop.assert_not_called()
+
+    def test_schema_has_no_remote_section(self) -> None:
+        out = StringIO()
+        with redirect_stdout(out):
+            local_cli.main(["schema"])
+
+        self.assertEqual(
+            set(json.loads(out.getvalue())["properties"]), {"session", "hardware"}
+        )
 
 
 class CliTests(unittest.TestCase):

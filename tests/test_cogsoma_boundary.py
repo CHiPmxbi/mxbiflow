@@ -1,19 +1,20 @@
 """The core does not import the CogSoma integration (#301).
 
 Everything that talks to cogmote, cogmoteGO or CogMatrix is in
-``mxbiflow.cogsoma``. Outside it only ``__main__.py`` imports it, which is a
-``main`` like an experiment's (#350).
+``mxbiflow.cogsoma``: the layer between the framework and the libraries that talk to them,
+pymoteGO and cogmatrix-python. It translates, so the libraries do not know mxbiflow.
 """
 
 import ast
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 import mxbiflow
 
 PACKAGE = Path(mxbiflow.__file__).parent
 COGSOMA = "mxbiflow.cogsoma"
-MAIN = "mxbiflow.__main__"
+MEDIAMTX = ("captions", "export", "mediamtx", "subtitles")
 
 
 def module_name(path: Path) -> str:
@@ -46,17 +47,52 @@ def is_cogsoma(module: str) -> bool:
     return module == COGSOMA or module.startswith(COGSOMA + ".")
 
 
+def violations(
+    importers: Callable[[str], bool], forbidden: Callable[[str], bool]
+) -> list[str]:
+    """What the modules ``importers`` picks import that ``forbidden`` picks."""
+    return [
+        f"{module_name(path)} imports {target}"
+        for path in sorted(PACKAGE.rglob("*.py"))
+        if importers(module_name(path))
+        for target in sorted(imported_modules(path))
+        if forbidden(target)
+    ]
+
+
+def within(*packages: str) -> Callable[[str], bool]:
+    return lambda module: any(
+        module == package or module.startswith(package + ".") for package in packages
+    )
+
+
 class CogsomaBoundaryTests(unittest.TestCase):
     def test_the_core_does_not_import_the_cogsoma_integration(self) -> None:
-        violations = [
-            f"{module_name(path)} imports {target}"
-            for path in sorted(PACKAGE.rglob("*.py"))
-            if not is_cogsoma(module_name(path)) and module_name(path) != MAIN
-            for target in sorted(imported_modules(path))
-            if is_cogsoma(target)
-        ]
+        self.assertEqual(
+            violations(lambda module: not is_cogsoma(module), is_cogsoma), []
+        )
 
-        self.assertEqual(violations, [])
+    def test_cogmote_and_cogmatrix_do_not_know_each_other(self) -> None:
+        cogmote = within(f"{COGSOMA}.cogmote")
+        cogmatrix = within(f"{COGSOMA}.cogmatrix")
+
+        self.assertEqual(violations(cogmote, cogmatrix), [])
+        self.assertEqual(violations(cogmatrix, cogmote), [])
+
+    def test_what_talks_to_mediamtx_does_not_know_mxbiflow(self) -> None:
+        library = [f"{COGSOMA}.camera.{name}" for name in MEDIAMTX]
+        for module in library:
+            self.assertTrue(list(violations(within(module), lambda _: True)), module)
+
+        self.assertEqual(
+            violations(
+                within(*library),
+                lambda module: (
+                    within("mxbiflow")(module) and not within(*library)(module)
+                ),
+            ),
+            [],
+        )
 
 
 if __name__ == "__main__":

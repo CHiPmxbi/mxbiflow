@@ -7,7 +7,7 @@ records nothing in CogMatrix.
 Everything is written to a record on the rig first (:mod:`.recorded_run`). If
 CogMatrix cannot be reached at the start, the run plays anyway and its session is
 created at the end. What fails at the end, after a few attempts, is told to the device's
-subscribers: the record stays for ``mxbiflow upload`` (:mod:`.upload_command`),
+subscribers: the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`),
 and the next run does not touch it.
 
 An aborted run uploads nothing: whether its data is worth it is for a person to decide.
@@ -28,11 +28,13 @@ from ...core.path import get_base_path
 from ...models.session import Session
 from ...utils.logger import logger
 from ..active_run import active_run
-from ..camera.export import EXPORT_RECORDING
 from ..camera.mediamtx import CameraVideo
+from ..camera.service import EXPORT_RECORDING
 from ..dto.remote import CogMatrixConfig
+from ..errors import CogmoteConfigError
 from ..finishing import finishing
 from ..notify import notify
+from ..subject_ids import subject_ids
 from .assets import files_by_asset
 from .recorded_run import (
     END_SESSION,
@@ -46,9 +48,7 @@ from .recorded_run import (
 )
 from .target import (
     CogMatrixTarget,
-    CogmoteConfigError,
     cogmatrix_target,
-    subject_ids,
 )
 
 SUBJECT_CONFIGS_ASSET = "subject-configs.json"
@@ -98,7 +98,7 @@ class CogMatrix:
 
         A request that fails for the network is tried again a few times. What fails
         then stays on the rig, and the device's subscribers are told to run
-        ``mxbiflow upload``. Raises :class:`ValueError` for a path outside this run's
+        ``python -m mxbiflow.cogsoma upload``. Raises :class:`ValueError` for a path outside this run's
         directories.
         """
         # On the rig first, so that the command can do whatever fails below.
@@ -140,7 +140,7 @@ class CogMatrix:
     @contextmanager
     def _kept_if_it_fails(self) -> Iterator[None]:
         """Write down why the block failed and tell the device's subscribers; either way
-        the run is free for ``mxbiflow upload``."""
+        the run is free for ``python -m mxbiflow.cogsoma upload``."""
         try:
             yield
         except Exception as error:
@@ -208,7 +208,7 @@ def _tell_not_uploaded(run: RecordedRun, reason: str) -> None:
             f"{record.data_root / '<animal>' / record.data_path}\n\n"
             f"Nothing uploads it by itself. Once the cause is fixed, run on the "
             f"device, in {get_base_path()}:\n"
-            f"uv run mxbiflow upload {run.name}",
+            f"uv run python -m mxbiflow.cogsoma upload {run.name}",
             severity="critical",
         )
     except Exception:  # noqa: BLE001 - the failed step still shows it

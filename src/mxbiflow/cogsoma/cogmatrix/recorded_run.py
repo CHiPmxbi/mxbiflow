@@ -43,8 +43,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from ...core.path import get_internal_state_path
 from ...infra.progress import Progress, Step
 from ...utils.logger import logger
-from ..camera.export import ExportError, export_with_progress
+from ..camera.export import ExportError
 from ..camera.mediamtx import CameraVideo
+from ..camera.service import export_with_progress
 from .retry import ATTEMPTS, not_sent, retry
 from .target import CogMatrixTarget
 

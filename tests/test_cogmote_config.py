@@ -8,13 +8,11 @@ from uuid import UUID
 
 from subjects import make_subject
 
-from mxbiflow.cogsoma.cogmatrix.target import (
-    CogmoteConfigError,
-    cogmatrix_target,
-    subject_ids,
-)
+from mxbiflow.cogsoma.cogmatrix.target import cogmatrix_target
 from mxbiflow.cogsoma.cogmote.subject_configs import SubjectWriteBack
 from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteConfiguration
+from mxbiflow.cogsoma.errors import CogmoteConfigError
+from mxbiflow.cogsoma.subject_ids import subject_ids
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
