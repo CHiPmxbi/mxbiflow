@@ -31,6 +31,8 @@ RECORDINGS_DIR = Path.home() / "recordings" / CAMERA_PATH
 SEGMENT_NAME_FORMAT = "%Y-%m-%d_%H-%M-%S-%f"
 # MediaMTX starts a segment at the first frame after recording is switched on.
 _START_TOLERANCE = timedelta(seconds=5)
+#: How long :meth:`CameraRecording.stop` waits for MediaMTX to finish the last segment.
+_FINISH_LIMIT_S = 5.0
 
 
 class CameraVideo(BaseModel):
@@ -56,12 +58,10 @@ class CameraRecording:
         path: str = CAMERA_PATH,
         directory: Path = RECORDINGS_DIR,
         http: httpx.Client | None = None,
-        settle_s: float = 2.0,
     ) -> None:
         self._url = f"{api_url}/v3/config/paths/patch/{path}"
         self._directory = directory
         self._http = http if http is not None else httpx.Client(timeout=5.0)
-        self._settle_s = settle_s
         self._started: datetime | None = None
 
     def start(self) -> None:
@@ -88,7 +88,7 @@ class CameraRecording:
         if started is None:
             return None
         self._switch_off()
-        self._wait_for_last_part()
+        self._wait_for_last_part(started)
         segments = self._segments_since(started)
         logger.info("camera recording stopped: %d segments", len(segments))
         if not segments:
@@ -109,9 +109,17 @@ class CameraRecording:
         finally:
             self._http.close()
 
-    def _wait_for_last_part(self) -> None:
-        # MediaMTX writes the last part of the segment after recording is off.
-        time.sleep(self._settle_s)
+    def _wait_for_last_part(self, started: datetime) -> None:
+        """MediaMTX writes the last part of the segment after recording is off."""
+        deadline = time.monotonic() + _FINISH_LIMIT_S
+        while time.monotonic() < deadline:
+            segments = self._segments_since(started)
+            if segments and is_finished(segments[-1]):
+                return
+            time.sleep(0.05)
+        logger.warning(
+            "MediaMTX did not finish a camera recording within %g s", _FINISH_LIMIT_S
+        )
 
     def _segments_since(self, started: datetime) -> list[Path]:
         return [
@@ -123,6 +131,18 @@ class CameraRecording:
 
     def _set_record(self, record: bool) -> None:
         self._http.patch(self._url, json={"record": record}).raise_for_status()
+
+
+def is_finished(segment: Path) -> bool:
+    """Whether MediaMTX wrote all of ``segment``.
+
+    Its last write puts the duration into the ``mvhd`` box at the start of the file,
+    which is zero until then.
+    """
+    with segment.open("rb") as content:
+        _, found, mvhd = content.read(4096).partition(b"mvhd")
+    # Version and flags, creation time, modification time and timescale come first.
+    return bool(found) and int.from_bytes(mvhd[16:20]) > 0
 
 
 def segment_start(segment: Path) -> datetime | None:
