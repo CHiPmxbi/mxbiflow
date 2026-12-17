@@ -2,13 +2,12 @@
 
 An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
-Ctrl+C among them, is logged and raised; so is a ``main`` that opened
-a service (:class:`~mxbiflow.cogsoma.cogmote.Cogmote`,
+Ctrl+C among them, is logged and raised; so is a ``main`` that opened a service
+(:class:`~mxbiflow.cogsoma.cogmote.Cogmote`,
 :class:`~mxbiflow.cogsoma.cogmatrix.CogMatrix`) and returned without finishing it. In
-both, systemd gets the reason unless the
-run had started, and what ``main`` opened is closed: cogmote is told, the CogMatrix
-session ends as aborted, and the device shows the failure. Nothing is uploaded or
-written back to the subjects: the data, the camera recording among it, stays in the
+both, systemd gets the reason unless the run had started, and what ``main`` opened is
+closed: cogmote is told, the CogMatrix session ends as aborted, and the device shows
+the failure. Nothing is uploaded or written back to the subjects: the data, the camera recording among it, stays in the
 run's data directory for a person to look at.
 """
 
@@ -16,14 +15,18 @@ from collections.abc import Callable
 from functools import wraps
 
 from ..errors import RunRefused
+from ..infra.progress import Progress, Step
 from ..utils.logger import logger
 from ..utils.systemd import notify_failed
 from .active_run import ActiveRun, new_run
 from .cogmote import Cogmote
-from .finishing import run_steps
+from .finishing import FinishTask, run_tasks
 from .report.crash_report import send_crash_report
 from .report.notify import notify
-from .report.run_end import FinishStep, RunEnd, RunEndStep
+from .report.run_end import StatusReporter
+
+RUN = Step("run", "run")
+"""The run itself, failed when it did not start or crashed."""
 
 
 def report_failures(main: Callable[[], None]) -> Callable[[], None]:
@@ -87,25 +90,26 @@ def _notify_not_started(reason: str) -> None:
 def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
     """Close what the run opened; the device shows it failed for ``reason``."""
     session = cogmote.game.session
-    steps: list[FinishStep] = []
+    tasks: list[FinishTask] = []
     try:
         if session.start_at is not None and session.end_at is None:
             session.end()
         video = run.camera.stop() if run.camera is not None else None
         if run.cogmatrix is not None and not run.cogmatrix.finished:
-            steps.append(run.cogmatrix.abort_step())
+            tasks.append(run.cogmatrix.abort_task())
         if run.camera is not None and video is not None:
-            steps.append(run.camera.export_step(video))
+            tasks.append(run.camera.export_task(video))
     except Exception:  # noqa: BLE001 - the reason is already reported
         logger.exception("cannot keep the data of the aborted run")
     if run.finishing is None:
-        run_end = RunEnd()
+        progress = Progress()
+        reporter = StatusReporter(progress)
     else:  # a service finished before the crash: keep its steps
         run.finishing.close_screen()
-        run_end = run.finishing.run_end
-    run_end.add([RunEndStep.RUN, *(name for step in steps for name in step.names)])
-    run_end.fail([RunEndStep.RUN], reason, retry=False)
+        progress, reporter = run.finishing.progress, run.finishing.reporter
+    progress.add([RUN, *(step for task in tasks for step in task.steps)])
+    progress.fail([RUN], reason, retry=False)
     try:
-        run_steps(steps, run_end)
+        run_tasks(tasks, progress)
     finally:
-        run_end.close()
+        reporter.close()

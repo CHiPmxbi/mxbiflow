@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace, TracebackType
 from typing import Any, Self
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from uuid import UUID
 
 import httpx
@@ -20,8 +20,15 @@ from cogmatrix import (
 from cogmatrix.resources.sessions import config_operator, device_subjects
 from test_session import make_session
 
-from mxbiflow.cogsoma.archive.camera_recording import CameraVideo, ExportError
+from mxbiflow.cogsoma.archive.camera_recording import (
+    EXPORT_RECORDING,
+    CameraVideo,
+    ExportError,
+)
 from mxbiflow.cogsoma.archive.cogmatrix_sync import (
+    END_SESSION,
+    UPLOAD_RECORDING,
+    UPLOAD_RESULTS,
     CogMatrixSync,
     UploadRecord,
     files_by_asset,
@@ -30,14 +37,11 @@ from mxbiflow.cogsoma.config.cogmote_config import (
     CogMatrixTarget,
 )
 from mxbiflow.cogsoma.dto.remote import OperatorIdentity
-from mxbiflow.cogsoma.report.run_end import (
-    RunEnd,
-    RunEndStep,
-)
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
     DataLogger,
 )
+from mxbiflow.infra.progress import Progress
 from mxbiflow.models.session import Session
 
 PROTOCOL = "44444444-4444-4444-8444-444444444444"
@@ -166,7 +170,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.cogsoma.archive.cogmatrix_sync.export_recording",
+            "mxbiflow.cogsoma.archive.camera_recording.export_recording",
             side_effect=self.export,
         )
         export.start()
@@ -185,7 +189,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self,
         cogmatrix: CogMatrixSync,
         camera_video: CameraVideo | None = None,
-        steps: RunEnd | None = None,
+        steps: Progress | None = None,
         subject_configs: dict[str, Any] | None = None,
     ) -> Session:
         session = make_session()
@@ -207,7 +211,7 @@ class CogMatrixSyncTests(unittest.TestCase):
             ),
             camera_video=camera_video,
             subject_configs=subject_configs,
-            steps=steps,
+            progress=steps or Progress(),
         )
         return session
 
@@ -366,7 +370,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertFalse(record_dir.exists())
 
     def test_a_mismatch_keeps_the_run_and_its_camera_video(self) -> None:
-        steps = self.steps(Mock())
+        steps = self.steps()
         camera_video = self.camera_video()
         self.fake.mismatch = {"session.json"}
 
@@ -406,7 +410,7 @@ class CogMatrixSyncTests(unittest.TestCase):
     def test_a_failed_export_keeps_the_segments_and_retries_at_the_next_start(
         self,
     ) -> None:
-        steps = self.steps(Mock())
+        steps = self.steps()
         camera_video = self.camera_video()
         self.export_error = ExportError("playback is off")
 
@@ -455,14 +459,17 @@ class CogMatrixSyncTests(unittest.TestCase):
 
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_camera_video_of_a_run_not_in_cogmatrix_is_kept(self) -> None:
+    def test_a_run_that_was_not_started_cannot_finish(self) -> None:
         camera_video = self.camera_video()
 
         session = make_session()
         session.start(self.root / "data")
         session.end()
 
-        self.cogmatrix().finish(session, files={}, camera_video=camera_video)
+        with self.assertRaisesRegex(RuntimeError, "not recorded in CogMatrix"):
+            self.cogmatrix().finish(
+                session, files={}, camera_video=camera_video, progress=Progress()
+            )
 
         self.assertEqual(self.names(), [])
         self.assertTrue(camera_video.segments[0].is_file())
@@ -491,8 +498,8 @@ class CogMatrixSyncTests(unittest.TestCase):
         cogmatrix.start(session, target=TARGET, title=TITLE)
         DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
-        steps = self.steps(Mock())
-        cogmatrix.abort(session, steps=steps)
+        steps = self.steps()
+        cogmatrix.abort(session, progress=steps)
 
         # Its list stays open, so CogMatrix does not take the data as complete.
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
@@ -509,7 +516,7 @@ class CogMatrixSyncTests(unittest.TestCase):
         session.start(self.root / "data")
         cogmatrix.start(session, target=TARGET, title=TITLE)
         session.end()
-        cogmatrix.abort(session)
+        cogmatrix.abort(session, progress=Progress())
         self.fake.offline = False
 
         self.cogmatrix().retry_pending()
@@ -518,20 +525,13 @@ class CogMatrixSyncTests(unittest.TestCase):
         self.assertEqual(self.fake.calls[2][1].status, ExperimentSessionStatus.aborted)
         self.notify.assert_not_called()
 
-    def steps(self, client: Mock) -> RunEnd:
-        return RunEnd(
-            [
-                RunEndStep.END_SESSION,
-                RunEndStep.UPLOAD_RESULTS,
-                RunEndStep.EXPORT_RECORDING,
-                RunEndStep.UPLOAD_RECORDING,
-            ],
-            client=client,
-        )
+    def steps(self) -> Progress:
+        progress = Progress()
+        progress.add((END_SESSION, UPLOAD_RESULTS, EXPORT_RECORDING, UPLOAD_RECORDING))
+        return progress
 
     def test_finish_reports_each_step(self) -> None:
-        client = Mock()
-        steps = self.steps(client)
+        steps = self.steps()
         self.run_session(self.cogmatrix(), self.camera_video(), steps)
 
         end, results, export, upload = steps.steps
@@ -541,19 +541,16 @@ class CogMatrixSyncTests(unittest.TestCase):
         )
         self.assertEqual((results.state, results.done, results.total), ("done", 2, 2))
         self.assertEqual(
-            (export.state, export.done, export.total, export.unit),
-            ("done", 1000, 4, "bytes"),
+            (export.state, export.done, export.total, export.in_bytes),
+            ("done", 1000, 4, True),
         )
         self.assertEqual(
-            (upload.state, upload.done, upload.total, upload.unit),
-            ("done", 1001, 1001, "bytes"),
+            (upload.state, upload.done, upload.total, upload.in_bytes),
+            ("done", 1001, 1001, True),
         )
-        sent = [call.kwargs for call in client.patch_status.call_args_list]
-        self.assertEqual(sent[0]["state"], "finishing")
-        self.assertEqual(sent[-1]["steps"][-1].state, "done")
 
     def test_a_failed_upload_fails_the_steps_left_for_the_next_start(self) -> None:
-        steps = self.steps(Mock())
+        steps = self.steps()
         self.fake.fail = {"upload"}
 
         self.run_session(self.cogmatrix(), self.camera_video(), steps)

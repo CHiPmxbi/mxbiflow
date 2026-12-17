@@ -20,10 +20,10 @@ from pathlib import Path
 from threading import Thread
 
 import pygame
-from pymotego import Step
 
 from ..gameloop.game import Game
 from ..infra.post_processing import AnimalRun, RunSummary, run_summary
+from ..infra.progress import StepProgress
 from ..utils.logger import logger
 
 _FPS = 10
@@ -61,7 +61,7 @@ class RunEndScreen:
         self,
         summary: RunSummary,
         *,
-        steps: Callable[[], Sequence[Step]] = tuple,
+        steps: Callable[[], Sequence[StepProgress]] = tuple,
         size: tuple[int, int],
         fullscreen: bool,
     ) -> None:
@@ -139,7 +139,10 @@ class RunEndScreen:
 
 
 def run_end_screen(
-    game: Game, summary: RunSummary, *, steps: Callable[[], Sequence[Step]] = tuple
+    game: Game,
+    summary: RunSummary,
+    *,
+    steps: Callable[[], Sequence[StepProgress]] = tuple,
 ) -> RunEndScreen:
     """Open the screen in place of the window ``game`` played in."""
     screen = game.mxbiflow.mxbi.screen_size
@@ -167,7 +170,7 @@ def show_summary(game: Game) -> None:
 def draw(
     screen: pygame.Surface,
     summary: RunSummary,
-    steps: Sequence[Step],
+    steps: Sequence[StepProgress],
     *,
     finished: bool,
     closing_s: float | None = None,
@@ -248,7 +251,7 @@ class _Screen:
     def draw(
         self,
         summary: RunSummary,
-        steps: Sequence[Step],
+        steps: Sequence[StepProgress],
         *,
         finished: bool,
         closing_s: float | None,
@@ -302,7 +305,7 @@ class _Screen:
             self._surface.blit(label, label.get_rect(center=box.center))
 
     def _banner(
-        self, summary: RunSummary, steps: Sequence[Step], *, finished: bool
+        self, summary: RunSummary, steps: Sequence[StepProgress], *, finished: bool
     ) -> None:
         right = self._width - 44
         self._rect(_CARD, 24, 24, self._width - 48, 84, radius=10)
@@ -440,7 +443,7 @@ class _Screen:
 
     def _steps(
         self,
-        steps: Sequence[Step],
+        steps: Sequence[StepProgress],
         x: float,
         y: float,
         width: float,
@@ -454,7 +457,7 @@ class _Screen:
             self._icon(step.state, x + 32, row_y + 11)
             color = _FAINT if step.state == "waiting" else _TEXT
             self._text(
-                step.label or step.name,
+                step.step.label,
                 text_x,
                 row_y,
                 size=17,
@@ -464,7 +467,7 @@ class _Screen:
             )
             row_y += 28
             if step.state == "running" and step.total:
-                done = min((step.done or 0) / step.total, 1.0)
+                done = min(step.done / step.total, 1.0)
                 bar = text_width - 110
                 self._rect(_LINE, text_x, row_y + 2, bar, 8, radius=4)
                 if done:
@@ -582,9 +585,9 @@ def _fit(value: str, font: pygame.font.Font, width: int) -> str:
     return value.rstrip() + "…"
 
 
-def _amount(step: Step) -> str:
-    done, total = step.done or 0, step.total or 0
-    if step.unit == "bytes":
+def _amount(step: StepProgress) -> str:
+    done, total = step.done, step.total or 0
+    if step.in_bytes:
         return f"{done / 1e9:.1f} / {total / 1e9:.1f} GB"
     return f"{done:.0f} / {total:.0f}"
 

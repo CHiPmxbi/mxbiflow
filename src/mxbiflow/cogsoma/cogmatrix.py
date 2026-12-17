@@ -10,13 +10,19 @@ from pathlib import Path
 from threading import Thread
 
 from ..gameloop.game import Game
+from ..infra.progress import Progress
 from .active_run import active_run
-from .archive.camera_recording import CameraVideo
-from .archive.cogmatrix_sync import CogMatrixSync, files_by_asset
+from .archive.camera_recording import EXPORT_RECORDING, CameraVideo
+from .archive.cogmatrix_sync import (
+    END_SESSION,
+    UPLOAD_RECORDING,
+    UPLOAD_RESULTS,
+    CogMatrixSync,
+    files_by_asset,
+)
 from .config.cogmote_config import cogmatrix_target, subject_ids
 from .dto.remote import CogMatrixConfig
-from .finishing import finishing
-from .report.run_end import FinishStep, RunEnd, RunEndStep
+from .finishing import FinishTask, finishing
 
 
 class CogMatrix:
@@ -66,29 +72,29 @@ class CogMatrix:
         :class:`ValueError` for a path outside this run's directories.
         """
         uploads = files_by_asset(self._session, files)
-        names = (RunEndStep.END_SESSION, RunEndStep.UPLOAD_RESULTS)
+        steps = (END_SESSION, UPLOAD_RESULTS)
         if video is not None:
-            names += (RunEndStep.EXPORT_RECORDING, RunEndStep.UPLOAD_RECORDING)
+            steps += (EXPORT_RECORDING, UPLOAD_RECORDING)
 
-        def run(run_end: RunEnd) -> None:
+        def run(progress: Progress) -> None:
             self._sync.finish(
                 self._session,
                 files=uploads,
                 camera_video=video,
                 subject_configs=self._subject_configs(),
-                steps=run_end,
+                progress=progress,
             )
 
-        finishing(self._game).run(FinishStep(names, run))
+        finishing(self._game).run(FinishTask(steps, run))
         self._finished = True
 
-    def abort_step(self) -> FinishStep:
+    def abort_task(self) -> FinishTask:
         """End the session as aborted and upload nothing, for :mod:`.failures`."""
 
-        def run(run_end: RunEnd) -> None:
-            self._sync.abort(self._session, steps=run_end)
+        def run(progress: Progress) -> None:
+            self._sync.abort(self._session, progress=progress)
 
-        return FinishStep((RunEndStep.END_SESSION,), run)
+        return FinishTask((END_SESSION,), run)
 
     def _subject_configs(self) -> dict[str, object]:
         return {

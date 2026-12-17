@@ -41,7 +41,7 @@ from mxbiflow.cogsoma.dto.remote import (
     RemoteConfig,
     RemoteConfiguration,
 )
-from mxbiflow.cogsoma.report.run_end import CogmoteStatusError, RunEndStep
+from mxbiflow.cogsoma.report.run_end import CogmoteStatusError
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.path import (
@@ -50,6 +50,7 @@ from mxbiflow.core.path import (
     set_base_path,
 )
 from mxbiflow.driver import MXBIModel
+from mxbiflow.infra.progress import Progress, StepProgress
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.validation import UnfitConfigError
@@ -128,14 +129,14 @@ class MainTests(unittest.TestCase):
                 "TrialPublisher": {},
                 "RemoteControl": {},
                 "run_summary": {},
-                "RunEnd": {},
+                "StatusReporter": {},
                 "run_end_screen": {},
                 "send_crash_report": {},
                 "notify": {},
                 "CogMatrixSync": {},
                 "clear_trials": {},
                 "CameraRecording": {},
-                "export_recording": {},
+                "export_with_progress": {},
                 "Thread": {},
             }.items()
         }
@@ -148,9 +149,7 @@ class MainTests(unittest.TestCase):
         self.sync = self.mocks["CogMatrixSync"].return_value
         self.camera = self.mocks["CameraRecording"].return_value
         self.status = self.mocks["CogmoteStatus"].return_value
-        self.steps = self.mocks["RunEnd"].return_value
-        self.steps.add.side_effect = lambda names: self.added.extend(names)
-        self.added: list[RunEndStep] = []
+        self.reporter = self.mocks["StatusReporter"].return_value
         self.screen = self.mocks["run_end_screen"].return_value
         self.screen.run.side_effect = lambda work: work()
         self.write_back = self.mocks["SubjectWriteBack"].return_value
@@ -214,8 +213,21 @@ class MainTests(unittest.TestCase):
 
         main()
 
-    def step_names(self) -> list[RunEndStep]:
-        return self.added
+    @property
+    def progress(self) -> Progress:
+        return self.mocks["StatusReporter"].call_args.args[0]
+
+    def step_names(self) -> list[str]:
+        return [now.step.name for now in self.progress.steps]
+
+    def step(self, name: str) -> StepProgress:
+        return next(now for now in self.progress.steps if now.step.name == name)
+
+    def assert_failed(self, name: str, reason: str) -> None:
+        step = self.step(name)
+        self.assertEqual(
+            (step.state, step.reason, step.retry), ("failed", reason, False)
+        )
 
 
 class RemoteRunTests(MainTests):
@@ -252,10 +264,10 @@ class RemoteRunTests(MainTests):
         self.assertEqual(
             self.step_names(),
             [
-                RunEndStep.WRITE_BACK,
-                RunEndStep.SEND_REPORT,
-                RunEndStep.END_SESSION,
-                RunEndStep.UPLOAD_RESULTS,
+                "write_back",
+                "send_report",
+                "end_session",
+                "upload_results",
             ],
         )
         self.write_back.send.assert_called_once_with(
@@ -266,7 +278,7 @@ class RemoteRunTests(MainTests):
             files={"session.json": self.data / SNAPSHOT},
             camera_video=None,
             subject_configs={str(MIRA): SUBJECT.config.model_dump(mode="json")},
-            steps=self.steps,
+            progress=self.progress,
         )
         self.status.publish_summary.assert_called_once_with(
             self.mocks["run_summary"].return_value
@@ -274,24 +286,25 @@ class RemoteRunTests(MainTests):
         self.mocks["build_session_report"].assert_called_once_with(
             self.session, self.game.mxbiflow.trials, "task", device_name="rig-3"
         )
-        self.steps.done.assert_any_call(RunEndStep.SEND_REPORT, url="https://mote/r/1")
-        self.steps.close.assert_called_once_with()
+        report = self.step("send_report")
+        self.assertEqual((report.state, report.url), ("done", "https://mote/r/1"))
+        self.reporter.close.assert_called_once_with()
         self.mocks["CameraRecording"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
     def test_the_device_is_finishing_until_main_returns(self) -> None:
         def after() -> None:
             self.screen.count_down.assert_not_called()
-            self.steps.close.assert_not_called()
+            self.reporter.close.assert_not_called()
 
         self.run_main(after=after)
 
         # One screen and one list of steps for both services.
         self.mocks["run_end_screen"].assert_called_once()
-        self.mocks["RunEnd"].assert_called_once_with()
+        self.mocks["StatusReporter"].assert_called_once()
         self.screen.count_down.assert_called_once_with()
         self.screen.close.assert_called_once_with()
-        self.steps.close.assert_called_once_with()
+        self.reporter.close.assert_called_once_with()
 
     def test_the_animals_and_experimenter_go_to_the_rigs_database(self) -> None:
         self.run_main()
@@ -340,7 +353,7 @@ class RemoteRunTests(MainTests):
         self.run_main()
 
         self.mocks["deliver_session_report"].assert_not_called()
-        self.assertNotIn(RunEndStep.SEND_REPORT, self.step_names())
+        self.assertNotIn("send_report", self.step_names())
 
     def test_a_failed_step_does_not_stop_the_next_ones(self) -> None:
         self.write_back.send.side_effect = RuntimeError("not current")
@@ -348,14 +361,10 @@ class RemoteRunTests(MainTests):
 
         self.run_main()
 
-        self.steps.fail.assert_any_call(
-            (RunEndStep.WRITE_BACK,), "not current", retry=False
-        )
+        self.assert_failed("write_back", "not current")
         self.sync.finish.assert_called_once()
-        self.steps.fail.assert_any_call(
-            (RunEndStep.SEND_REPORT,), "offline", retry=False
-        )
-        self.steps.close.assert_called_once_with()
+        self.assert_failed("send_report", "offline")
+        self.reporter.close.assert_called_once_with()
 
     def test_the_camera_is_recorded_when_configured(self) -> None:
         self.read.return_value = RECORDED
@@ -367,7 +376,7 @@ class RemoteRunTests(MainTests):
             self.game.mxbiflow.trials, capture_latency=timedelta(milliseconds=40)
         )
         self.assertEqual(self.sync.finish.call_args.kwargs["camera_video"], "recorded")
-        self.assertIn(RunEndStep.UPLOAD_RECORDING, self.step_names())
+        self.assertIn("upload_recording", self.step_names())
 
 
 class UnrecordedRunTests(MainTests):
@@ -375,9 +384,7 @@ class UnrecordedRunTests(MainTests):
         self.run_main(records=False)
 
         self.mocks["CogMatrixSync"].assert_not_called()
-        self.assertEqual(
-            self.step_names(), [RunEndStep.WRITE_BACK, RunEndStep.SEND_REPORT]
-        )
+        self.assertEqual(self.step_names(), ["write_back", "send_report"])
 
     def test_the_camera_exports_into_the_data_directory(self) -> None:
         self.read.return_value = RECORDED
@@ -386,23 +393,20 @@ class UnrecordedRunTests(MainTests):
 
         self.run_main(records=False)
 
-        self.assertEqual(
-            self.mocks["export_recording"].call_args.args,
-            (video, Path("/data/20261216/7/camera")),
+        self.mocks["export_with_progress"].assert_called_once_with(
+            video, Path("/data/20261216/7/camera"), self.progress
         )
-        self.steps.done.assert_any_call(RunEndStep.EXPORT_RECORDING)
+        self.assertIn("export_recording", self.step_names())
 
     def test_a_failed_export_is_shown_and_not_raised(self) -> None:
         self.read.return_value = RECORDED
         self.camera.stop.return_value = Mock(segments=[])
         self.session.absolute_data_path = Path("/data")
-        self.mocks["export_recording"].side_effect = OSError("disk full")
+        self.mocks["export_with_progress"].side_effect = OSError("disk full")
 
         self.run_main(records=False)
 
-        self.steps.fail.assert_called_once_with(
-            (RunEndStep.EXPORT_RECORDING,), "disk full", retry=False
-        )
+        self.assert_failed("export_recording", "disk full")
 
 
 class RefusedRunTests(MainTests):
@@ -438,13 +442,13 @@ class RefusedRunTests(MainTests):
         self.assert_refused("no pid")
 
         self.sync.start.assert_not_called()
-        self.mocks["RunEnd"].assert_not_called()
+        self.mocks["StatusReporter"].assert_not_called()
 
     def assert_shown_failed(self, reason: str) -> None:
         """The device already showed the run, so it has to show that it failed."""
         self.session.end.assert_called_once_with()
-        self.steps.fail.assert_called_once_with([RunEndStep.RUN], reason, retry=False)
-        self.steps.close.assert_called_once_with()
+        self.assert_failed("run", reason)
+        self.reporter.close.assert_called_once_with()
 
     def test_a_run_without_a_protocol(self) -> None:
         self.read.return_value = with_remote(
@@ -472,7 +476,7 @@ class RefusedRunTests(MainTests):
         self.assert_refused("MediaMTX refused")
 
         self.assert_shown_failed("MediaMTX refused")
-        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.abort.assert_called_once_with(self.session, progress=self.progress)
 
 
 class CrashedRunTests(MainTests):
@@ -496,17 +500,13 @@ class CrashedRunTests(MainTests):
             error, self.session, device_name="rig-3"
         )
         self.session.end.assert_called_once_with()
-        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.abort.assert_called_once_with(self.session, progress=self.progress)
         self.sync.finish.assert_not_called()
-        self.mocks["export_recording"].assert_called_once()
-        video, directory = self.mocks["export_recording"].call_args.args
-        self.assertEqual(
-            (video, directory), (VIDEO, self.data / SNAPSHOT.parent / "camera")
+        self.mocks["export_with_progress"].assert_called_once_with(
+            VIDEO, self.data / SNAPSHOT.parent / "camera", self.progress
         )
-        self.steps.fail.assert_called_once_with(
-            [RunEndStep.RUN], "the run crashed; see the crash report", retry=False
-        )
-        self.steps.close.assert_called_once_with()
+        self.assert_failed("run", "the run crashed; see the crash report")
+        self.reporter.close.assert_called_once_with()
         self.write_back.send.assert_not_called()
         # The run was already reported as started.
         self.mocks["notify_failed"].assert_not_called()
@@ -516,26 +516,26 @@ class CrashedRunTests(MainTests):
             self.run_main(finishes=False)
 
         self.mocks["send_crash_report"].assert_called_once()
-        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.abort.assert_called_once_with(self.session, progress=self.progress)
         self.write_back.send.assert_not_called()
 
     def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:
         with self.assertRaisesRegex(RuntimeError, r"did not call cogmatrix\.finish"):
             self.run_main(finishes_cogmatrix=False)
 
-        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.abort.assert_called_once_with(self.session, progress=self.progress)
         self.sync.finish.assert_not_called()
         self.assertEqual(
             self.step_names(),
             [
-                RunEndStep.WRITE_BACK,
-                RunEndStep.SEND_REPORT,
-                RunEndStep.RUN,
-                RunEndStep.END_SESSION,
+                "write_back",
+                "send_report",
+                "run",
+                "end_session",
             ],
         )
         self.screen.close.assert_called_once_with()
-        self.steps.close.assert_called_once_with()
+        self.reporter.close.assert_called_once_with()
 
     def test_a_crash_after_the_upload_keeps_the_finished_session(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "late"):
@@ -543,14 +543,14 @@ class CrashedRunTests(MainTests):
 
         self.sync.finish.assert_called_once()
         self.sync.abort.assert_not_called()
-        self.assertEqual(self.step_names()[-1], RunEndStep.RUN)
-        self.steps.close.assert_called_once_with()
+        self.assertEqual(self.step_names()[-1], "run")
+        self.reporter.close.assert_called_once_with()
 
     def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
         self.crash(KeyboardInterrupt())
 
         self.mocks["send_crash_report"].assert_called_once()
-        self.steps.close.assert_called_once_with()
+        self.reporter.close.assert_called_once_with()
 
     def test_a_camera_that_cannot_stop_still_shows_the_failure(self) -> None:
         self.read.return_value = RECORDED
@@ -558,7 +558,7 @@ class CrashedRunTests(MainTests):
 
         self.crash(RuntimeError("boom"))
 
-        self.steps.close.assert_called_once_with()
+        self.reporter.close.assert_called_once_with()
 
     def test_a_crash_before_cogmote_is_open_is_told_too(self) -> None:
         self.read.side_effect = RuntimeError("boom")
@@ -580,7 +580,7 @@ class LocalRunTests(MainTests):
             "CogmoteStatus",
             "CogMatrixSync",
             "CameraRecording",
-            "RunEnd",
+            "StatusReporter",
             "notify",
             "send_crash_report",
         ):

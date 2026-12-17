@@ -137,7 +137,7 @@ class TrialPublisher:
         """Clear the trial fields, flush queued requests and release connections.
 
         The state stays as it is: the run end reports ``finishing`` and then
-        ``idle`` or ``failed`` (:class:`~mxbiflow.cogsoma.report.run_end.RunEnd`),
+        ``idle`` or ``failed`` (:class:`~mxbiflow.cogsoma.report.run_end.StatusReporter`),
         so the device never shows idle while the subjects are still written back.
         """
         self._jobs.put(
