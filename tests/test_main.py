@@ -29,6 +29,7 @@ from mxbiflow.cogsoma import (
     load_config,
     parse_flags,
     report_failures,
+    show_finish_progress,
     start,
 )
 from mxbiflow.cogsoma.archive.camera_recording import CameraStartError, CameraVideo
@@ -187,6 +188,7 @@ class MainTests(unittest.TestCase):
         config_file: Path | None = Path("c.json"),
         *,
         records: bool = True,
+        shows_progress: bool = True,
         finishes: bool = True,
         finishes_cogmatrix: bool = True,
         after: Callable[[], None] = lambda: None,
@@ -216,6 +218,8 @@ class MainTests(unittest.TestCase):
                 self.show_summary(game)
             else:
                 assert camera is not None
+                if shows_progress:
+                    show_finish_progress(game)
                 video = camera.stop()
                 if not finishes:
                     return
@@ -330,6 +334,23 @@ class RemoteRunTests(MainTests):
         self.screen.count_down.assert_called_once_with()
         self.screen.close.assert_called_once_with()
         self.reporter.close.assert_called_once_with()
+
+    def test_without_the_screen_only_cogmote_shows_the_steps(self) -> None:
+        self.run_main(shows_progress=False)
+
+        self.mocks["run_end_screen"].assert_not_called()
+        self.assertEqual(self.step("write_back").state, "done")
+        self.status.publish_summary.assert_called_once()
+        self.assert_ended(ExperimentSessionStatus.completed)
+        self.reporter.close.assert_called_once_with()
+
+    def test_a_crash_without_the_screen_is_shown_failed(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "late"):
+            self.run_main(
+                shows_progress=False, after=Mock(side_effect=RuntimeError("late"))
+            )
+
+        self.assert_failed("run", "the run crashed; see the crash report")
 
     def test_the_device_is_finishing_before_the_camera_stops(self) -> None:
         self.read.return_value = RECORDED

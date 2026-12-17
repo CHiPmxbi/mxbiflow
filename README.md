@@ -49,6 +49,7 @@ from mxbiflow.cogsoma import (
     parse_flags,
     print_manifest,
     report_failures,
+    show_finish_progress,
 )
 from mxbiflow.models.session import Session
 from mxbiflow.ui.run_end_screen import show_summary
@@ -102,6 +103,7 @@ def main() -> None:
         show_summary(game)
     else:
         assert cogmatrix is not None and camera is not None  # opened with cogmote
+        show_finish_progress(game)  # optional: cogmote shows it too
         video = camera.stop()
         cogmote.finish()
         cogmatrix.finish(files_to_upload(game.session), video)
@@ -601,11 +603,14 @@ opens when the game ends and which closes when `main` returns:
   cogmoteGO's `run-summary` broadcast;
 - the steps of every service go to the device status as `steps`, with
   `state: finishing`, then `failed` when a step failed, else `idle`;
-- the rig screen shows both until the steps are done, then 15 seconds longer.
+
+cogmote shows both. `show_finish_progress(game)`, called before the first `finish`, also
+shows them on the rig's own screen until `main` returns, and 15 seconds longer. Without
+it the rig shows nothing after the game, and `main` returns as soon as the steps are done.
 
 After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
-to close it and one to stop the countdown. The screen of a run from cogmote has none,
-since an animal may touch it.
+to close it and one to stop the countdown. The screen of `show_finish_progress` has
+none, since an animal may touch it.
 
 The next run clears the steps and the summary. A crash marks the status `failed`
 with a failed `run` step.

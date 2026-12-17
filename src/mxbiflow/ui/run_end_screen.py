@@ -2,8 +2,8 @@
 
 It replaces the game loop's window while the steps run on a worker thread and
 stays a little longer once they are done, so the outcome can be read on the
-rig or over VNC. After a run from cogmote it ignores input, since an animal may
-touch it. After a local run someone is there: :func:`show_summary` has buttons to
+rig or over VNC. A run from cogmote shows it only when the experiment's ``main`` asks
+for it, and it then ignores input, since an animal may touch it. After a local run someone is there: :func:`show_summary` has buttons to
 close it and to stop the countdown.
 
 The layout is made for the rigs' 1024x600 screen and scales to others. It uses
