@@ -23,7 +23,6 @@ from cogmatrix import (
     TransportError,
     UnregisteredDeviceError,
 )
-from cogmatrix.resources.sessions import config_operator, device_subjects
 from test_session import make_session
 
 from mxbiflow.cogsoma.camera.export import ExportError
@@ -118,8 +117,8 @@ class FakeCogMatrix:
             self.ended = self.ended or name == "end"
             raise TransportError("no answer") from httpx.ReadTimeout("no answer")
 
-    def create_from_device(self, config: Any, **kwargs: Any) -> Any:
-        self._record("create", {"config": config, **kwargs})
+    def create_from_device(self, **kwargs: Any) -> Any:
+        self._record("create", kwargs)
         return type("Created", (), {"id": UUID(int=7)})()
 
     def end(self, input: Any) -> None:
@@ -293,11 +292,8 @@ class CogMatrixTests(unittest.TestCase):
         )
         create = self.fake.calls[0][1]
         self.assertEqual(create["protocol_id"], UUID(PROTOCOL))
-        # What the CogMatrix client reads of a device configuration.
-        self.assertEqual(
-            [str(id) for id in device_subjects(create["config"])], [SUBJECT]
-        )
-        operator = config_operator(create["config"])
+        self.assertEqual([str(id) for id in create["subject_ids"]], [SUBJECT])
+        operator = create["operator"]
         self.assertEqual(
             (operator.issuer, operator.subject), ("https://id.example", "s-1")
         )
@@ -430,7 +426,7 @@ class CogMatrixTests(unittest.TestCase):
     def test_an_unregistered_rig_tells_its_code(
         self,
     ) -> None:
-        def unregistered(config: Any, **kwargs: Any) -> Any:
+        def unregistered(**kwargs: Any) -> Any:
             raise UnregisteredDeviceError(
                 [{"message": "No device has the code mxbi-01."}], None, None
             )
