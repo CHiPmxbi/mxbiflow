@@ -1,8 +1,9 @@
 """cogmote, as an experiment's ``main`` uses it (#350).
 
 Opening :class:`Cogmote` shows the device running, reports each trial and takes
-cogmote's commands while the game loop plays. After it,
-:meth:`Cogmote.finish` saves the subjects' progress in cogmote and sends the report.
+cogmote's commands while the game loop plays. When that ends, the device and the rig
+screen show the run finishing;
+:meth:`Cogmote.finish` then saves the subjects' progress in cogmote and sends the report.
 The device shows idle, or failed when a step failed, once ``main`` has returned.
 """
 
@@ -16,7 +17,7 @@ from .config.local_database import update_local_database
 from .config.manifest import experiment_name
 from .config.subject_configs import SubjectWriteBack
 from .dto.remote import CogmoteConfig
-from .finishing import FinishTask, finishing
+from .finishing import Finishing, FinishTask, finishing
 from .live.remote_control import RemoteControl
 from .live.trial_status import TrialPublisher, clear_trials
 from .report.run_end import CogmoteStatus
@@ -55,6 +56,7 @@ class Cogmote:
         game.mxbiflow.set_trial_publisher(TrialPublisher(game.session))
         game.set_remote_control(RemoteControl(game.commands))
         game.on_start(self._started)
+        game.on_end(self._ended)
 
     @property
     def game(self) -> Game:
@@ -72,18 +74,21 @@ class Cogmote:
         notify_ready()
         active_run().ready = True
 
+    def _ended(self) -> None:
+        opened = Finishing(self._game)
+        active_run().finishing = opened
+        self._status.publish_summary(opened.summary)
+
     def finish(self) -> None:
         """Save where each subject's next run starts (#307), then send the session
         report if the configuration asks for it.
 
         A failed step does not stop the next one, nor the other services.
         """
-        after = finishing()
-        self._status.publish_summary(after.summary)
         tasks = [FinishTask((WRITE_BACK,), self._save_subjects)]
         if self._config.send_report:
             tasks.append(FinishTask((SEND_REPORT,), self._send_report))
-        after.run(*tasks)
+        finishing().run(*tasks)
         self._finished = True
 
     def _save_subjects(self, progress: Progress) -> None:

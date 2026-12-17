@@ -79,7 +79,7 @@ class CogmoteStatus:
 
 
 class StatusReporter:
-    """Mirrors the steps after a run to the device status until :meth:`close`.
+    """Shows the device finishing, with the steps after the run, until :meth:`close`.
 
     A change of a step's state is sent at once, progress within a step at most every
     ``interval_s``.
@@ -98,6 +98,7 @@ class StatusReporter:
         self._sent_at = 0.0
         self._sent_states: list[str] = []
         self._failing = False
+        self._send("finishing", progress.steps)
         progress.on_change(self._changed)
 
     def close(self) -> None:

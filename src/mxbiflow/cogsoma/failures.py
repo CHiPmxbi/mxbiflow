@@ -104,7 +104,7 @@ def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
     if run.finishing is None:
         progress = Progress()
         reporter = StatusReporter(progress)
-    else:  # a service finished before the crash: keep its steps
+    else:  # it crashed after the game: keep the steps
         run.finishing.close_screen()
         progress, reporter = run.finishing.progress, run.finishing.reporter
     progress.add([RUN, *(step for task in tasks for step in task.steps)])

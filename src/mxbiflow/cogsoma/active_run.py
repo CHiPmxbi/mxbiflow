@@ -23,7 +23,7 @@ class ActiveRun:
     cogmatrix: CogMatrix | None = None
     camera: Camera | None = None
     finishing: Finishing | None = None
-    """The steps after the run, once a service finishes."""
+    """The steps after the run, once the game ended."""
 
 
 _active = ActiveRun()

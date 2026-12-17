@@ -594,8 +594,8 @@ service's own business:
 
 Finish cogmote first: the subjects' progress is then safe before a long upload. Each
 call returns once its steps are done, without a confirm step (cagelab/cogmote#424), and
-a failed step does not stop the next ones. Both show as one run end, which closes when
-`main` returns:
+a failed step does not stop the next ones. Both show as one run end, which `Cogmote`
+opens when the game ends and which closes when `main` returns:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
