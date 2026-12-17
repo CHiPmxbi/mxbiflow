@@ -12,7 +12,7 @@ from pathlib import Path
 from cogmatrix import ExperimentSessionStatus
 
 from ...infra.progress import Progress
-from .camera_recording import RECORDINGS_DIR
+from ..camera.mediamtx import RECORDINGS_DIR
 from .recorded_run import (
     ClientFactory,
     RecordedRun,

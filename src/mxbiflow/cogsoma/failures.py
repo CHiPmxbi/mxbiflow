@@ -3,8 +3,8 @@
 An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
 Ctrl+C among them, is logged and raised; so is a ``main`` that opened a service
-(:class:`~mxbiflow.cogsoma.cogmote.Cogmote`,
-:class:`~mxbiflow.cogsoma.cogmatrix.CogMatrix`) and returned without finishing it. In
+(:class:`~mxbiflow.cogsoma.Cogmote`,
+:class:`~mxbiflow.cogsoma.CogMatrix`) and returned without finishing it. In
 both, systemd gets the reason unless the run had started, and what ``main`` opened is
 closed: cogmote is told, the CogMatrix session ends as aborted, and the device shows
 the failure. Nothing is uploaded or written back to the subjects: the data, the camera recording among it, stays in the
@@ -19,10 +19,10 @@ from ..infra.progress import Progress, Step
 from ..utils.logger import logger
 from ..utils.systemd import notify_failed
 from .active_run import ActiveRun, new_run
-from .cogmote import Cogmote
-from .report.crash_report import send_crash_report
-from .report.notify import notify
-from .report.run_end import StatusReporter
+from .cogmote.crash_report import send_crash_report
+from .cogmote.device_status import StatusReporter
+from .cogmote.service import Cogmote
+from .notify import notify
 
 RUN = Step("run", "run")
 """The run itself, failed when it did not start or crashed."""

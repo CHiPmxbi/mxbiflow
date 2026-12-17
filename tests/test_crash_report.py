@@ -4,8 +4,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from mxbiflow.cogsoma.report.crash_report import build_crash_report, send_crash_report
-from mxbiflow.cogsoma.report.notify import MAX_BODY_BYTES
+from mxbiflow.cogsoma.cogmote.crash_report import build_crash_report, send_crash_report
+from mxbiflow.cogsoma.notify import MAX_BODY_BYTES
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import Session, SessionConfig, SessionState
@@ -77,8 +77,8 @@ class BuildCrashReportTests(unittest.TestCase):
 
 
 class SendCrashReportTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.report.crash_report.notify")
-    @patch("mxbiflow.cogsoma.report.crash_report.build_crash_report")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
     def test_sends_built_report(
         self,
         build_report: Mock,
@@ -97,9 +97,9 @@ class SendCrashReportTests(unittest.TestCase):
         )
         notify.assert_called_once_with(report.title, report.body, severity="critical")
 
-    @patch("mxbiflow.cogsoma.report.crash_report.get_default_log_file_path")
-    @patch("mxbiflow.cogsoma.report.crash_report.notify")
-    @patch("mxbiflow.cogsoma.report.crash_report.build_crash_report")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.get_default_log_file_path")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
     def test_uses_default_log_file_when_omitted(
         self,
         build_report: Mock,
@@ -116,9 +116,9 @@ class SendCrashReportTests(unittest.TestCase):
             error, session, Path("log/mxbi.log"), device_name="mxbi5"
         )
 
-    @patch("mxbiflow.cogsoma.report.crash_report.get_default_log_file_path")
-    @patch("mxbiflow.cogsoma.report.crash_report.notify")
-    @patch("mxbiflow.cogsoma.report.crash_report.build_crash_report")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.get_default_log_file_path")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
     def test_explicit_none_disables_log_attachment(
         self,
         build_report: Mock,
@@ -133,9 +133,9 @@ class SendCrashReportTests(unittest.TestCase):
         get_default_log_file_path.assert_not_called()
         build_report.assert_called_once_with(error, session, None, device_name="mxbi5")
 
-    @patch("mxbiflow.cogsoma.report.crash_report.notify", side_effect=RuntimeError)
+    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify", side_effect=RuntimeError)
     @patch(
-        "mxbiflow.cogsoma.report.crash_report.build_crash_report", return_value=Mock()
+        "mxbiflow.cogsoma.cogmote.crash_report.build_crash_report", return_value=Mock()
     )
     def test_send_failure_is_suppressed(
         self,

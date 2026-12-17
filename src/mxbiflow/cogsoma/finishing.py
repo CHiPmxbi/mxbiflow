@@ -2,7 +2,7 @@
 
 ``main`` finishes each service it opened by itself, in the order it wants. A service
 only does its own steps, in a ``with progress.step(...)`` block. From the end of the game
-(:class:`.cogmote.Cogmote` opens it) until ``main`` has returned
+(:class:`~mxbiflow.cogsoma.Cogmote` opens it) until ``main`` has returned
 (:func:`.failures.report_failures` closes it), the device status is told of every change,
 so that cogmote shows the list and does not start the next run before the last service
 is done. The rig's own screen is told too when ``main`` calls
@@ -14,7 +14,7 @@ from ..infra.post_processing import run_summary
 from ..infra.progress import Progress
 from ..ui.run_end_screen import RunEndScreen, run_end_screen
 from .active_run import active_run
-from .report.run_end import StatusReporter
+from .cogmote.device_status import StatusReporter
 
 
 class Finishing:

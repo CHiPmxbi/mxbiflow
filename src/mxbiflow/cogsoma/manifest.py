@@ -13,13 +13,13 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from ...driver import MXBIModel
-from ...models.session import SessionConfig
-from ...models.stage_config import StageLevel
-from ...scene import Scene, SceneManager
-from ...scene.idle.idle import IDLE
-from ..dto.manifest import ExperimentManifest, StageManifest
-from ..dto.remote import RemoteConfig
+from ..driver import MXBIModel
+from ..models.session import SessionConfig
+from ..models.stage_config import StageLevel
+from ..scene import Scene, SceneManager
+from ..scene.idle.idle import IDLE
+from .dto.manifest import ExperimentManifest, StageManifest
+from .dto.remote import RemoteConfig
 
 MANIFEST_VERSION = 4
 

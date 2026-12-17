@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 
 from test_session import make_session
 
-from mxbiflow.cogsoma.archive.assets import files_by_asset
+from mxbiflow.cogsoma.cogmatrix.assets import files_by_asset
 
 
 class FilesByAssetTests(unittest.TestCase):

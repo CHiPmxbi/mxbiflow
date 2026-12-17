@@ -6,7 +6,7 @@ from cyclopts import App, Parameter
 
 from . import init_gameloop, set_base_path
 from .cogsoma import Camera, Cogmote, load_config, print_manifest, report_failures
-from .cogsoma.archive.upload_command import list_runs, upload_run
+from .cogsoma.cogmatrix.upload_command import list_runs, upload_run
 from .cogsoma.dto.remote import RemoteConfiguration
 from .cogsoma.start import NO_FLAGS, RunFlags
 from .scene import SceneManager

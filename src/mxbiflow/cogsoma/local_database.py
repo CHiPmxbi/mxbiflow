@@ -8,10 +8,10 @@ while an operator is signed in at the rig.
 
 from collections.abc import Mapping
 
-from ...core.config_store import ConfigStore, InvalidConfigError
-from ...core.path import get_database_path
-from ...models.database import MXBIDatabase
-from ...utils.logger import logger
+from ..core.config_store import ConfigStore, InvalidConfigError
+from ..core.path import get_database_path
+from ..models.database import MXBIDatabase
+from ..utils.logger import logger
 
 
 def update_local_database(

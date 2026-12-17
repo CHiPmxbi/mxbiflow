@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from mxbiflow.cogsoma.config.local_database import update_local_database
+from mxbiflow.cogsoma.local_database import update_local_database
 from mxbiflow.core.path import get_database_path
 
 

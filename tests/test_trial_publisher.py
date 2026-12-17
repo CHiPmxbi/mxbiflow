@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from pymotego.errors import ProblemError
 from test_session import make_session
 
-from mxbiflow.cogsoma.live.trial_status import (
+from mxbiflow.cogsoma.cogmote.trial_publisher import (
     BROADCAST_NAME,
     HINT_BROADCAST_NAME,
     TrialPublisher,
@@ -220,7 +220,7 @@ class ClearTrialsTests(unittest.TestCase):
                 clear_trials(Mock(delete=Mock(side_effect=error)))
 
     def test_closes_the_broadcast_it_creates(self) -> None:
-        with patch("mxbiflow.cogsoma.live.trial_status.Broadcast") as broadcast:
+        with patch("mxbiflow.cogsoma.cogmote.trial_publisher.Broadcast") as broadcast:
             clear_trials()
 
         self.assertEqual(broadcast.return_value.delete.call_count, 2)

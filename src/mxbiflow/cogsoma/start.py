@@ -17,8 +17,8 @@ from cyclopts import App, Parameter
 from ..core.path import get_base_path, get_run_config_path
 from ..scene import SceneManager
 from .active_run import active_run
-from .config.manifest import experiment_manifest
 from .dto.remote import RemoteConfiguration
+from .manifest import experiment_manifest
 from .rig import SavedLocally, SavedToCogmote, run_rig_wizard
 
 
@@ -71,7 +71,7 @@ def load_config(
     """Return the run's configuration, or ``None`` when the panels are closed.
 
     It comes from ``config_file``, else from the panels. A configuration with
-    ``remote`` needs ``main`` to open :class:`~mxbiflow.cogsoma.cogmote.Cogmote`; the
+    ``remote`` needs ``main`` to open :class:`~mxbiflow.cogsoma.Cogmote`; the
     game loop refuses to play without it. Raises
     :class:`~mxbiflow.core.config_store.InvalidConfigError`.
     """

@@ -8,12 +8,12 @@ from uuid import UUID
 
 from subjects import make_subject
 
-from mxbiflow.cogsoma.config.cogmote_config import (
+from mxbiflow.cogsoma.cogmatrix.target import (
     CogmoteConfigError,
     cogmatrix_target,
     subject_ids,
 )
-from mxbiflow.cogsoma.config.subject_configs import SubjectWriteBack
+from mxbiflow.cogsoma.cogmote.subject_configs import SubjectWriteBack
 from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteConfiguration
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
@@ -186,7 +186,7 @@ class SubjectWriteBackTests(unittest.TestCase):
         self.assertEqual(
             configs, {"a1": {"stage": "detect", "level": 3, "stages": own}}
         )
-        with patch("mxbiflow.cogsoma.config.subject_configs.Client") as client:
+        with patch("mxbiflow.cogsoma.cogmote.subject_configs.Client") as client:
             write_back.send(configs)
         put = client.return_value.__enter__.return_value.write_back_subjects
         [(configuration, written)] = [call.args for call in put.call_args_list]
