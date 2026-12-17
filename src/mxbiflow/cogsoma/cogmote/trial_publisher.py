@@ -14,7 +14,7 @@ from threading import Thread
 from typing import Any
 
 from pydantic import BaseModel
-from pymotego import Broadcast, Client, StatusPatch
+from pymotego import Broadcast, DeviceStatus, StatusPatch
 
 from ...models.animal import Animal
 from ...models.session import Session
@@ -75,11 +75,13 @@ class TrialPublisher:
         self,
         session: Session,
         *,
-        client: Client | None = None,
+        device_status: DeviceStatus | None = None,
         broadcast: Broadcast | None = None,
     ) -> None:
         self._session = session
-        self._client = client if client is not None else Client()
+        self._device_status = (
+            device_status if device_status is not None else DeviceStatus()
+        )
         self._broadcast = broadcast if broadcast is not None else Broadcast()
         self._tallies: dict[str, _Tally] = {}
         self._hint: dict[str, Any] | None = None
@@ -138,7 +140,7 @@ class TrialPublisher:
                 "accuracy": tally.accuracy,
             },
         }
-        self._jobs.put(lambda: self._client.patch_status(**status))
+        self._jobs.put(lambda: self._device_status.patch(**status))
 
     def _send_changed_hint(self, record: BaseModel | Mapping[str, object]) -> None:
         hint = schema_hint(type(record) if isinstance(record, BaseModel) else None)
@@ -158,7 +160,7 @@ class TrialPublisher:
         so the device never shows idle while the subjects are still written back.
         """
         self._jobs.put(
-            lambda: self._client.patch_status(
+            lambda: self._device_status.patch(
                 subject=None, task=None, started_at=None, extra=None
             )
         )
@@ -169,7 +171,7 @@ class TrialPublisher:
                 "trial publisher did not finish within %ss", _CLOSE_TIMEOUT_S
             )
             return
-        self._client.close()
+        self._device_status.close()
         self._broadcast.close()
 
     def _run(self) -> None:

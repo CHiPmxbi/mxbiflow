@@ -186,9 +186,11 @@ class SubjectWriteBackTests(unittest.TestCase):
         self.assertEqual(
             configs, {"a1": {"stage": "detect", "level": 3, "stages": own}}
         )
-        with patch("mxbiflow.cogsoma.cogmote.subject_configs.Client") as client:
+        with patch(
+            "mxbiflow.cogsoma.cogmote.subject_configs.SubjectConfigs"
+        ) as cogmote:
             write_back.send(configs)
-        put = client.return_value.__enter__.return_value.write_back_subjects
+        put = cogmote.return_value.__enter__.return_value.write_back
         [(configuration, written)] = [call.args for call in put.call_args_list]
         self.assertEqual(configuration, "c1")
         self.assertEqual(written["a1"].stages, own)

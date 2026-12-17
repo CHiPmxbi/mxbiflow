@@ -459,7 +459,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "pygame-ce", specifier = ">=2.5.8" },
     { name = "pyglet", specifier = ">=2.1.16" },
-    { name = "pymotego", git = "https://github.com/cagelab/pymoteGO.git?rev=64cb93bd73c6cffdde8765686fe7553fa2d5acb2" },
+    { name = "pymotego", git = "https://github.com/cagelab/pymoteGO.git?rev=6433628e038f5a9ffa6e407c3d1c647a7fc9494e" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pyside6", specifier = ">=6.11.2" },
     { name = "qtawesome", specifier = ">=1.4.2" },
@@ -766,7 +766,7 @@ wheels = [
 [[package]]
 name = "pymotego"
 version = "0.3.0"
-source = { git = "https://github.com/cagelab/pymoteGO.git?rev=64cb93bd73c6cffdde8765686fe7553fa2d5acb2#64cb93bd73c6cffdde8765686fe7553fa2d5acb2" }
+source = { git = "https://github.com/cagelab/pymoteGO.git?rev=6433628e038f5a9ffa6e407c3d1c647a7fc9494e#6433628e038f5a9ffa6e407c3d1c647a7fc9494e" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },

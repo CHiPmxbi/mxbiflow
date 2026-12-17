@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import httpx
 import segno
 from pydantic import JsonValue, ValidationError
-from pymotego import Client, Operator, SubjectCandidate
+from pymotego import Operator, OperatorAuth, RigConfig, SubjectCandidate
 from pymotego.errors import CogmoteError, ProblemError
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
@@ -105,8 +105,8 @@ class CogmotePanelSource:
     from cogmote's search.
     """
 
-    def __init__(self, client: Client, operator: Operator) -> None:
-        self._client = client
+    def __init__(self, rig_config: RigConfig, operator: Operator) -> None:
+        self._rig_config = rig_config
         self._operator = operator
         self._loaded: RigConfiguration | None = None
         self._saved: RemoteConfiguration | None = None
@@ -141,7 +141,7 @@ class CogmotePanelSource:
     def _load(self) -> RigConfiguration:
         if self._loaded is None:
             try:
-                answer = self._client.get_rig()
+                answer = self._rig_config.load()
             except _REQUEST_ERRORS as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
@@ -184,7 +184,7 @@ class CogmotePanelSource:
     def _candidates(self) -> tuple[tuple[SubjectCandidate, ...], str]:
         """CogMatrix's subjects the operator may add, and why there are none."""
         try:
-            return self._client.search_subjects(), ""
+            return self._rig_config.search_subjects(), ""
         except ProblemError as error:
             if error.code == "cogid_sign_in_required":
                 return (), (
@@ -208,7 +208,7 @@ class CogmotePanelSource:
                 f"not saved: {', '.join(missing)} not in {self.animals_origin}"
             )
         try:
-            answer = self._client.save_rig(
+            answer = self._rig_config.save(
                 revision=self._load().revision,
                 session=session.model_dump(mode="json"),
                 hardware=None if hardware is None else hardware.model_dump(mode="json"),
@@ -289,14 +289,15 @@ class CogmoteRig:
     offline and say why.
     """
 
-    def __init__(self, client: Client) -> None:
-        self._client = client
+    def __init__(self, auth: OperatorAuth, rig_config: RigConfig) -> None:
+        self._auth = auth
+        self._rig_config = rig_config
         self._local = LocalPanelSource()
         self._cogmote: CogmotePanelSource | None = None
         self._operator: Operator | None = None
         self._note = ""
         try:
-            operator = client.operator()
+            operator = auth.operator()
         except _REQUEST_ERRORS as error:
             self._note = f"cogmoteGO cannot be reached ({error})."
         else:
@@ -305,7 +306,7 @@ class CogmoteRig:
     def _take(self, operator: Operator) -> None:
         if operator.state == "signed_in":
             self._operator = operator
-            self._cogmote = CogmotePanelSource(self._client, operator)
+            self._cogmote = CogmotePanelSource(self._rig_config, operator)
             self._note = ""
         else:
             self._operator = None
@@ -339,13 +340,13 @@ class CogmoteRig:
         )
 
     def sign_in(self, parent: QWidget) -> None:
-        dialog = SignInDialog(self._client, parent)
+        dialog = SignInDialog(self._auth, parent)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.operator is not None:
             self._take(dialog.operator)
 
     def sign_out(self) -> None:
         try:
-            self._client.operator_sign_out()
+            self._auth.sign_out()
         except _REQUEST_ERRORS as error:
             raise PanelError(f"cannot sign out: {error}") from error
         self._operator = None
@@ -360,10 +361,10 @@ class SignInDialog(QDialog):
     waiting cancels the sign-in in cogmoteGO.
     """
 
-    def __init__(self, client: Client, parent: QWidget | None = None) -> None:
+    def __init__(self, auth: OperatorAuth, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Sign in")
-        self._client = client
+        self._auth = auth
         self.operator: Operator | None = None
 
         layout = QVBoxLayout(self)
@@ -393,7 +394,7 @@ class SignInDialog(QDialog):
         self.label_error.clear()
         self.button_retry.hide()
         try:
-            self._client.operator_sign_in()
+            self._auth.sign_in()
         except _REQUEST_ERRORS as error:
             self._failed(f"cannot start the sign-in: {error}")
             return
@@ -402,7 +403,7 @@ class SignInDialog(QDialog):
     def refresh(self) -> None:
         """Show the sign-in as cogmoteGO has it now; accept once it is approved."""
         try:
-            operator = self._client.operator()
+            operator = self._auth.operator()
         except _REQUEST_ERRORS as error:
             self._failed(f"cannot ask cogmoteGO about the sign-in: {error}")
             return
@@ -434,7 +435,7 @@ class SignInDialog(QDialog):
     def reject(self) -> None:
         if self._poll.isActive():
             try:
-                self._client.operator_sign_out()
+                self._auth.sign_out()
             except _REQUEST_ERRORS as error:
                 logger.warning("cannot cancel the pending sign-in: %s", error)
         super().reject()
@@ -460,8 +461,8 @@ def run_rig_wizard(
     The panels save to cogmote when the operator is signed in at the end, else
     to the experiment's own files.
     """
-    with Client() as client:
-        rig = CogmoteRig(client)
+    with OperatorAuth() as auth, RigConfig() as rig_config:
+        rig = CogmoteRig(auth, rig_config)
         if not run_wizard(scene_manager, rig):
             return None
         return rig.saved
