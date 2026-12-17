@@ -20,7 +20,6 @@ from .recorded_run import (
     UploadRecord,
     cogmote_client,
     get_cogmatrix_state_path,
-    milliseconds,
 )
 
 
@@ -47,19 +46,24 @@ def upload_run(
     if directory is None:
         sys.exit(f"There is no run {name} to upload.")
     try:
-        run = RecordedRun.load(directory)
+        run = RecordedRun.load(directory, client_factory=client_factory)
         run.lock()
     except RunInUse as error:
         sys.exit(f"{error}.")
     except (OSError, ValueError) as error:
         sys.exit(f"Cannot read the record {directory / 'run.json'}: {error}")
     if run.record.ended_at is None:
-        _abort(run)
+        _save_aborted(run)
     progress = Progress()
     progress.on_change(lambda: _print_step(progress))
     try:
-        run.export(progress)
-        run.upload(progress, client_factory=client_factory)
+        if run.record.status is ExperimentSessionStatus.aborted:
+            run.create_session()
+            run.end_session(progress)
+        else:
+            run.export(progress)
+            run.complete(progress)
+        run.forget()
     except Exception as error:  # noqa: BLE001 - told to the person at the terminal
         run.record.error = str(error) or type(error).__name__
         run.save()
@@ -92,13 +96,11 @@ def _describe(directory: Path) -> str:
     return f"{run.record.title}: {run.record.error or 'the upload was interrupted'}"
 
 
-def _abort(run: RecordedRun) -> None:
+def _save_aborted(run: RecordedRun) -> None:
     """Record the run as aborted, at its last data write."""
     record = run.record
     ended = _last_write(record)
-    record.ended_at = milliseconds(max(ended, record.started_at))
-    record.status = ExperimentSessionStatus.aborted
-    run.save()
+    run.save_end(max(ended, record.started_at), ExperimentSessionStatus.aborted)
     print(
         f"Run {run.name} never ended. Last data written: "
         f"{ended.astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}.\n"

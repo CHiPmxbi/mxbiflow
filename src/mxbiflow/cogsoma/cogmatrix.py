@@ -16,7 +16,8 @@ start the analysis of a session without any.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -79,7 +80,7 @@ class CogMatrix:
         active_run().cogmatrix = self
         try:
             # Once: the animals do not wait for it.
-            self._run.upload(Progress(), client_factory=cogmote_client, attempts=1)
+            self._run.create_session(attempts=1)
         except Exception as error:  # noqa: BLE001 - the end of the run creates it
             logger.warning("CogMatrix session not created yet: %s", error)
 
@@ -101,11 +102,14 @@ class CogMatrix:
         directories.
         """
         # On the rig first, so that the command can do whatever fails below.
-        record = self._run.record
-        record.files = files_by_asset(self._session, files)
-        record.files[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
-        record.camera_video = video
-        self._save_end(ExperimentSessionStatus.completed)
+        assets = files_by_asset(self._session, files)
+        assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
+        self._run.save_end(
+            self._session.end_at or datetime.now(UTC),
+            ExperimentSessionStatus.completed,
+            files=assets,
+            video=video,
+        )
 
         progress = finishing().progress
         uploads = [END_SESSION, UPLOAD_RESULTS]
@@ -115,25 +119,29 @@ class CogMatrix:
             with progress.step(EXPORT_RECORDING):
                 self._run.export(progress)
             uploads.append(UPLOAD_RECORDING)
-        with progress.step(*uploads):
-            self._upload(progress)
+        with progress.step(*uploads), self._kept_if_it_fails():
+            self._run.complete(progress)
+            self._run.forget()
         self._finished = True
 
     def abort(self, progress: Progress) -> None:
         """End the session as aborted and upload nothing, for :mod:`.failures`."""
-        with progress.step(END_SESSION):
-            self._save_end(ExperimentSessionStatus.aborted)
-            self._upload(progress)
+        with progress.step(END_SESSION), self._kept_if_it_fails():
+            self._run.save_end(
+                self._session.end_at or datetime.now(UTC),
+                ExperimentSessionStatus.aborted,
+            )
+            # Its list stays open: closing it would start the analysis.
+            self._run.create_session()
+            self._run.end_session(progress)
+            self._run.forget()
 
-    def _save_end(self, status: ExperimentSessionStatus) -> None:
-        record = self._run.record
-        record.ended_at = milliseconds(self._session.end_at or datetime.now(UTC))
-        record.status = status
-        self._run.save()
-
-    def _upload(self, progress: Progress) -> None:
+    @contextmanager
+    def _kept_if_it_fails(self) -> Iterator[None]:
+        """Write down why the block failed and tell the device's subscribers; either way
+        the run is free for ``mxbiflow upload``."""
         try:
-            self._run.upload(progress, client_factory=cogmote_client)
+            yield
         except Exception as error:
             reason = str(error) or type(error).__name__
             self._run.record.error = reason
@@ -182,7 +190,7 @@ def _record_run(
         data_path=session.data_path,
     )
     name = str(session.data_path).replace("/", "-")
-    run = RecordedRun(get_cogmatrix_state_path() / name, record)
+    run = RecordedRun(get_cogmatrix_state_path() / name, record, cogmote_client)
     run.lock()
     run.save()
     return run

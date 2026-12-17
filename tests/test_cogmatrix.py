@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread, current_thread, main_thread
 from types import SimpleNamespace, TracebackType
 from typing import Any, Self
 from unittest.mock import patch
@@ -159,8 +160,11 @@ class FakeCogMatrix:
             request = httpx.Request(
                 "PUT", "https://s3.example/x", content=path.read_bytes()
             )
+            # The client sends the parts of a large file from threads of its own.
             for hook in self.storage.event_hooks["response"]:
-                hook(httpx.Response(200, request=request))
+                part = Thread(target=hook, args=[httpx.Response(200, request=request)])
+                part.start()
+                part.join()
             self.arrived.add(name)
             self.uploads.append(
                 {"name": name, "path": path, "content": Path(path).read_bytes()}
@@ -628,6 +632,15 @@ class CogMatrixTests(unittest.TestCase):
             (upload.state, upload.done, upload.total, upload.in_bytes),
             ("done", 1001, 1001, True),
         )
+
+    def test_only_the_main_thread_tells_of_progress(self) -> None:
+        threads: set[Thread] = set()
+        self.steps.on_change(lambda: threads.add(current_thread()))
+
+        self.run_session(self.camera_video())
+
+        self.assertEqual(self.steps.steps[-1].done, 1001)
+        self.assertEqual(threads, {main_thread()})
 
     def test_a_failed_upload_fails_the_steps_left(self) -> None:
         self.fake.refuse = {"upload"}

@@ -9,14 +9,16 @@ The node writes as itself with the CogMatrix token cogmoteGO serves on loopback
 (``cogmatrix.auth.CogmoteTokenAuth``). CogMatrix links the session to the device of the
 token, which an administrator must have created. The node registers as an uploader of
 the session when it creates it and uploads with ``sessions.upload_data`` (#216): the
-files the experiment listed, with the list kept open, then the camera recordings (#195),
-closing it. CogMatrix skips what it already has, so a repeated upload sends only the
+files the experiment listed, then the camera recordings (#195), then nothing more, which
+closes the list. CogMatrix skips what it already has, so a repeated upload sends only the
 rest, and marks the session's data complete once every file arrived.
 """
 
 import fcntl
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from io import TextIOWrapper
@@ -64,7 +66,7 @@ def cogmote_client(endpoint: str, storage: httpx.Client) -> CogMatrixClient:
     )
 
 
-def session_url(endpoint: str, session_id: str) -> str:
+def session_url(endpoint: str, session_id: UUID) -> str:
     """The session in the CogMatrix web app, served next to its GraphQL endpoint."""
     return urljoin(endpoint, f"/sessions?session={session_id}")
 
@@ -110,21 +112,34 @@ class RunInUse(Exception):
 
 @dataclass
 class RecordedRun:
-    """A run's record and the directory that keeps it."""
+    """A run's record, the directory that keeps it, and what CogMatrix needs of it.
+
+    Each function does one thing, skips it when the record says it is done and saves
+    that it is. A request that fails for the network is tried :data:`ATTEMPTS` times.
+    """
 
     directory: Path
     record: UploadRecord
+    client_factory: ClientFactory = cogmote_client
     _lock: TextIOWrapper | None = field(default=None, repr=False)
 
     @classmethod
-    def load(cls, directory: Path) -> Self:
+    def load(
+        cls, directory: Path, *, client_factory: ClientFactory = cogmote_client
+    ) -> Self:
         text = (directory / "run.json").read_text(encoding="utf-8")
-        return cls(directory, UploadRecord.model_validate_json(text))
+        return cls(directory, UploadRecord.model_validate_json(text), client_factory)
 
     @property
     def name(self) -> str:
         """Its date and number, such as ``20261216-7``."""
         return self.directory.name
+
+    @property
+    def session_id(self) -> UUID:
+        if self.record.session_id is None:
+            raise RuntimeError(f"run {self.name} has no CogMatrix session")
+        return UUID(self.record.session_id)
 
     def lock(self) -> None:
         """Keep other processes off the run until :meth:`release` or this one's end.
@@ -168,39 +183,39 @@ class RecordedRun:
         self.record.exported = True
         self.save()
 
-    def upload(
+    def save_end(
         self,
-        progress: Progress,
+        ended_at: datetime,
+        status: ExperimentSessionStatus,
         *,
-        client_factory: ClientFactory,
-        attempts: int = ATTEMPTS,
+        files: Mapping[str, Path] | None = None,
+        video: CameraVideo | None = None,
     ) -> None:
-        """Send what CogMatrix lacks, and forget the run once it has everything.
+        """Write how the run ended and what to upload of it, ``files`` by asset name.
 
-        A run that has not ended only gets its session. Raises what stopped it, with
-        the record saved up to there; a request that failed for the network was tried
-        ``attempts`` times.
+        From then on the record is enough to do the rest, also in another process.
         """
+        self.record.ended_at = milliseconds(ended_at)
+        self.record.status = status
+        self.record.files = dict(files or {})
+        self.record.camera_video = video
+        self.save()
+
+    def complete(self, progress: Progress) -> None:
+        """Give CogMatrix everything it lacks of a run that was played to its end.
+
+        Raises what stopped it, with the record saved up to there.
+        """
+        self.create_session()
+        self.end_session(progress)
+        self.upload_files(progress)
+        self.upload_recording(progress)
+        self.close()
+
+    def create_session(self, *, attempts: int = ATTEMPTS) -> None:
+        """Create the session, unless CogMatrix has it, and register as its uploader."""
         record = self.record
-        sent: int | None = None  # camera video bytes, counted once their upload starts
-        video_size = 0
-
-        def count_sent(response: httpx.Response) -> None:
-            nonlocal sent
-            if sent is None or response.request.method != "PUT":
-                return
-            if response.is_success:
-                sent += int(response.request.headers.get("Content-Length", 0))
-                # A file sent again counts twice.
-                progress.advance(UPLOAD_RECORDING, min(sent, video_size))
-
-        with (
-            httpx.Client(
-                timeout=STORAGE_TIMEOUT, event_hooks={"response": [count_sent]}
-            ) as storage,
-            client_factory(record.target.url, storage) as client,
-        ):
-            progress.start(END_SESSION)
+        with self._client() as client:
             if record.session_id is None:
                 created = _try(
                     lambda: client.sessions.create_from_device(
@@ -217,73 +232,116 @@ class RecordedRun:
                 record.session_id = str(created.id)
                 self.save()
                 logger.info("CogMatrix session %s created", record.session_id)
-            session_id = UUID(record.session_id)
             if not record.registered:
+                session_id = self.session_id
                 _try(
                     lambda: client.sessions.upload_data(session_id, [], complete=False),
                     attempts,
                 )
                 record.registered = True
                 self.save()
-            if record.ended_at is None:
-                return
-            if not record.ended:
-                end = EndExperimentSessionInput(
-                    id=session_id,
-                    status=record.status,
-                    # CogMatrix needs the end strictly after the start; a run
-                    # that died before writing anything ends at its start.
-                    ended_at=max(
-                        record.ended_at,
-                        record.started_at + timedelta(milliseconds=1),
-                    ),
+
+    def end_session(self, progress: Progress) -> None:
+        """End the session as the run ended, unless it is already."""
+        record = self.record
+        if record.ended_at is None:
+            raise RuntimeError(f"run {self.name} has not ended")
+        progress.start(END_SESSION)
+        if not record.ended:
+            end = EndExperimentSessionInput(
+                id=self.session_id,
+                status=record.status,
+                # CogMatrix needs the end strictly after the start; a run that died
+                # before writing anything ends at its start.
+                ended_at=max(
+                    record.ended_at, record.started_at + timedelta(milliseconds=1)
+                ),
+            )
+            with self._client() as client:
+                _try(lambda: _end(client, end))
+            record.ended = True
+            self.save()
+            logger.info(
+                "CogMatrix session %s ended as %s", self.session_id, record.status.value
+            )
+        progress.done(END_SESSION, url=session_url(record.target.url, self.session_id))
+
+    def upload_files(self, progress: Progress) -> None:
+        """Upload the files the experiment listed."""
+        files = self.record.files
+        progress.start(UPLOAD_RESULTS, total=len(files))
+        self._upload(files)
+        progress.advance(UPLOAD_RESULTS, len(files))
+        progress.done(UPLOAD_RESULTS)
+
+    def upload_recording(self, progress: Progress) -> None:
+        """Upload the exported camera recording, if there is one, and delete the
+        segments it was exported from."""
+        video = self.record.camera_video
+        if video is None:
+            return
+        if not self.record.exported:
+            raise ExportError("the camera recording is not exported")
+        exports = sorted((self.directory / "camera").glob("*"))
+        size = sum(f.stat().st_size for f in exports)
+        sent: list[int] = []
+
+        def count_sent(response: httpx.Response) -> None:
+            if response.request.method == "PUT" and response.is_success:
+                sent.append(int(response.request.headers.get("Content-Length", 0)))
+
+        progress.start(UPLOAD_RECORDING, total=size, in_bytes=True)
+        # The client sends the parts of a large file from several threads, but the
+        # screen may only be drawn from this one: it passes on what they count.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            upload = pool.submit(
+                self._upload,
+                {f"camera-{f.name}": f for f in exports},
+                on_response=count_sent,
+            )
+            while not upload.done():
+                wait([upload], timeout=0.5)
+                # A file sent again counts twice.
+                progress.advance(UPLOAD_RECORDING, min(sum(sent), size))
+            upload.result()
+        for segment in video.segments:
+            segment.unlink(missing_ok=True)
+        progress.done(UPLOAD_RECORDING)
+
+    def close(self) -> None:
+        """Tell CogMatrix that every file is there, which starts the analysis."""
+        self._upload({}, complete=True)
+        logger.info("CogMatrix session %s complete", self.session_id)
+
+    def _upload(
+        self,
+        files: Mapping[str, Path],
+        *,
+        complete: bool = False,
+        on_response: Callable[[httpx.Response], None] = lambda _: None,
+    ) -> None:
+        with self._client(on_response) as client:
+            _try(
+                lambda: client.sessions.upload_data(
+                    self.session_id,
+                    files,
+                    repository_id=self.record.target.repository_id,
+                    complete=complete,
                 )
-                _try(lambda: _end(client, end), attempts)
-                record.ended = True
-                self.save()
-            progress.done(
-                END_SESSION, url=session_url(record.target.url, record.session_id)
             )
-            if record.status is ExperimentSessionStatus.aborted:
-                # Its list stays open: closing it would start the analysis.
-                self.forget()
-                logger.info("CogMatrix session %s aborted", record.session_id)
-                return
-            progress.start(UPLOAD_RESULTS, total=len(record.files))
-            repository_id = record.target.repository_id
-            _try(
-                lambda: client.sessions.upload_data(
-                    session_id,
-                    record.files,
-                    repository_id=repository_id,
-                    complete=False,
-                ),
-                attempts,
-            )
-            progress.advance(UPLOAD_RESULTS, len(record.files))
-            progress.done(UPLOAD_RESULTS)
-            recordings: dict[str, Path] = {}
-            if record.camera_video is not None:
-                if not record.exported:
-                    raise ExportError("the camera recording is not exported")
-                exports = sorted((self.directory / "camera").glob("*"))
-                recordings = {f"camera-{f.name}": f for f in exports}
-                video_size = sum(f.stat().st_size for f in exports)
-                progress.start(UPLOAD_RECORDING, total=video_size, in_bytes=True)
-                sent = 0
-            # The last call closes the list, also without a recording.
-            _try(
-                lambda: client.sessions.upload_data(
-                    session_id, recordings, repository_id=repository_id
-                ),
-                attempts,
-            )
-            if record.camera_video is not None:
-                for segment in record.camera_video.segments:
-                    segment.unlink(missing_ok=True)
-                progress.done(UPLOAD_RECORDING)
-        self.forget()
-        logger.info("CogMatrix session %s complete", record.session_id)
+
+    @contextmanager
+    def _client(
+        self, on_response: Callable[[httpx.Response], None] = lambda _: None
+    ) -> Iterator[CogMatrixClient]:
+        """A client; ``on_response`` gets the answers of the storage."""
+        with (
+            httpx.Client(
+                timeout=STORAGE_TIMEOUT, event_hooks={"response": [on_response]}
+            ) as storage,
+            self.client_factory(self.record.target.url, storage) as client,
+        ):
+            yield client
 
 
 def _end(client: CogMatrixClient, end: EndExperimentSessionInput) -> None:
@@ -302,7 +360,7 @@ def _code(error: dict[str, Any]) -> str | None:
 
 def _try[T](
     request: Callable[[], T],
-    attempts: int,
+    attempts: int = ATTEMPTS,
     *,
     on: Callable[[Exception], bool] | None = None,
 ) -> T:
