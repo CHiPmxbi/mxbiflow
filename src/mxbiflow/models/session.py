@@ -49,22 +49,25 @@ class SessionConfig(BaseModel):
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
     note: str = Field(default="", max_length=1000)
 
-    default_scene: str = Field(
-        default="",
-        description="Scene shown when no subject is present; empty uses idle",
+    default_scene: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Scene shown when no subject is present; absent uses idle",
         json_schema_extra={STAGE_MARKER: True},
     )
-    unknown_animal_as: str = Field(
-        default="",
+    unknown_animal_as: str | None = Field(
+        default=None,
+        min_length=1,
         description=(
             "Subject that runs when the RFID read fails or the tag is not configured; "
             "its trials are recorded under this subject"
         ),
         json_schema_extra={SUBJECT_MARKER: True},
     )
-    fault_fallback: str = Field(
-        default="",
-        description="Scene shown on a detector fault; empty uses idle",
+    fault_fallback: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Scene shown on a detector fault; absent uses idle",
         json_schema_extra={STAGE_MARKER: True},
     )
     stage_order: tuple[str, ...] = Field(
@@ -103,7 +106,7 @@ class SessionConfig(BaseModel):
         for label, values in (
             ("names", [subject.name for subject in self.subjects]),
             ("RFID tags", [subject.rfid_tag for subject in self.subjects]),
-            ("IDs", [subject.id for subject in self.subjects if subject.id]),
+            ("IDs", [str(subject.id) for subject in self.subjects if subject.id]),
         ):
             repeated = sorted({value for value in values if values.count(value) > 1})
             if repeated:
@@ -247,15 +250,15 @@ class Session(BaseModel):
         return self.config.note
 
     @property
-    def default_scene(self) -> str:
+    def default_scene(self) -> str | None:
         return self.config.default_scene
 
     @property
-    def unknown_animal_as(self) -> str:
+    def unknown_animal_as(self) -> str | None:
         return self.config.unknown_animal_as
 
     @property
-    def fault_fallback(self) -> str:
+    def fault_fallback(self) -> str | None:
         return self.config.fault_fallback
 
     @property

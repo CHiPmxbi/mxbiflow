@@ -57,8 +57,20 @@ def rig_answer() -> dict[str, Any]:
                 "session": {
                     "experimenter": "Bob",
                     "subjects": [
-                        subject("s1", "Mira", "t1", "train", 2),
-                        subject("s2", "Nico", "t2", "idle", 0),
+                        subject(
+                            "00000000-0000-4000-8000-000000000001",
+                            "Mira",
+                            "t1",
+                            "train",
+                            2,
+                        ),
+                        subject(
+                            "00000000-0000-4000-8000-000000000002",
+                            "Nico",
+                            "t2",
+                            "idle",
+                            0,
+                        ),
                     ],
                     "unknown_animal_as": "Mira",
                     "note": "keep me",
@@ -71,8 +83,14 @@ def rig_answer() -> dict[str, Any]:
             "cogsoma_config": {
                 "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
                 "cogmatrix": {
-                    "protocol": {"id": "p1", "name": "P"},
-                    "repository": {"id": "r1", "name": "R"},
+                    "protocol": {
+                        "id": "00000000-0000-4000-8000-000000000011",
+                        "name": "P",
+                    },
+                    "repository": {
+                        "id": "00000000-0000-4000-8000-000000000012",
+                        "name": "R",
+                    },
                 },
                 "camera": {"capture_latency_ms": 40},
             },
@@ -96,8 +114,18 @@ class FakeCogmoteGO:
         self.operator: dict[str, Any] = {"state": "signed_out"}
         self.config = rig_answer()
         self.candidates: list[dict[str, Any]] = [
-            {"id": "s3", "name": "Oli", "rfid_tags": ["t3"], "recent": True},
-            {"id": "s4", "name": "Pax", "rfid_tags": ["t4", "t5"], "recent": False},
+            {
+                "id": "00000000-0000-4000-8000-000000000003",
+                "name": "Oli",
+                "rfid_tags": ["t3"],
+                "recent": True,
+            },
+            {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "name": "Pax",
+                "rfid_tags": ["t4", "t5"],
+                "recent": False,
+            },
         ]
         self.search_refusal: httpx.Response | None = None
         self.save_refusal: httpx.Response | None = None
@@ -293,7 +321,13 @@ class ConnectedPanelTests(Panels):
         [body] = self.fake.saved
         self.assertEqual(body["revision"], "r1")
         self.assertEqual(body["hardware"]["rewarders"][0]["type"], "mock")
-        self.assertEqual([s["id"] for s in body["session"]["subjects"]], ["s1", "s2"])
+        self.assertEqual(
+            [s["id"] for s in body["session"]["subjects"]],
+            [
+                "00000000-0000-4000-8000-000000000001",
+                "00000000-0000-4000-8000-000000000002",
+            ],
+        )
         self.assertEqual(body["session"]["note"], "keep me")
         self.assertEqual(body["session"]["max_fps"], 45)
         self.assertFalse(get_run_config_path().exists())
@@ -352,7 +386,12 @@ class ConnectedPanelTests(Panels):
 
         [body] = self.fake.saved
         self.assertEqual(
-            [s["id"] for s in body["session"]["subjects"]], ["s1", "s2", "s3"]
+            [s["id"] for s in body["session"]["subjects"]],
+            [
+                "00000000-0000-4000-8000-000000000001",
+                "00000000-0000-4000-8000-000000000002",
+                "00000000-0000-4000-8000-000000000003",
+            ],
         )
 
     def test_the_animals_offered_are_there_offline_later(self) -> None:

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from uuid import UUID
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -202,7 +203,7 @@ class LocalExperimentPanelTests(unittest.TestCase):
 
     def test_saving_keeps_a_subject_with_its_id_and_the_runs_levels(self) -> None:
         session = SessionConfig(
-            subjects=(make_subject("Mira", "t1", level=2, id="a1"),),
+            subjects=(make_subject("Mira", "t1", level=2, id=UUID(int=1)),),
             unknown_animal_as="Mira",
             stage_configs={"idle": {"levels": [{"id": 1}, {"id": 2}, {"id": 3}]}},
         )
@@ -231,7 +232,7 @@ class LocalExperimentPanelTests(unittest.TestCase):
         panel.button_continue.click()
 
         saved = Configuration.read(get_run_config_path()).session
-        self.assertEqual((saved.subjects, saved.unknown_animal_as), ((), ""))
+        self.assertEqual((saved.subjects, saved.unknown_animal_as), ((), None))
 
     def test_an_unknown_stage_blocks_the_panel(self) -> None:
         panel = self.open_panel(SessionConfig(default_scene="gone"), {})

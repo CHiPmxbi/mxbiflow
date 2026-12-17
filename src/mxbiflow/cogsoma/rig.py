@@ -13,6 +13,7 @@ cogmote creates the run's CogMatrix session for the operator of the last save.
 import io
 from collections.abc import Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 import segno
 from pydantic import ValidationError
@@ -243,7 +244,7 @@ def _offered(
     for candidate in candidates:
         name, tags = candidate.name, candidate.rfid_tags
         if name in options:
-            if options[name].id != candidate.id:
+            if options[name].id != UUID(candidate.id):
                 skipped.append(f"several CogMatrix subjects are named {name}")
         elif len(tags) != 1:
             skipped.append(
@@ -251,7 +252,7 @@ def _offered(
                 "animal needs exactly one"
             )
         else:
-            options[name] = AnimalOption(name, tags[0], candidate.id)
+            options[name] = AnimalOption(name, tags[0], UUID(candidate.id))
     notice = f"Not offered: {'; '.join(skipped)}." if skipped else ""
     return tuple(options.values()), notice
 

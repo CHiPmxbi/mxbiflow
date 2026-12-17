@@ -9,9 +9,10 @@ and :data:`~mxbiflow.models.schema.COLUMN_MARKER` in ``json_schema_extra``
 (:mod:`mxbiflow.models.trial`).
 """
 
+from collections.abc import Iterator
 from typing import Any
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from pydantic.fields import FieldInfo
 
 from ...models.schema import COLUMN_MARKER
@@ -37,53 +38,63 @@ class TrialEvent(BaseModel):
     record: dict[str, JsonValue]
 
 
-def schema_hint(record_type: type[BaseModel] | None) -> dict[str, Any]:
-    """Return the ``trials.schema`` hint for events whose record is ``record_type``."""
-    columns: list[str] = []
-    fields: dict[str, dict[str, Any]] = {}
-    collapsed: list[str] = []
-    _walk(TrialEvent, "", columns, fields, collapsed)
+class FieldHint(BaseModel):
+    """How cogmote's table shows one field; absent values are left out."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str | None = None
+    unit: str | None = None
+    decimals: int | None = None
+
+
+class SchemaHint(BaseModel):
+    """The ``trials.schema`` hint: the table's columns, its field titles and units,
+    and which objects start expanded. Fields are named by their dotted path."""
+
+    model_config = ConfigDict(frozen=True)
+
+    version: int = HINT_VERSION
+    columns: list[str]
+    fields: dict[str, FieldHint]
+    expanded: list[str]
+
+
+def schema_hint(record_type: type[BaseModel] | None) -> SchemaHint:
+    """Return the hint for events whose record is ``record_type``."""
+    fields = list(_fields(TrialEvent, ""))
     if record_type is not None:
-        _walk(record_type, f"{_RECORD}.", columns, fields, collapsed)
-    return {
-        "version": HINT_VERSION,
-        "columns": columns,
-        "fields": fields,
-        "expanded": [_RECORD] if record_type is not None else [],
-        "collapsed": collapsed,
-    }
+        fields += _fields(record_type, f"{_RECORD}.")
+    return SchemaHint(
+        columns=[path for path, field in fields if _extra(field).get(COLUMN_MARKER)],
+        fields={
+            path: hint
+            for path, field in fields
+            if (hint := _field_hint(field)) != FieldHint()
+        },
+        expanded=[_RECORD] if record_type is not None else [],
+    )
 
 
-def _walk(
-    model: type[BaseModel],
-    prefix: str,
-    columns: list[str],
-    fields: dict[str, dict[str, Any]],
-    collapsed: list[str],
-) -> None:
+def _fields(model: type[BaseModel], prefix: str) -> Iterator[tuple[str, FieldInfo]]:
+    """Every field of ``model`` and of the models it holds, by its dotted path."""
     for name, field in model.model_fields.items():
         if is_base_info(field.annotation):
             continue
         path = prefix + name
-        extra = (
-            field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
-        )
-        if extra.get(COLUMN_MARKER):
-            columns.append(path)
-        if hint := _field_hint(field, extra):
-            fields[path] = hint
+        yield path, field
         nested = model_of(field.annotation)
         if nested is not None:
-            if prefix:
-                collapsed.append(path)
-            _walk(nested, f"{path}.", columns, fields, collapsed)
+            yield from _fields(nested, f"{path}.")
 
 
-def _field_hint(field: FieldInfo, extra: dict[str, Any]) -> dict[str, Any]:
-    hint: dict[str, Any] = {}
-    if field.title:
-        hint["title"] = field.title
-    for key in ("unit", "decimals"):
-        if key in extra:
-            hint[key] = extra[key]
-    return hint
+def _extra(field: FieldInfo) -> dict[str, Any]:
+    extra = field.json_schema_extra
+    return extra if isinstance(extra, dict) else {}
+
+
+def _field_hint(field: FieldInfo) -> FieldHint:
+    extra = _extra(field)
+    return FieldHint(
+        title=field.title, unit=extra.get("unit"), decimals=extra.get("decimals")
+    )

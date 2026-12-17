@@ -8,7 +8,7 @@ configuration it started with. An aborted or crashed run writes nothing back.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from uuid import UUID
 
 from pymotego import SubjectConfig as WrittenConfig
 from pymotego import SubjectConfigs
@@ -22,28 +22,28 @@ class SubjectWriteBack:
     """Where a run from cogmote writes its subjects' configurations back."""
 
     configuration_id: str
-    subject_ids: Mapping[str, str]
+    subject_ids: Mapping[str, UUID]
     """Each subject's CogMatrix ID, by its name, the animal's name in the run."""
 
-    def configs(self, session: Session) -> dict[str, dict[str, Any]]:
-        """Every subject's configuration now, as JSON, by CogMatrix subject ID.
+    def configs(self, session: Session) -> dict[str, WrittenConfig]:
+        """Every subject's configuration now, by CogMatrix subject ID.
 
         Raises :class:`CogmoteConfigError` for an animal that is not a subject.
         """
-        configs: dict[str, dict[str, Any]] = {}
+        configs: dict[str, WrittenConfig] = {}
         for subject in session.subjects():
             id = self.subject_ids.get(subject.name)
             if id is None:
                 raise CogmoteConfigError(
                     f"{subject.name} is not a subject of the cogmote configuration"
                 )
-            configs[id] = subject.config.model_dump(mode="json")
+            config = subject.config
+            configs[str(id)] = WrittenConfig(
+                stage=config.stage, level=config.level, stages=config.stages
+            )
         return configs
 
-    def send(self, configs: Mapping[str, Mapping[str, Any]]) -> None:
+    def send(self, configs: Mapping[str, WrittenConfig]) -> None:
         """Write ``configs`` back; raises :class:`pymotego.ProblemError` when refused."""
         with SubjectConfigs() as subject_configs:
-            subject_configs.write_back(
-                self.configuration_id,
-                {id: WrittenConfig.model_validate(c) for id, c in configs.items()},
-            )
+            subject_configs.write_back(self.configuration_id, configs)

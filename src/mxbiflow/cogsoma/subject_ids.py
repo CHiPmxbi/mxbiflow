@@ -1,8 +1,10 @@
+from uuid import UUID
+
 from ..models.session import SessionConfig
 from .errors import CogmoteConfigError
 
 
-def subject_ids(config: SessionConfig) -> dict[str, str]:
+def subject_ids(config: SessionConfig) -> dict[str, UUID]:
     """Each subject's CogMatrix ID, by its name, the animal's name in the run.
 
     Raises :class:`CogmoteConfigError` when there is no subject, or one without an ID.

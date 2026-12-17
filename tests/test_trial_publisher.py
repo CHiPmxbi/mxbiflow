@@ -1,6 +1,5 @@
 import os
 import unittest
-from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
@@ -86,16 +85,11 @@ class TrialPublisherTests(unittest.TestCase):
     def test_patches_status_and_broadcasts_each_trial(self) -> None:
         publisher, device_status, broadcast = make_publisher()
 
-        publisher.publish({"result": "correct"}, correct=True, trials=marks(True))
-        publisher.publish(
-            {"result": "incorrect"}, correct=False, trials=marks(True, False)
-        )
-        # Another animal's trials do not count.
-        other = replace(marks(True)[0], animal="animal-2")
+        publisher.publish({"result": "correct"}, correct=True)
+        publisher.publish({"result": "incorrect"}, correct=False)
         publisher.publish(
             {"result": "aborted"},
             correct=None,
-            trials=[other, *marks(True, False, None)],
         )
         publisher.close()
 
@@ -108,20 +102,10 @@ class TrialPublisherTests(unittest.TestCase):
                 "subject": "animal-1",
                 "task": "vocalization_discriminate@2",
                 "started_at": datetime(2026, 10, 26, 9, tzinfo=UTC),
-                "extra": {"trials": 1, "correct": 1, "accuracy": 1.0},
             },
         )
         self.assertEqual(
-            patches[2]["extra"], {"trials": 3, "correct": 1, "accuracy": 0.5}
-        )
-        self.assertEqual(
-            patches[3],
-            {
-                "subject": None,
-                "task": None,
-                "started_at": None,
-                "extra": None,
-            },
+            patches[3], {"subject": None, "task": None, "started_at": None}
         )
 
         event = published(broadcast, BROADCAST_NAME)[0]
@@ -134,20 +118,11 @@ class TrialPublisherTests(unittest.TestCase):
         device_status.close.assert_called_once_with()
         broadcast.close.assert_called_once_with()
 
-    def test_accuracy_is_none_without_judged_trials(self) -> None:
-        publisher, device_status, _ = make_publisher()
-
-        publisher.publish({}, correct=None, trials=marks(None))
-        publisher.close()
-
-        extra = device_status.patch.call_args_list[0].kwargs["extra"]
-        self.assertEqual(extra, {"trials": 1, "correct": 0, "accuracy": None})
-
     def test_record_is_made_json_compatible(self) -> None:
         publisher, _, broadcast = make_publisher()
         at = datetime(2026, 10, 26, tzinfo=UTC)
 
-        publisher.publish({"at": at}, correct=True, trials=marks(True))
+        publisher.publish({"at": at}, correct=True)
         publisher.close()
 
         _, event = broadcast.publish.call_args.args
@@ -157,7 +132,7 @@ class TrialPublisherTests(unittest.TestCase):
         publisher, _, broadcast = make_publisher()
 
         # Settlement leveled the animal up before the trial was published.
-        publisher.publish(make_result(level=1), correct=True, trials=marks(True))
+        publisher.publish(make_result(level=1), correct=True)
         publisher.close()
 
         event = published(broadcast, BROADCAST_NAME)[0]
@@ -183,9 +158,9 @@ class TrialPublisherTests(unittest.TestCase):
     def test_publishes_the_hint_when_the_record_model_changes(self) -> None:
         publisher, _, broadcast = make_publisher()
 
-        publisher.publish(make_result(), correct=True, trials=marks(True))
-        publisher.publish(make_result(), correct=False, trials=marks(False))
-        publisher.publish({"result": "legacy"}, correct=None, trials=marks(None))
+        publisher.publish(make_result(), correct=True)
+        publisher.publish(make_result(), correct=False)
+        publisher.publish({"result": "legacy"}, correct=None)
         publisher.close()
 
         names = [call.args[0] for call in broadcast.publish.call_args_list]
@@ -208,8 +183,8 @@ class TrialPublisherTests(unittest.TestCase):
         broadcast.publish.side_effect = [Mock(), ConnectionError("down"), Mock()]
 
         with self.assertLogs("mxbiflow", level="INFO") as logs:
-            publisher.publish({}, correct=True, trials=marks(True))
-            publisher.publish({}, correct=True, trials=marks(True))
+            publisher.publish({}, correct=True)
+            publisher.publish({}, correct=True)
             publisher.close()
 
         self.assertEqual(len(published(broadcast, BROADCAST_NAME)), 2)

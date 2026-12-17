@@ -163,7 +163,7 @@ class ExperimentPanel(QDialog):
         data.update(
             session_config.model_dump(exclude_unset=True),
             default_scene=scene_result.default_scene,
-            unknown_animal_as=scene_result.unknown_animal_as if subjects else "",
+            unknown_animal_as=scene_result.unknown_animal_as if subjects else None,
             fault_fallback=scene_result.fault_fallback,
             subjects=subjects,
         )

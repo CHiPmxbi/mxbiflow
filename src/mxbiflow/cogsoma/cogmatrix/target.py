@@ -20,7 +20,7 @@ class CogMatrixTarget:
 
 
 def cogmatrix_target(
-    config: CogMatrixConfig, subjects: Mapping[str, str]
+    config: CogMatrixConfig, subjects: Mapping[str, UUID]
 ) -> CogMatrixTarget:
     """``subjects`` are the subjects' CogMatrix IDs by name (:func:`~mxbiflow.cogsoma.subject_ids.subject_ids`).
 
@@ -36,9 +36,7 @@ def cogmatrix_target(
         operator=config.operator,
         protocol_id=_record_id("protocol", config.protocol),
         repository_id=_record_id("repository", config.repository),
-        subject_ids=tuple(
-            _uuid(f"subject {name}", id) for name, id in subjects.items()
-        ),
+        subject_ids=tuple(subjects.values()),
     )
 
 
@@ -47,13 +45,4 @@ def _record_id(label: str, record: RecordRef | None) -> UUID:
         raise CogmoteConfigError(
             f"cannot record the run in CogMatrix: choose a {label} in cogmote"
         )
-    return _uuid(label, record.id)
-
-
-def _uuid(label: str, id: str) -> UUID:
-    try:
-        return UUID(id)
-    except ValueError as error:
-        raise CogmoteConfigError(
-            f"cannot record the run in CogMatrix: the {label} ID {id!r} is not a UUID"
-        ) from error
+    return record.id

@@ -1,6 +1,7 @@
 """Subjects for tests."""
 
 from typing import Any
+from uuid import UUID
 
 from mxbiflow.models.subject import Subject, SubjectConfig
 
@@ -12,7 +13,7 @@ def make_subject(
     stage: str = "idle",
     level: int = 0,
     stages: dict[str, dict[str, Any]] | None = None,
-    id: str | None = None,
+    id: UUID | None = None,
 ) -> Subject:
     return Subject(
         id=id,

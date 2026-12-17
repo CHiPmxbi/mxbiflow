@@ -6,6 +6,7 @@ experiment's ``main`` hands each section to the object that uses it. A field wit
 """
 
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,7 +21,7 @@ class RecordRef(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    id: str = Field(min_length=1)
+    id: UUID
     name: str = ""
 
 

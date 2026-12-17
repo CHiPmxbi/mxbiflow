@@ -89,9 +89,9 @@ class ExperimentConfigGroup(QGroupBox):
 
 
 class SceneSelection(NamedTuple):
-    default_scene: str
-    unknown_animal_as: str
-    fault_fallback: str
+    default_scene: str | None
+    unknown_animal_as: str | None
+    fault_fallback: str | None
 
 
 class ExperimentSceneGroup(QGroupBox):
@@ -134,9 +134,9 @@ class ExperimentSceneGroup(QGroupBox):
 
     def result(self) -> SceneSelection:
         return SceneSelection(
-            default_scene=self.combo_default_scene.currentText(),
-            unknown_animal_as=self.combo_unknown_animal_as.currentText(),
-            fault_fallback=self.combo_fault_fallback.currentText(),
+            default_scene=self.combo_default_scene.currentText() or None,
+            unknown_animal_as=self.combo_unknown_animal_as.currentText() or None,
+            fault_fallback=self.combo_fault_fallback.currentText() or None,
         )
 
 

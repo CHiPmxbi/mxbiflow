@@ -11,7 +11,7 @@ from threading import Thread, current_thread, main_thread
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import stamina
@@ -46,8 +46,8 @@ SUBJECT = "66666666-6666-4666-8666-666666666666"
 CONFIG = CogMatrixConfig(
     url="https://matrix.example/api/graphql",
     operator=OperatorIdentity(issuer="https://id.example", subject="s-1"),
-    protocol=RecordRef(id=PROTOCOL),
-    repository=RecordRef(id=REPOSITORY),
+    protocol=RecordRef(id=UUID(PROTOCOL)),
+    repository=RecordRef(id=UUID(REPOSITORY)),
 )
 TITLE = "rig-3 session 1"
 CODE = CodeVersion(
@@ -181,7 +181,7 @@ class CogMatrixTests(unittest.TestCase):
         return patcher.start()
 
     def start(self, number: int = 0) -> tuple[Session, CogMatrix]:
-        session = make_session(id=SUBJECT)
+        session = make_session(id=UUID(SUBJECT))
         session.state.session_id = number
         session.start(self.root / "data")
         cogmatrix = CogMatrix(session, CONFIG, title=TITLE)
