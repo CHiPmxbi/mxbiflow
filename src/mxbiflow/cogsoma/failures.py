@@ -56,7 +56,7 @@ def report_failures(main: Callable[[], None]) -> Callable[[], None]:
             if run.cogmote is not None:
                 send_crash_report(
                     error,
-                    run.cogmote.game.session,
+                    run.cogmote.session,
                     device_name=run.cogmote.device_name,
                 )
                 _abort(run, run.cogmote, "the run crashed; see the crash report")
@@ -89,7 +89,7 @@ def _notify_not_started(reason: str) -> None:
 
 def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
     """Close what the run opened; the device shows it failed for ``reason``."""
-    session = cogmote.game.session
+    session = cogmote.session
     tasks: list[FinishTask] = []
     try:
         if session.start_at is not None and session.end_at is None:
