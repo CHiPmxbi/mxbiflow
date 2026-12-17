@@ -12,7 +12,8 @@ is checked before it gets its name.
 import logging
 import os
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -36,15 +37,26 @@ class ExportError(Exception):
     """The recording cannot be exported now; its segments are kept for a retry."""
 
 
+@dataclass(frozen=True)
+class _Part:
+    """A piece of the recording that becomes one MP4."""
+
+    start: datetime
+    duration: float
+    file: Path
+
+
 def export_recording(
     recorded: CameraVideo,
     directory: Path,
     *,
     http: httpx.Client | None = None,
     path: str = CAMERA_PATH,
-    on_bytes: Callable[[int], None] = lambda _: None,
-) -> None:
+) -> Iterator[int]:
     """Fill ``directory`` with the recording's standard MP4 files and their subtitles.
+
+    Yields the bytes written so far, after every chunk. The export only runs while the
+    caller loops over it, and is complete when the loop ends.
 
     Raises :class:`ExportError` or :class:`OSError` with the segments untouched; a
     retry starts over, so what an earlier attempt left in ``directory`` is removed.
@@ -61,10 +73,12 @@ def export_recording(
     try:
         with http as client:
             spans = _timespans(client, path, start, recorded.stopped)
-            files = [
-                _export_part(client, path, start, duration, directory, on_bytes)
-                for start, duration in _split(spans, size)
-            ]
+            parts = _plan_parts(spans, size, directory)
+            written = 0
+            for part in parts:
+                for chunk_size in _download(client, path, part):
+                    written += chunk_size
+                    yield written
     except httpx.HTTPError as error:
         shutil.rmtree(directory, ignore_errors=True)
         raise ExportError(f"MediaMTX playback at {http.base_url}: {error}") from error
@@ -72,7 +86,11 @@ def export_recording(
         # Two copies must not stay on a disk that may be full.
         shutil.rmtree(directory, ignore_errors=True)
         raise
-    write_subtitles(files, recorded.captions, capture_latency=recorded.capture_latency)
+    write_subtitles(
+        [part.file for part in parts],
+        recorded.captions,
+        capture_latency=recorded.capture_latency,
+    )
     _sync_names(directory)
 
 
@@ -121,6 +139,20 @@ def _timespans(
     ]
 
 
+def _plan_parts(
+    spans: Sequence[tuple[datetime, float]], size: int, directory: Path
+) -> list[_Part]:
+    """The files to export into ``directory``, each named by its start."""
+    return [
+        _Part(
+            start,
+            duration,
+            directory / f"{start.astimezone().strftime(SEGMENT_NAME_FORMAT)}.mp4",
+        )
+        for start, duration in _split(spans, size)
+    ]
+
+
 def _split(
     spans: Sequence[tuple[datetime, float]], size: int
 ) -> list[tuple[datetime, float]]:
@@ -136,22 +168,16 @@ def _split(
     return parts
 
 
-def _export_part(
-    http: httpx.Client,
-    path: str,
-    start: datetime,
-    duration: float,
-    directory: Path,
-    on_bytes: Callable[[int], None],
-) -> Path:
-    """Download one MP4; it appears under its name only once it is whole."""
-    name = start.astimezone().strftime(SEGMENT_NAME_FORMAT)
-    target = directory / f"{name}.mp4"
-    partial = directory / f"{name}.mp4.part"
+def _download(http: httpx.Client, path: str, part: _Part) -> Iterator[int]:
+    """Download one MP4 and yield the size of every chunk written.
+
+    The file appears under its name only once it is whole.
+    """
+    partial = part.file.with_suffix(".mp4.part")
     params = {
         "path": path,
-        "start": start.isoformat(),
-        "duration": duration,
+        "start": part.start.isoformat(),
+        "duration": part.duration,
         "format": "mp4",
     }
     with (
@@ -161,12 +187,11 @@ def _export_part(
         response.raise_for_status()
         for chunk in response.iter_bytes():
             file.write(chunk)
-            on_bytes(len(chunk))
+            yield len(chunk)
         file.flush()
         os.fsync(file.fileno())
     _check_standard_mp4(partial)
-    partial.replace(target)
-    return target
+    partial.replace(part.file)
 
 
 def _check_standard_mp4(file: Path) -> None:

@@ -136,18 +136,21 @@ class ExportTests(unittest.TestCase):
             capture_latency=timedelta(),
         )
 
-    def export(self, playback: Playback) -> None:
-        export_recording(
-            self.recorded(
-                [
-                    caption(local(2026, 10, 27, 9, 0, 1), 1),
-                    caption(local(2026, 10, 27, 9, 30, 2), 2),
-                ]
-            ),
-            self.exports,
-            http=httpx.Client(
-                base_url="http://playback", transport=httpx.MockTransport(playback)
-            ),
+    def export(self, playback: Playback) -> list[int]:
+        """Run the export to its end and return what it yielded."""
+        return list(
+            export_recording(
+                self.recorded(
+                    [
+                        caption(local(2026, 10, 27, 9, 0, 1), 1),
+                        caption(local(2026, 10, 27, 9, 30, 2), 2),
+                    ]
+                ),
+                self.exports,
+                http=httpx.Client(
+                    base_url="http://playback", transport=httpx.MockTransport(playback)
+                ),
+            )
         )
 
     def names(self) -> list[str]:
@@ -181,6 +184,14 @@ class ExportTests(unittest.TestCase):
             "WEBVTT\n\n00:00:02.000 --> 00:00:07.000\ntrial 2\n",
         )
         self.assertTrue(self.segment.is_file())
+
+    def test_yields_the_bytes_written_over_all_files(self) -> None:
+        second = local(2026, 10, 27, 9, 30).isoformat()
+        body = mp4(b"video")
+
+        written = self.export(Playback([(self.start, 60.0), (second, 30.5)], body))
+
+        self.assertEqual(written, [len(body), 2 * len(body)])
 
     def test_a_timespan_over_the_limit_is_split(self) -> None:
         # 7.5 GiB in an hour: 3 GiB is 1440 seconds.
@@ -233,12 +244,15 @@ class ExportTests(unittest.TestCase):
             raise httpx.ConnectError("connection refused", request=request)
 
         with self.assertRaisesRegex(ExportError, "playback.*connection refused"):
-            export_recording(
-                self.recorded(),
-                self.exports,
-                http=httpx.Client(
-                    base_url="http://playback", transport=httpx.MockTransport(refuse)
-                ),
+            list(
+                export_recording(
+                    self.recorded(),
+                    self.exports,
+                    http=httpx.Client(
+                        base_url="http://playback",
+                        transport=httpx.MockTransport(refuse),
+                    ),
+                )
             )
         self.assertTrue(self.segment.is_file())
 
