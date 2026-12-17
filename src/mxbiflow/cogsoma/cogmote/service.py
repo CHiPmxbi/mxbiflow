@@ -17,7 +17,7 @@ from ...models.session import Session
 from ...utils.logger import logger
 from ..active_run import active_run
 from ..dto.remote import CogmoteConfig
-from ..finishing import finishing, open_finishing
+from ..finish_steps import finish_steps, open_finish_steps
 from ..local_database import update_local_database
 from ..manifest import experiment_name
 from ..subject_ids import subject_ids
@@ -83,7 +83,7 @@ class Cogmote:
         active_run().ready = True
 
     def _ended(self) -> None:
-        open_finishing()
+        open_finish_steps()
         mxbiflow = self._game.mxbiflow
         self._status.publish_summary(run_summary(mxbiflow.session, mxbiflow.trials))
 
@@ -93,7 +93,7 @@ class Cogmote:
 
         A failed step does not stop the next one, nor the other services.
         """
-        progress = finishing().progress
+        progress = finish_steps().progress
         with progress.step(WRITE_BACK):
             self._write_back.send(self._write_back.configs(self.session))
         if self._config.send_report:

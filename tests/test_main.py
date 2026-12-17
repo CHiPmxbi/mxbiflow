@@ -23,7 +23,7 @@ from mxbiflow.cogsoma import (
     CogMatrix,
     Cogmote,
     failures,
-    finishing,
+    finish_steps,
     load_config,
     parse_flags,
     report_failures,
@@ -165,7 +165,7 @@ class MainTests(unittest.TestCase):
             cogmatrix_service,
             cogmote_service,
             failures,
-            finishing,
+            finish_steps,
             start,
         ):
             for name, mock in self.mocks.items():

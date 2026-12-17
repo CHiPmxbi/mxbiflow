@@ -158,7 +158,7 @@ class CogMatrixTests(unittest.TestCase):
         )
         requests.start()
         self.addCleanup(requests.stop)
-        self.patch("finishing", return_value=SimpleNamespace(progress=self.steps))
+        self.patch("finish_steps", return_value=SimpleNamespace(progress=self.steps))
         self.notify = self.patch("notify")
         waits = stamina.set_testing(True, attempts=10, cap=True)
         waits.__enter__()

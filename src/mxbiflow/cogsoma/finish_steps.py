@@ -17,7 +17,7 @@ from .active_run import active_run
 from .cogmote.device_status import StatusReporter
 
 
-class Finishing:
+class FinishSteps:
     """The steps after the run, and who shows them."""
 
     def __init__(self) -> None:
@@ -43,19 +43,19 @@ class Finishing:
             self._screen.close()
 
 
-def open_finishing() -> Finishing:
+def open_finish_steps() -> FinishSteps:
     """Open the run's list of steps, which shows the device finishing."""
-    opened = Finishing()
-    active_run().finishing = opened
-    return opened
+    finish_steps = FinishSteps()
+    active_run().finish_steps = finish_steps
+    return finish_steps
 
 
-def finishing() -> Finishing:
-    """The run's :class:`Finishing`, open once the game ended."""
-    opened = active_run().finishing
-    if opened is None:
+def finish_steps() -> FinishSteps:
+    """The run's :class:`FinishSteps`, open once the game ended."""
+    finish_steps = active_run().finish_steps
+    if finish_steps is None:
         raise RuntimeError("the run can only finish after Cogmote(...) and game.play()")
-    return opened
+    return finish_steps
 
 
 def show_finish_progress(game: Game) -> None:
@@ -66,4 +66,4 @@ def show_finish_progress(game: Game) -> None:
     input, since an animal may touch it.
     """
     mxbiflow = game.mxbiflow
-    finishing().open_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))
+    finish_steps().open_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))

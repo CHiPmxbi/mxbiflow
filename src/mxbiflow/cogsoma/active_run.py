@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from .camera.service import Camera
     from .cogmatrix.service import CogMatrix
     from .cogmote.service import Cogmote
-    from .finishing import Finishing
+    from .finish_steps import FinishSteps
 
 
 @dataclass
@@ -22,7 +22,7 @@ class ActiveRun:
     cogmote: Cogmote | None = None
     cogmatrix: CogMatrix | None = None
     camera: Camera | None = None
-    finishing: Finishing | None = None
+    finish_steps: FinishSteps | None = None
     """The steps after the run, once the game ended."""
 
 

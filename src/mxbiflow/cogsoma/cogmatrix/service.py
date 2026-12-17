@@ -31,7 +31,7 @@ from ..camera.mediamtx import CameraVideo
 from ..camera.service import EXPORT_VIDEO
 from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
-from ..finishing import finishing
+from ..finish_steps import finish_steps
 from ..notify import notify
 from ..subject_ids import subject_ids
 from .assets import files_by_asset
@@ -112,7 +112,7 @@ class CogMatrix:
             assets,
         )
 
-        progress = finishing().progress
+        progress = finish_steps().progress
         uploads = [END_SESSION, UPLOAD_RESULTS]
         if video is not None:
             # The export needs no network, and MediaMTX deletes the segments after a
@@ -128,7 +128,7 @@ class CogMatrix:
 
     def abort(self) -> None:
         """End the session as aborted and upload nothing, for :mod:`..failures`."""
-        progress = finishing().progress
+        progress = finish_steps().progress
         with progress.step(END_SESSION), self._kept_if_it_fails():
             self._cogmatrix_session.save_end(
                 self._session.end_at or datetime.now(UTC),
