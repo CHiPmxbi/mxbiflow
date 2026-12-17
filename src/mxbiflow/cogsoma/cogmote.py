@@ -8,6 +8,7 @@ The device shows idle, or failed when a step failed, once ``main`` has returned.
 
 from ..core.path import get_base_path
 from ..gameloop.game import Game
+from ..infra.progress import Progress, Step
 from ..utils.systemd import notify_ready
 from .active_run import active_run
 from .config.cogmote_config import subject_ids
@@ -15,11 +16,14 @@ from .config.local_database import update_local_database
 from .config.manifest import experiment_name
 from .config.subject_configs import SubjectWriteBack
 from .dto.remote import CogmoteConfig
-from .finishing import finishing
+from .finishing import FinishTask, finishing
 from .live.remote_control import RemoteControl
 from .live.trial_status import TrialPublisher, clear_trials
-from .report.run_end import CogmoteStatus, FinishStep, RunEnd, RunEndStep
+from .report.run_end import CogmoteStatus
 from .report.session_report import build_session_report, deliver_session_report
+
+WRITE_BACK = Step("write_back", "Save the subjects' configurations in cogmote")
+SEND_REPORT = Step("send_report", "Send the report")
 
 
 class Cogmote:
@@ -74,32 +78,26 @@ class Cogmote:
 
         A failed step does not stop the next one, nor the other services.
         """
-        steps = finishing(self._game)
-        self._status.publish_summary(steps.summary)
+        after = finishing(self._game)
+        self._status.publish_summary(after.summary)
+        tasks = [FinishTask((WRITE_BACK,), self._save_subjects)]
         if self._config.send_report:
-            steps.run(self._write_back_step(), self._report_step())
-        else:
-            steps.run(self._write_back_step())
+            tasks.append(FinishTask((SEND_REPORT,), self._send_report))
+        after.run(*tasks)
         self._finished = True
 
-    def _write_back_step(self) -> FinishStep:
-        def run(run_end: RunEnd) -> None:
-            run_end.start(RunEndStep.WRITE_BACK)
-            self._write_back.send(self._write_back.configs(self._game.session))
-            run_end.done(RunEndStep.WRITE_BACK)
+    def _save_subjects(self, progress: Progress) -> None:
+        progress.start(WRITE_BACK)
+        self._write_back.send(self._write_back.configs(self._game.session))
+        progress.done(WRITE_BACK)
 
-        return FinishStep((RunEndStep.WRITE_BACK,), run)
-
-    def _report_step(self) -> FinishStep:
-        def run(run_end: RunEnd) -> None:
-            run_end.start(RunEndStep.SEND_REPORT)
-            flow = self._game.mxbiflow
-            report = build_session_report(
-                flow.session,
-                flow.trials,
-                experiment_name(get_base_path()),
-                device_name=self.device_name,
-            )
-            run_end.done(RunEndStep.SEND_REPORT, url=deliver_session_report(report))
-
-        return FinishStep((RunEndStep.SEND_REPORT,), run)
+    def _send_report(self, progress: Progress) -> None:
+        progress.start(SEND_REPORT)
+        flow = self._game.mxbiflow
+        report = build_session_report(
+            flow.session,
+            flow.trials,
+            experiment_name(get_base_path()),
+            device_name=self.device_name,
+        )
+        progress.done(SEND_REPORT, url=deliver_session_report(report))

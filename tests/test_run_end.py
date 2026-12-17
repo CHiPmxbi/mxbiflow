@@ -4,6 +4,7 @@ import unittest
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from threading import Timer
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pygame
@@ -15,12 +16,15 @@ from mxbiflow.cogsoma.report.run_end import (
     SUMMARY_BROADCAST,
     CogmoteStatus,
     CogmoteStatusError,
-    RunEnd,
-    RunEndStep,
+    StatusReporter,
 )
 from mxbiflow.infra.post_processing import run_summary
+from mxbiflow.infra.progress import Progress, Step
 from mxbiflow.models.trial import TrialMark
 from mxbiflow.ui.run_end_screen import RunEndScreen, draw
+
+UPLOAD = Step("upload", "Upload the recording")
+REPORT = Step("report", "Send the report")
 
 
 def mark(correct: bool | None) -> TrialMark:
@@ -34,60 +38,100 @@ def mark(correct: bool | None) -> TrialMark:
     )
 
 
-class RunEndTests(unittest.TestCase):
+class ProgressTests(unittest.TestCase):
+    def test_a_failure_spares_what_is_done_or_not_listed(self) -> None:
+        progress = Progress()
+        progress.add([UPLOAD])
+        progress.start(UPLOAD)
+        progress.done(UPLOAD)
+
+        progress.fail([UPLOAD, REPORT], "offline", retry=True)
+
+        self.assertEqual([s.state for s in progress.steps], ["done"])
+
+    def test_a_started_step_need_not_be_added(self) -> None:
+        progress = Progress()
+
+        progress.start(UPLOAD, total=3)
+
+        self.assertEqual(progress.steps[0].total, 3)
+
+    def test_an_unknown_step_is_an_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "upload was not started"):
+            Progress().done(UPLOAD)
+
+
+class StatusReporterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = Mock()
+        self.progress = Progress()
+        self.reporter = StatusReporter(self.progress, client=self.client, interval_s=60)
+
+    def sent(self) -> list[dict[str, Any]]:
+        return [call.kwargs for call in self.client.patch_status.call_args_list]
+
     def test_reports_every_change_and_the_final_state(self) -> None:
-        client = Mock()
-        steps = RunEnd(
-            [RunEndStep.UPLOAD_RECORDING, RunEndStep.SEND_REPORT], client=client
-        )
+        self.progress.add([UPLOAD, REPORT])
+        self.progress.start(UPLOAD, total=10, in_bytes=True)
+        self.progress.done(UPLOAD)
+        self.progress.start(REPORT)
+        self.progress.fail([REPORT], "offline", retry=False)
+        self.reporter.close()
 
-        steps.start(RunEndStep.UPLOAD_RECORDING, done=0, total=10, unit=True)
-        steps.done(RunEndStep.UPLOAD_RECORDING)
-        steps.start(RunEndStep.SEND_REPORT)
-        steps.fail([RunEndStep.SEND_REPORT], "offline", retry=False)
-        steps.close()
-
-        sent = [call.kwargs for call in client.patch_status.call_args_list]
+        sent = self.sent()
         self.assertEqual([s["state"] for s in sent], ["finishing"] * 5 + ["failed"])
         self.assertEqual([s.get("pid") for s in sent], [os.getpid()] * 5 + [None])
-        first = sent[0]["steps"]
-        self.assertEqual([s.state for s in first], ["waiting", "waiting"])
-        self.assertEqual(first[0].label, "Upload the camera recording")
+        self.assertEqual(
+            [s.model_dump(exclude_none=True) for s in sent[1]["steps"]],
+            [
+                {
+                    "name": "upload",
+                    "state": "running",
+                    "label": "Upload the recording",
+                    "done": 0,
+                    "total": 10,
+                    "unit": "bytes",
+                },
+                {"name": "report", "state": "waiting", "label": "Send the report"},
+            ],
+        )
         report = sent[-1]["steps"][1]
         self.assertEqual(
             (report.state, report.reason, report.retry), ("failed", "offline", False)
         )
-        client.close.assert_called_once_with()
+        self.client.close.assert_called_once_with()
 
     def test_all_done_ends_idle(self) -> None:
-        client = Mock()
-        steps = RunEnd([RunEndStep.SEND_REPORT], client=client)
-        steps.done(RunEndStep.SEND_REPORT, url="https://mote/r/1")
-        steps.close()
+        self.progress.start(REPORT)
+        self.progress.done(REPORT, url="https://mote/r/1")
+        self.reporter.close()
 
-        last = client.patch_status.call_args.kwargs
+        last = self.sent()[-1]
         self.assertEqual(last["state"], "idle")
         self.assertEqual(last["steps"][0].url, "https://mote/r/1")
 
-    def test_byte_progress_is_throttled(self) -> None:
-        client = Mock()
-        steps = RunEnd([RunEndStep.UPLOAD_RECORDING], client=client, interval_s=60)
-        steps.start(RunEndStep.UPLOAD_RECORDING, done=0, total=10, unit=True)
+    def test_progress_within_a_step_is_throttled(self) -> None:
+        self.progress.start(UPLOAD, total=10, in_bytes=True)
         for done in range(1, 10):
-            steps.progress(RunEndStep.UPLOAD_RECORDING, done)
+            self.progress.advance(UPLOAD, done)
 
-        self.assertEqual(client.patch_status.call_count, 2)
-        self.assertEqual(steps.steps[0].done, 9)
+        self.assertEqual(len(self.sent()), 1)
+
+        self.progress.done(UPLOAD)
+
+        self.assertEqual(self.sent()[-1]["steps"][0].done, 9)
 
     def test_an_absent_cogmotego_is_not_an_error(self) -> None:
-        client = Mock()
-        client.patch_status.side_effect = ConnectionError("refused")
-        steps = RunEnd([RunEndStep.SEND_REPORT], client=client)
-        steps.done(RunEndStep.SEND_REPORT)
-        steps.close()
+        self.client.patch_status.side_effect = ConnectionError("refused")
 
-        self.assertEqual(steps.steps[0].state, "done")
+        self.progress.start(REPORT)
+        self.progress.done(REPORT)
+        self.reporter.close()
 
+        self.assertEqual(self.progress.steps[0].state, "done")
+
+
+class CogmoteStatusTests(unittest.TestCase):
     @patch("mxbiflow.cogsoma.report.run_end.Broadcast")
     @patch("mxbiflow.cogsoma.report.run_end.Client")
     def test_a_run_start_that_cogmotego_does_not_take_refuses_the_run(
@@ -156,11 +200,11 @@ class RunEndScreenTests(unittest.TestCase):
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
     def test_draws_the_summary_and_every_step_state(self) -> None:
-        steps = RunEnd(
-            [RunEndStep.UPLOAD_RECORDING, RunEndStep.SEND_REPORT], client=Mock()
-        )
-        steps.start(RunEndStep.UPLOAD_RECORDING, done=5e6, total=2e7, unit=True)
-        steps.fail([RunEndStep.SEND_REPORT], "offline", retry=False)
+        steps = Progress()
+        steps.add([UPLOAD, REPORT])
+        steps.start(UPLOAD, total=2e7, in_bytes=True)
+        steps.advance(UPLOAD, 5e6)
+        steps.fail([REPORT], "offline", retry=False)
         pygame.display.init()
         pygame.font.init()
         try:

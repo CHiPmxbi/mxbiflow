@@ -3,11 +3,16 @@
 from datetime import timedelta
 
 from ..gameloop.game import Game
+from ..infra.progress import Progress
 from .active_run import active_run
-from .archive.camera_recording import CameraRecording, CameraVideo, export_recording
+from .archive.camera_recording import (
+    EXPORT_RECORDING,
+    CameraRecording,
+    CameraVideo,
+    export_with_progress,
+)
 from .dto.remote import CameraConfig
-from .finishing import finishing
-from .report.run_end import FinishStep, RunEnd, RunEndStep
+from .finishing import FinishTask, finishing
 
 
 class Camera:
@@ -43,25 +48,15 @@ class Camera:
         otherwise. A failed export leaves the recording to MediaMTX's retention.
         """
         if video is not None:
-            finishing(self._game).run(self.export_step(video))
+            finishing(self._game).run(self.export_task(video))
 
-    def export_step(self, video: CameraVideo) -> FinishStep:
+    def export_task(self, video: CameraVideo) -> FinishTask:
         """The same for a run that crashed, for :mod:`.failures`."""
 
-        def run(run_end: RunEnd) -> None:
+        def run(progress: Progress) -> None:
             directory = self._game.session.absolute_data_path
             if directory is None:
                 raise RuntimeError("the session was never started")
-            total = sum(s.stat().st_size for s in video.segments if s.is_file())
-            run_end.start(RunEndStep.EXPORT_RECORDING, done=0, total=total, unit=True)
-            written = 0
+            export_with_progress(video, directory / "camera", progress)
 
-            def count_written(size: int) -> None:
-                nonlocal written
-                written += size
-                run_end.progress(RunEndStep.EXPORT_RECORDING, written)
-
-            export_recording(video, directory / "camera", on_bytes=count_written)
-            run_end.done(RunEndStep.EXPORT_RECORDING)
-
-        return FinishStep((RunEndStep.EXPORT_RECORDING,), run)
+        return FinishTask((EXPORT_RECORDING,), run)

@@ -1,42 +1,59 @@
-"""What the services' ``finish`` share: one screen and one device status.
+"""Where the services' ``finish`` meet: one list of steps for all of them.
 
-``main`` finishes each service it opened by itself, in the order it wants. The rig
-screen and cogmote show their steps as one list, from the first ``finish`` until
-``main`` has returned (:func:`.failures.report_failures` closes it).
+``main`` finishes each service it opened by itself, in the order it wants. A service
+only updates the steps of its own tasks. From the first ``finish`` until ``main`` has
+returned (:func:`.failures.report_failures` closes it), the rig screen shows the list
+and the device status mirrors it, so that cogmote does not start the next run before
+the last service is done.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from ..gameloop.game import Game
 from ..infra.post_processing import run_summary
+from ..infra.progress import Progress, Step
 from ..ui.run_end_screen import run_end_screen
 from ..utils.logger import logger
 from .active_run import active_run
-from .report.run_end import FinishStep, RunEnd
+from .report.run_end import StatusReporter
+
+
+@dataclass(frozen=True)
+class FinishTask:
+    """A part of a service's ``finish``, shown as ``steps``.
+
+    ``run`` starts them and marks them done; when it raises, those left are failed and
+    the next task still runs.
+    """
+
+    steps: tuple[Step, ...]
+    run: Callable[[Progress], None]
 
 
 class Finishing:
-    """The steps after the run ``game`` played."""
+    """What happens after the run ``game`` played."""
 
     def __init__(self, game: Game) -> None:
         flow = game.mxbiflow
         self.summary = run_summary(flow.session, flow.trials)
-        self.run_end = RunEnd()
+        self.progress = Progress()
+        self.reporter = StatusReporter(self.progress)
         self._screen = run_end_screen(
-            game, self.summary, steps=lambda: self.run_end.steps
+            game, self.summary, steps=lambda: self.progress.steps
         )
 
-    def run(self, *steps: FinishStep) -> None:
-        """Run ``steps`` in order. A failed step does not stop the next ones."""
-        self.run_end.add(name for step in steps for name in step.names)
-        self._screen.run(lambda: run_steps(steps, self.run_end))
+    def run(self, *tasks: FinishTask) -> None:
+        """Run ``tasks`` in order. A failed one does not stop the next ones."""
+        self.progress.add(step for task in tasks for step in task.steps)
+        self._screen.run(lambda: run_tasks(tasks, self.progress))
 
     def close(self) -> None:
         """Leave the outcome on the screen for a moment, then show the device idle,
         or failed when a step failed."""
         self._screen.count_down()
         self._screen.close()
-        self.run_end.close()
+        self.reporter.close()
 
     def close_screen(self) -> None:
         self._screen.close()
@@ -50,10 +67,12 @@ def finishing(game: Game) -> Finishing:
     return run.finishing
 
 
-def run_steps(steps: Sequence[FinishStep], run_end: RunEnd) -> None:
-    for step in steps:
+def run_tasks(tasks: Sequence[FinishTask], progress: Progress) -> None:
+    for task in tasks:
         try:
-            step.run(run_end)
+            task.run(progress)
         except Exception as error:  # noqa: BLE001 - shown as a failed step
-            logger.exception("a step after the run failed: %s", ", ".join(step.names))
-            run_end.fail(step.names, str(error) or type(error).__name__, retry=False)
+            logger.exception(
+                "a step after the run failed: %s", ", ".join(s.name for s in task.steps)
+            )
+            progress.fail(task.steps, str(error) or type(error).__name__, retry=False)

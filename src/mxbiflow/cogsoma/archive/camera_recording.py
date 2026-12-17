@@ -34,8 +34,11 @@ import httpx
 from pydantic import BaseModel
 
 from ...errors import RunRefused
+from ...infra.progress import Progress, Step
 from ...models.trial import TrialMark
 from ...utils.logger import logger
+
+EXPORT_RECORDING = Step("export_recording", "Export the camera recording")
 
 #: MediaMTX's API, enabled on loopback only by ``cagelab.cogmote``.
 MEDIAMTX_API = "http://127.0.0.1:9997"
@@ -141,6 +144,23 @@ class CameraRecording:
 
     def _set_record(self, record: bool) -> None:
         self._http.patch(self._url, json={"record": record}).raise_for_status()
+
+
+def export_with_progress(
+    recorded: CameraVideo, directory: Path, progress: Progress
+) -> None:
+    """:func:`export_recording` as the step :data:`EXPORT_RECORDING`."""
+    total = sum(s.stat().st_size for s in recorded.segments if s.is_file())
+    progress.start(EXPORT_RECORDING, total=total, in_bytes=True)
+    written = 0
+
+    def count_written(size: int) -> None:
+        nonlocal written
+        written += size
+        progress.advance(EXPORT_RECORDING, written)
+
+    export_recording(recorded, directory, on_bytes=count_written)
+    progress.done(EXPORT_RECORDING)
 
 
 def export_recording(
