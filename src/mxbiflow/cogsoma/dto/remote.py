@@ -85,7 +85,9 @@ class CameraConfig(BaseModel):
     )
 
 
-class RemoteConfig(BaseModel):
+class CogsomaConfig(BaseModel):
+    """The section ``remote``: what each CogSoma service of the run uses."""
+
     model_config = ConfigDict(frozen=True)
 
     cogmote: CogmoteConfig
@@ -95,10 +97,10 @@ class RemoteConfig(BaseModel):
     )
 
 
-class RemoteConfiguration(Configuration):
+class RemoteSessionConfig(Configuration):
     """A configuration as cogmote sends it; without ``remote`` the run is local."""
 
     # Left out of a local run's file, which mxbiflow alone reads too.
-    remote: RemoteConfig | None = Field(
+    remote: CogsomaConfig | None = Field(
         default=None, exclude_if=lambda remote: remote is None
     )

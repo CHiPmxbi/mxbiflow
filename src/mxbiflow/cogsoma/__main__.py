@@ -10,7 +10,7 @@ from ..ui.run_end_screen import show_summary
 from ..utils.logger import setup_logging
 from . import Camera, Cogmote, load_config, print_manifest, report_failures
 from .cogmatrix.upload_command import list_runs, upload_run
-from .dto.remote import RemoteConfiguration
+from .dto.remote import RemoteSessionConfig
 from .start import NO_FLAGS, RunFlags
 
 app = App(
@@ -25,7 +25,7 @@ app = App(
 @app.command
 def schema() -> None:
     """Print the JSON Schema of the configuration cogmote sends."""
-    print(json.dumps(RemoteConfiguration.model_json_schema(), indent=2))
+    print(json.dumps(RemoteSessionConfig.model_json_schema(), indent=2))
 
 
 @app.command

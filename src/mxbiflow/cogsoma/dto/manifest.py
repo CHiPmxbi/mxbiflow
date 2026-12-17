@@ -37,5 +37,5 @@ class ExperimentManifest(BaseModel):
     hardware: dict[str, JsonValue]
     """The JSON Schema of :class:`~mxbiflow.driver.MXBIModel`."""
     remote: dict[str, JsonValue]
-    """The JSON Schema of :class:`~mxbiflow.cogsoma.dto.remote.RemoteConfig`."""
+    """The JSON Schema of :class:`~mxbiflow.cogsoma.dto.remote.CogsomaConfig`."""
     stages: tuple[StageManifest, ...]

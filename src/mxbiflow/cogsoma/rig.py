@@ -38,7 +38,7 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
-from .dto.remote import RemoteConfiguration
+from .dto.remote import RemoteSessionConfig
 from .local_database import update_local_database
 
 POLL_MS = 2000
@@ -54,7 +54,7 @@ CONTROL_LEVELS = ("control", "manage")
 class SavedToCogmote:
     """The panels were saved to cogmote; the run uses the configuration it answered with."""
 
-    configuration: RemoteConfiguration
+    configuration: RemoteSessionConfig
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ class RigConfiguration:
     """The device's configuration in cogmote, and the revision a save has to name."""
 
     revision: str
-    configuration: RemoteConfiguration
+    configuration: RemoteSessionConfig
 
     @classmethod
     def of(cls, answer: RigConfigRevision) -> RigConfiguration:
@@ -80,7 +80,7 @@ class RigConfiguration:
         if answer.configuration is None:
             raise PanelError("the device has no configuration in cogmote")
         try:
-            configuration = RemoteConfiguration.model_validate(
+            configuration = RemoteSessionConfig.model_validate(
                 answer.configuration, extra="forbid"
             )
         except ValidationError as error:
@@ -106,7 +106,7 @@ class CogmotePanelSource:
         self._rig_config = rig_config
         self._operator = operator
         self._rig_configuration: RigConfiguration | None = None
-        self._run_configuration: RemoteConfiguration | None = None
+        self._run_configuration: RemoteSessionConfig | None = None
         self._animal_options: tuple[AnimalOption, ...] | None = None
         self._notice = ""
 
@@ -130,7 +130,7 @@ class CogmotePanelSource:
         return self._notice
 
     @property
-    def run_configuration(self) -> RemoteConfiguration:
+    def run_configuration(self) -> RemoteSessionConfig:
         """The configuration after the last save, which the run starts from."""
         assert self._run_configuration is not None, (
             "the panels continued without a save"

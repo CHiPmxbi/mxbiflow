@@ -44,10 +44,10 @@ from mxbiflow.cogsoma.dto.remote import (
     CameraConfig,
     CogMatrixConfig,
     CogmoteConfig,
+    CogsomaConfig,
     OperatorIdentity,
     RecordRef,
-    RemoteConfig,
-    RemoteConfiguration,
+    RemoteSessionConfig,
 )
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
@@ -70,7 +70,7 @@ SUBJECT = make_subject("Mira", "t1", id=str(MIRA))
 
 HARDWARE = MXBIModel()
 SESSION = SessionConfig(subjects=(SUBJECT,), unknown_animal_as="Mira")
-REMOTE = RemoteConfig(
+REMOTE = CogsomaConfig(
     cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3", send_report=True),
     cogmatrix=CogMatrixConfig(
         url="https://matrix.example/api/graphql",
@@ -79,7 +79,7 @@ REMOTE = RemoteConfig(
         repository=RecordRef(id=str(REPOSITORY)),
     ),
 )
-FROM_COGMOTE = RemoteConfiguration(session=SESSION, hardware=HARDWARE, remote=REMOTE)
+FROM_COGMOTE = RemoteSessionConfig(session=SESSION, hardware=HARDWARE, remote=REMOTE)
 START = datetime(2026, 12, 16, 9, tzinfo=UTC)
 CODE = CodeVersion(
     repository="https://git.example/task.git", revision="0" * 40, dirty=False
@@ -91,10 +91,10 @@ VIDEO = CameraVideo(
     captions=[],
     capture_latency=timedelta(milliseconds=40),
 )
-LOCAL = RemoteConfiguration(session=SESSION, hardware=HARDWARE)
+LOCAL = RemoteSessionConfig(session=SESSION, hardware=HARDWARE)
 
 
-def with_remote(**changes: object) -> RemoteConfiguration:
+def with_remote(**changes: object) -> RemoteSessionConfig:
     return FROM_COGMOTE.model_copy(update={"remote": REMOTE.model_copy(update=changes)})
 
 
@@ -185,7 +185,7 @@ class MainTests(unittest.TestCase):
         self.read = self.patch_configuration("read", return_value=FROM_COGMOTE)
 
     def patch_configuration(self, method: str, **kwargs: Any) -> Mock:
-        patcher = patch.object(RemoteConfiguration, method, **kwargs)
+        patcher = patch.object(RemoteSessionConfig, method, **kwargs)
         self.addCleanup(patcher.stop)
         return patcher.start()
 
