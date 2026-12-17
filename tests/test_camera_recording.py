@@ -41,6 +41,13 @@ class MediaMTX:
         return httpx.Response(self.status)
 
 
+def fmp4(duration: int) -> bytes:
+    """The start of a MediaMTX segment; ``duration`` is zero until it is finished."""
+    ftyp = (12).to_bytes(4) + b"ftypmp42"
+    mvhd = b"mvhd" + bytes(12) + (1000).to_bytes(4) + duration.to_bytes(4) + bytes(80)
+    return ftyp + (116).to_bytes(4) + b"moov" + (108).to_bytes(4) + mvhd
+
+
 class CameraRecordingTests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary_directory = tempfile.TemporaryDirectory()
@@ -52,12 +59,11 @@ class CameraRecordingTests(unittest.TestCase):
             api_url="http://mediamtx",
             directory=self.directory,
             http=httpx.Client(transport=httpx.MockTransport(mediamtx)),
-            settle_s=0,
         )
 
     def segment(self, start: datetime) -> Path:
         path = self.directory / f"{start.strftime('%Y-%m-%d_%H-%M-%S-%f')}.mp4"
-        path.write_bytes(b"fmp4")
+        path.write_bytes(fmp4(duration=1000))
         return path
 
     def test_switches_recording_and_returns_the_session_segments(self) -> None:
@@ -84,6 +90,41 @@ class CameraRecordingTests(unittest.TestCase):
         self.assertEqual(len(recorded.captions), 1)
         self.assertEqual(recorded.capture_latency, timedelta(milliseconds=40))
         self.assertTrue(old.is_file())
+
+    def test_waits_until_the_last_segment_is_finished(self) -> None:
+        recording = self.recording(MediaMTX())
+        recording.start()
+        first = self.segment(datetime.now().astimezone())
+        first.write_bytes(fmp4(duration=0))  # cut off, as by a restart of MediaMTX
+        waits: list[float] = []
+
+        def mediamtx_writes(seconds: float) -> None:
+            waits.append(seconds)
+            last = self.segment(datetime.now().astimezone())
+            last.write_bytes(fmp4(duration=0 if len(waits) < 3 else 1000))
+
+        with patch("mxbiflow.cogsoma.camera.mediamtx.time.sleep", mediamtx_writes):
+            recorded = recording.stop([], capture_latency=timedelta())
+
+        self.assertEqual(len(waits), 3)
+        assert recorded is not None
+        self.assertEqual(recorded.segments[0], first)
+        self.assertEqual(len(recorded.segments), 4)
+
+    def test_an_unfinished_segment_is_told_and_returned(self) -> None:
+        recording = self.recording(MediaMTX())
+        recording.start()
+        segment = self.segment(datetime.now().astimezone())
+        segment.write_bytes(fmp4(duration=0))
+
+        with (
+            patch("mxbiflow.cogsoma.camera.mediamtx._FINISH_LIMIT_S", 0.1),
+            self.assertLogs("mxbiflow.cogsoma.camera.mediamtx", "WARNING"),
+        ):
+            recorded = recording.stop([], capture_latency=timedelta())
+
+        assert recorded is not None
+        self.assertEqual(recorded.segments, [segment])
 
     def test_a_refused_start_raises(self) -> None:
         mediamtx = MediaMTX(status=500)
