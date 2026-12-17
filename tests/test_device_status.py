@@ -163,10 +163,9 @@ class StatusReporterTests(unittest.TestCase):
 
 
 class CogmoteStatusTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")
     @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
     def test_a_run_start_that_cogmotego_does_not_take_refuses_the_run(
-        self, client: Mock, broadcast: Mock
+        self, client: Mock
     ) -> None:
         patch_status = client.return_value.__enter__.return_value.patch_status
         for error, reason in (
@@ -184,23 +183,25 @@ class CogmoteStatusTests(unittest.TestCase):
         ):
             patch_status.side_effect = error
             with self.assertRaisesRegex(CogmoteStatusError, reason):
-                CogmoteStatus().run_started(make_session())
+                CogmoteStatus().show_running(make_session())
 
-        broadcast.assert_not_called()
-
-    @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")
     @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
-    def test_run_started_drops_the_last_steps_and_summary(
-        self, client: Mock, broadcast: Mock
+    def test_shows_the_device_running_without_the_last_steps(
+        self, client: Mock
     ) -> None:
         session = make_session()
         session.state.start_at = datetime(2026, 10, 27, 9, tzinfo=UTC)
 
-        CogmoteStatus().run_started(session)
+        CogmoteStatus().show_running(session)
 
         client.return_value.__enter__.return_value.patch_status.assert_called_once_with(
             state="running", pid=os.getpid(), started_at=session.start_at, steps=None
         )
+
+    @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")
+    def test_clears_the_last_summary(self, broadcast: Mock) -> None:
+        CogmoteStatus().clear_summary()
+
         broadcast.return_value.__enter__.return_value.delete.assert_called_once_with(
             SUMMARY_BROADCAST
         )

@@ -274,7 +274,8 @@ class RemoteRunTests(MainTests):
             configuration_id="c1", subject_ids={"Mira": str(MIRA)}
         )
         self.mocks["clear_trials"].assert_called_once_with()
-        self.status.run_started.assert_called_once_with(self.session)
+        self.status.show_running.assert_called_once_with(self.session)
+        self.status.clear_summary.assert_called_once_with()
         self.game.mxbiflow.set_trial_publisher.assert_called_once_with(
             self.mocks["TrialPublisher"].return_value
         )
@@ -419,7 +420,7 @@ class RemoteRunTests(MainTests):
         self.run_main(None)
 
         self.read.assert_not_called()
-        self.status.run_started.assert_called_once_with(self.session)
+        self.status.show_running.assert_called_once_with(self.session)
         self.mocks["RecordedRun"].assert_called_once()
 
     def test_without_send_report_no_report_is_sent(self) -> None:
@@ -515,10 +516,10 @@ class RefusedRunTests(MainTests):
 
         self.assert_refused("unknown stages lost")
 
-        self.status.run_started.assert_not_called()
+        self.status.show_running.assert_not_called()
 
     def test_a_run_start_cogmote_cannot_see(self) -> None:
-        self.status.run_started.side_effect = CogmoteStatusError("no pid")
+        self.status.show_running.side_effect = CogmoteStatusError("no pid")
 
         self.assert_refused("no pid")
 
