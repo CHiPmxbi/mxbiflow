@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from io import StringIO
@@ -23,6 +24,7 @@ from mxbiflow.cogsoma import (
     cogmatrix,
     cogmote,
     failures,
+    finishing,
     load_config,
     parse_flags,
     report_failures,
@@ -127,7 +129,7 @@ class MainTests(unittest.TestCase):
                 "RemoteControl": {},
                 "run_summary": {},
                 "RunEnd": {},
-                "show_run_end": {"side_effect": lambda _s, work, **_kw: work()},
+                "run_end_screen": {},
                 "send_crash_report": {},
                 "notify": {},
                 "CogMatrixSync": {},
@@ -137,7 +139,7 @@ class MainTests(unittest.TestCase):
                 "Thread": {},
             }.items()
         }
-        for module in (camera, cogmatrix, cogmote, failures, start):
+        for module in (camera, cogmatrix, cogmote, failures, finishing, start):
             for name, mock in self.mocks.items():
                 if hasattr(module, name):
                     patcher = patch.object(module, name, mock)
@@ -147,6 +149,10 @@ class MainTests(unittest.TestCase):
         self.camera = self.mocks["CameraRecording"].return_value
         self.status = self.mocks["CogmoteStatus"].return_value
         self.steps = self.mocks["RunEnd"].return_value
+        self.steps.add.side_effect = lambda names: self.added.extend(names)
+        self.added: list[RunEndStep] = []
+        self.screen = self.mocks["run_end_screen"].return_value
+        self.screen.run.side_effect = lambda work: work()
         self.write_back = self.mocks["SubjectWriteBack"].return_value
         self.init_gameloop = Mock(return_value=self.game)
         self.show_summary = Mock()
@@ -168,6 +174,8 @@ class MainTests(unittest.TestCase):
         *,
         records: bool = True,
         finishes: bool = True,
+        finishes_cogmatrix: bool = True,
+        after: Callable[[], None] = lambda: None,
     ) -> None:
         """An experiment's ``main``, as the README shows it."""
 
@@ -197,20 +205,17 @@ class MainTests(unittest.TestCase):
                 video = camera.stop()
                 if not finishes:
                     return
-                cogmote.finish(
-                    [
-                        cogmote.write_back(),
-                        cogmatrix.upload([SNAPSHOT], video)
-                        if cogmatrix is not None
-                        else camera.export(video),
-                        cogmote.send_report(),
-                    ]
-                )
+                cogmote.finish()
+                if cogmatrix is None:
+                    camera.export(video)
+                elif finishes_cogmatrix:
+                    cogmatrix.finish([SNAPSHOT], video)
+            after()
 
         main()
 
     def step_names(self) -> list[RunEndStep]:
-        return self.mocks["RunEnd"].call_args.args[0]
+        return self.added
 
 
 class RemoteRunTests(MainTests):
@@ -248,9 +253,9 @@ class RemoteRunTests(MainTests):
             self.step_names(),
             [
                 RunEndStep.WRITE_BACK,
+                RunEndStep.SEND_REPORT,
                 RunEndStep.END_SESSION,
                 RunEndStep.UPLOAD_RESULTS,
-                RunEndStep.SEND_REPORT,
             ],
         )
         self.write_back.send.assert_called_once_with(
@@ -273,6 +278,20 @@ class RemoteRunTests(MainTests):
         self.steps.close.assert_called_once_with()
         self.mocks["CameraRecording"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
+
+    def test_the_device_is_finishing_until_main_returns(self) -> None:
+        def after() -> None:
+            self.screen.count_down.assert_not_called()
+            self.steps.close.assert_not_called()
+
+        self.run_main(after=after)
+
+        # One screen and one list of steps for both services.
+        self.mocks["run_end_screen"].assert_called_once()
+        self.mocks["RunEnd"].assert_called_once_with()
+        self.screen.count_down.assert_called_once_with()
+        self.screen.close.assert_called_once_with()
+        self.steps.close.assert_called_once_with()
 
     def test_the_animals_and_experimenter_go_to_the_rigs_database(self) -> None:
         self.run_main()
@@ -499,6 +518,33 @@ class CrashedRunTests(MainTests):
         self.mocks["send_crash_report"].assert_called_once()
         self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
         self.write_back.send.assert_not_called()
+
+    def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, r"did not call cogmatrix\.finish"):
+            self.run_main(finishes_cogmatrix=False)
+
+        self.sync.abort.assert_called_once_with(self.session, steps=self.steps)
+        self.sync.finish.assert_not_called()
+        self.assertEqual(
+            self.step_names(),
+            [
+                RunEndStep.WRITE_BACK,
+                RunEndStep.SEND_REPORT,
+                RunEndStep.RUN,
+                RunEndStep.END_SESSION,
+            ],
+        )
+        self.screen.close.assert_called_once_with()
+        self.steps.close.assert_called_once_with()
+
+    def test_a_crash_after_the_upload_keeps_the_finished_session(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "late"):
+            self.run_main(after=Mock(side_effect=RuntimeError("late")))
+
+        self.sync.finish.assert_called_once()
+        self.sync.abort.assert_not_called()
+        self.assertEqual(self.step_names()[-1], RunEndStep.RUN)
+        self.steps.close.assert_called_once_with()
 
     def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
         self.crash(KeyboardInterrupt())

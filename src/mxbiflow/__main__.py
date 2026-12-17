@@ -56,9 +56,8 @@ def _run(flags: RunFlags) -> None:
     else:
         assert camera is not None
         video = camera.stop()
-        cogmote.finish(
-            [cogmote.write_back(), camera.export(video), cogmote.send_report()]
-        )
+        cogmote.finish()
+        camera.export(video)
 
 
 def main(argv: list[str] | None = None) -> None:

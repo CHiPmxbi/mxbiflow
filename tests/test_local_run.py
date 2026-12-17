@@ -38,13 +38,13 @@ from mxbiflow.core.path import (
     set_base_path,
 )
 from mxbiflow.infra.data_logger import DataLogger
+from mxbiflow.infra.post_processing import RunSummary
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
-from mxbiflow.ui import run_end_screen
 from mxbiflow.ui.experiment_panel import ExperimentPanel
-from mxbiflow.ui.run_end_screen import show_summary
+from mxbiflow.ui.run_end_screen import RunEndScreen, show_summary
 
 MIRA = make_subject(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", subjects=(MIRA,))
@@ -236,16 +236,16 @@ class LocalRunTests(TemporaryHome):
             connections.append(address)
             raise OSError("local runs make no request")
 
-        show_run_end = run_end_screen.show_run_end
-        summaries: list[Any] = []
+        count_down = RunEndScreen.count_down
+        summaries: list[RunSummary] = []
 
-        def show(summary: Any, work: Any, **kwargs: Any) -> None:
-            summaries.append(summary)
-            show_run_end(summary, work, **{**kwargs, "hold_s": 0.0})
+        def show(screen: RunEndScreen, *, buttons: bool) -> None:
+            summaries.append(screen.summary)
+            count_down(screen, 0.0, buttons=buttons)
 
         with (
             patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(run_end_screen, "show_run_end", show),
+            patch.object(RunEndScreen, "count_down", show),
             patch.object(cogmatrix, "CogMatrixSync") as cogmatrix_sync,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),

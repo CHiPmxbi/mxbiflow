@@ -137,7 +137,7 @@ class RunEnd:
 
     def __init__(
         self,
-        names: Iterable[RunEndStep],
+        names: Iterable[RunEndStep] = (),
         *,
         client: Client | None = None,
         interval_s: float = 1.0,
@@ -168,6 +168,13 @@ class RunEnd:
 
     def has(self, name: RunEndStep) -> bool:
         return any(step.name == name for step in self.steps)
+
+    def add(self, names: Iterable[RunEndStep]) -> None:
+        """Append the steps ``names``, waiting."""
+        added = [Step(name=n.value, label=n.label, state="waiting") for n in names]
+        with self._lock:
+            self._steps = [*self._steps, *added]
+        self._send("finishing")
 
     def start(
         self,

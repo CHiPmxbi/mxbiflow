@@ -1,9 +1,13 @@
 import os
+import time
 import unittest
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from threading import Timer
 from unittest.mock import Mock, patch
 
 import pygame
+from pygame import Event
 from pymotego.errors import ProblemError
 from test_session import make_session
 
@@ -16,7 +20,7 @@ from mxbiflow.cogsoma.report.run_end import (
 )
 from mxbiflow.infra.post_processing import run_summary
 from mxbiflow.models.trial import TrialMark
-from mxbiflow.ui.run_end_screen import draw, show_run_end
+from mxbiflow.ui.run_end_screen import RunEndScreen, draw
 
 
 def mark(correct: bool | None) -> TrialMark:
@@ -163,23 +167,74 @@ class RunEndScreenTests(unittest.TestCase):
             summary = run_summary(make_session(), [])
             for size in ((1024, 600), (800, 480), (320, 240)):
                 screen = pygame.display.set_mode(size)
-                draw(screen, summary, steps.steps, closing_s=None)
-                draw(screen, summary, steps.steps, closing_s=7.0)
-                draw(screen, summary, (), closing_s=0.0)
+                draw(screen, summary, steps.steps, finished=False)
+                draw(screen, summary, steps.steps, finished=True, closing_s=7)
+                draw(screen, summary, (), finished=True, closing_s=0)
+                draw(screen, summary, (), finished=True, closing_s=3, buttons=True)
+                draw(screen, summary, (), finished=True, buttons=True)
         finally:
             pygame.display.quit()
 
-    def test_runs_the_work_and_returns_after_the_hold(self) -> None:
-        work = Mock()
-        show_run_end(
-            run_summary(make_session(), []),
-            work,
-            size=(320, 240),
-            fullscreen=False,
-            hold_s=0,
+    def open(self) -> RunEndScreen:
+        screen = RunEndScreen(
+            run_summary(make_session(), []), size=(1024, 600), fullscreen=False
         )
+        self.addCleanup(screen.close)
+        return screen
 
-        work.assert_called_once_with()
+    def click(self, x: int, y: int, *, after_s: float = 0.2) -> None:
+        event = Event(pygame.MOUSEBUTTONDOWN, pos=(x, y), button=1)
+        timer = Timer(after_s, pygame.event.post, [event])
+        timer.start()
+        self.addCleanup(timer.join)
+
+    def seconds(self, show: Callable[[], None]) -> float:
+        started = time.monotonic()
+        show()
+        return time.monotonic() - started
+
+    def test_runs_the_work_and_stays_open_for_the_next(self) -> None:
+        screen, work = self.open(), Mock()
+
+        screen.run(work)
+        screen.run(work)
+        screen.count_down(0)
+
+        self.assertEqual(work.call_count, 2)
+
+    def test_close_ends_the_countdown(self) -> None:
+        screen = self.open()
+        self.click(930, 560)
+
+        self.assertLess(self.seconds(lambda: screen.count_down(5, buttons=True)), 2)
+
+    def test_a_stopped_countdown_stays_until_closed(self) -> None:
+        screen = self.open()
+        self.click(750, 560)
+        self.click(750, 560, after_s=0.8)  # the button is gone
+        self.click(930, 560, after_s=1.2)
+
+        elapsed = self.seconds(lambda: screen.count_down(0.5, buttons=True))
+
+        self.assertGreater(elapsed, 1.1)
+
+    def test_without_buttons_a_touch_does_nothing(self) -> None:
+        screen = self.open()
+        self.click(930, 560)
+        self.click(750, 560)
+
+        elapsed = self.seconds(lambda: screen.count_down(0.6))
+
+        self.assertGreater(elapsed, 0.5)
+        self.assertLess(elapsed, 2)
+
+    def test_a_click_from_before_the_countdown_does_not_count(self) -> None:
+        screen = self.open()
+        pygame.event.post(Event(pygame.MOUSEBUTTONDOWN, pos=(930, 560), button=1))
+
+        elapsed = self.seconds(lambda: screen.count_down(0.5, buttons=True))
+
+        self.assertGreater(elapsed, 0.4)
 
 
 if __name__ == "__main__":

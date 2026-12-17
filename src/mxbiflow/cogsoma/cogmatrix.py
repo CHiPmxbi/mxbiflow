@@ -1,6 +1,6 @@
 """CogMatrix, as an experiment's ``main`` uses it (#350).
 
-Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.upload`
+Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.finish`
 ends it and uploads the files ``main`` lists. An experiment that does not open it
 records nothing in CogMatrix.
 """
@@ -15,6 +15,7 @@ from .archive.camera_recording import CameraVideo
 from .archive.cogmatrix_sync import CogMatrixSync, files_by_asset
 from .config.cogmote_config import cogmatrix_target, subject_ids
 from .dto.remote import CogMatrixConfig
+from .finishing import finishing
 from .report.run_end import FinishStep, RunEnd, RunEndStep
 
 
@@ -36,7 +37,9 @@ class CogMatrix:
         *,
         title: str,
     ) -> None:
+        self._game = game
         self._session = game.session
+        self._finished = False
         self._subject_ids = subject_ids(game.session.config)
         target = cogmatrix_target(config, self._subject_ids)
         self._sync = CogMatrixSync()
@@ -47,9 +50,11 @@ class CogMatrix:
             target=self._sync.retry_pending, name="cogmatrix-retry", daemon=True
         ).start()
 
-    def upload(
-        self, files: Sequence[Path], video: CameraVideo | None = None
-    ) -> FinishStep:
+    @property
+    def finished(self) -> bool:
+        return self._finished
+
+    def finish(self, files: Sequence[Path], video: CameraVideo | None = None) -> None:
         """End the session and upload ``files``, then ``video``.
 
         ``files`` are paths in the session's data directory, as
@@ -74,10 +79,11 @@ class CogMatrix:
                 steps=run_end,
             )
 
-        return FinishStep(names, run)
+        finishing(self._game).run(FinishStep(names, run))
+        self._finished = True
 
-    def abort(self) -> FinishStep:
-        """End the session as aborted and upload nothing."""
+    def abort_step(self) -> FinishStep:
+        """End the session as aborted and upload nothing, for :mod:`.failures`."""
 
         def run(run_end: RunEnd) -> None:
             self._sync.abort(self._session, steps=run_end)

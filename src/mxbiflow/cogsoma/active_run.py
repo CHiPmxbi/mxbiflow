@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from .camera import Camera
     from .cogmatrix import CogMatrix
     from .cogmote import Cogmote
+    from .finishing import Finishing
 
 
 @dataclass
@@ -21,6 +22,8 @@ class ActiveRun:
     cogmote: Cogmote | None = None
     cogmatrix: CogMatrix | None = None
     camera: Camera | None = None
+    finishing: Finishing | None = None
+    """The steps after the run, once a service finishes."""
 
 
 _active = ActiveRun()
