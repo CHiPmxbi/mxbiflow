@@ -9,18 +9,19 @@ The device shows idle, or failed when a step failed, once ``main`` has returned.
 
 from ...core.path import get_base_path
 from ...gameloop.game import Game
+from ...infra.post_processing import run_summary
 from ...infra.progress import Step
 from ...models.session import Session
 from ...utils.systemd import notify_ready
 from ..active_run import active_run
 from ..cogmatrix.target import subject_ids
 from ..dto.remote import CogmoteConfig
-from ..finishing import Finishing, finishing
+from ..finishing import finishing, open_finishing
 from ..local_database import update_local_database
 from ..manifest import experiment_name
 from .device_status import CogmoteStatus
 from .remote_control import RemoteControl
-from .session_report import build_session_report, deliver_session_report
+from .session_report import build_session_report, send_session_report
 from .subject_configs import SubjectWriteBack
 from .trial_publisher import TrialPublisher, clear_trials
 
@@ -77,9 +78,9 @@ class Cogmote:
         active_run().ready = True
 
     def _ended(self) -> None:
-        opened = Finishing(self._game)
-        active_run().finishing = opened
-        self._status.publish_summary(opened.summary)
+        open_finishing()
+        flow = self._game.mxbiflow
+        self._status.publish_summary(run_summary(flow.session, flow.trials))
 
     def finish(self) -> None:
         """Save where each subject's next run starts (#307), then send the session
@@ -103,4 +104,4 @@ class Cogmote:
             experiment_name(get_base_path()),
             device_name=self.device_name,
         )
-        return deliver_session_report(report)
+        return send_session_report(report)

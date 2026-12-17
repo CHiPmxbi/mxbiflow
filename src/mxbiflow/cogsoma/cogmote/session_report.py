@@ -49,7 +49,7 @@ def _format_accuracy(value: float | None) -> str:
 
 
 def session_overview(
-    summary: SessionSummary, trials: Sequence[TrialMark] = (), task: str = ""
+    summary: SessionSummary, trials: Sequence[TrialMark], task: str
 ) -> list[Block]:
     """The report's fixed part: subtitle, stats, animals and session details."""
     date = summary.start_at.astimezone().date().isoformat() if summary.start_at else ""
@@ -105,8 +105,8 @@ class SessionReport:
 
 def build_session_report(
     session: Session,
-    trials: Sequence[TrialMark] = (),
-    task: str = "",
+    trials: Sequence[TrialMark],
+    task: str,
     *,
     device_name: str,
 ) -> SessionReport:
@@ -125,13 +125,9 @@ def build_session_report(
     )
 
 
-def deliver_session_report(report: SessionReport) -> str:
+def send_session_report(report: SessionReport) -> str:
     """Send ``report`` to the device's subscribers and return its URL."""
-    try:
-        with Client() as client:
-            receipt = client.report(report.title, report.blocks, summary=report.summary)
-        logger.info("session report sent: %s url=%s", report.title, receipt.url)
-        return receipt.url
-    except Exception:
-        logger.exception("failed to send session report")
-        raise
+    with Client() as client:
+        receipt = client.report(report.title, report.blocks, summary=report.summary)
+    logger.info("session report sent: %s url=%s", report.title, receipt.url)
+    return receipt.url

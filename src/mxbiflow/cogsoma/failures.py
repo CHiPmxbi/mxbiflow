@@ -3,25 +3,26 @@
 An experiment decorates its ``main`` with :func:`report_failures`. A refused run
 (:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
 Ctrl+C among them, is logged and raised; so is a ``main`` that opened a service
-(:class:`~mxbiflow.cogsoma.Cogmote`,
-:class:`~mxbiflow.cogsoma.CogMatrix`) and returned without finishing it. In
-both, systemd gets the reason unless the run had started, and what ``main`` opened is
-closed: cogmote is told, the CogMatrix session ends as aborted, and the device shows
-the failure. Nothing is uploaded or written back to the subjects: the data, the camera recording among it, stays in the
-run's data directory for a person to look at.
+(:class:`~mxbiflow.cogsoma.Cogmote`, :class:`~mxbiflow.cogsoma.CogMatrix`) and
+returned without finishing it. In both, systemd gets the reason unless the run had
+started, and what ``main`` opened is closed: cogmote is told, the CogMatrix session ends
+as aborted, and the device shows the failure. Nothing is uploaded or written back to the
+subjects: the data, the camera recording among it, stays in the run's data directory for
+a person to look at.
 """
 
 from collections.abc import Callable
 from functools import wraps
 
 from ..errors import RunRefused
-from ..infra.progress import Progress, Step
+from ..infra.progress import Step
+from ..models.session import Session
 from ..utils.logger import logger
 from ..utils.systemd import notify_failed
 from .active_run import ActiveRun, new_run
 from .cogmote.crash_report import send_crash_report
-from .cogmote.device_status import StatusReporter
 from .cogmote.service import Cogmote
+from .finishing import Finishing, open_finishing
 from .notify import notify
 
 RUN = Step("run", "run")
@@ -87,25 +88,35 @@ def _notify_not_started(reason: str) -> None:
 
 
 def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
-    """Close what the run opened; the device shows it failed for ``reason``."""
-    if run.finishing is None:
-        progress = Progress()
-        reporter = StatusReporter(progress)
-    else:  # it crashed after the game: keep the steps
-        run.finishing.close_screen()
-        progress, reporter = run.finishing.progress, run.finishing.reporter
-    progress.add([RUN])
-    progress.fail([RUN], reason)
+    """Show that the run failed for ``reason`` and keep its data on the rig."""
+    steps = _show_failed(run, reason)
     try:
-        session = cogmote.session
-        if session.start_at is not None and session.end_at is None:
-            session.end()
-        video = run.camera.stop() if run.camera is not None else None
-        if run.cogmatrix is not None and not run.cogmatrix.finished:
-            run.cogmatrix.abort(progress)
-        if run.camera is not None and video is not None:
-            run.camera.export_crashed(video, progress)
+        _end_session(cogmote.session)
+        _keep_data(run)
     except Exception:  # noqa: BLE001 - the reason is already reported
         logger.exception("cannot keep the data of the aborted run")
     finally:
-        reporter.close()
+        steps.reporter.close()
+
+
+def _show_failed(run: ActiveRun, reason: str) -> Finishing:
+    """Show the run as failed, after the steps of one that crashed after the game."""
+    steps = run.finishing or open_finishing()
+    steps.close_screen()
+    steps.progress.add([RUN])
+    steps.progress.fail([RUN], reason)
+    return steps
+
+
+def _end_session(session: Session) -> None:
+    if session.start_at is not None and session.end_at is None:
+        session.end()
+
+
+def _keep_data(run: ActiveRun) -> None:
+    """Stop the camera, end the CogMatrix session as aborted, export the recording."""
+    video = run.camera.stop() if run.camera is not None else None
+    if run.cogmatrix is not None and not run.cogmatrix.finished:
+        run.cogmatrix.abort()
+    if run.camera is not None:
+        run.camera.export(video)

@@ -7,7 +7,7 @@ from pymotego import Heading, KeyValue, Paragraph, Stats, Table
 from mxbiflow.cogsoma.cogmote.session_report import (
     SessionReport,
     build_session_report,
-    deliver_session_report,
+    send_session_report,
     session_overview,
 )
 from mxbiflow.infra.post_processing import (
@@ -144,7 +144,7 @@ class SessionReportTests(unittest.TestCase):
         self.assertIn(("Note", "Calibration complete"), details.items)
 
     def test_overview_without_animals_has_no_tables(self) -> None:
-        blocks = session_overview(_summary([]))
+        blocks = session_overview(_summary([]), [], "task")
         self.assertFalse(any(isinstance(block, Table) for block in blocks))
 
     @patch("mxbiflow.cogsoma.cogmote.session_report.session_overview")
@@ -168,11 +168,11 @@ class SessionReportTests(unittest.TestCase):
         )
 
     @patch("mxbiflow.cogsoma.cogmote.session_report.Client")
-    def test_deliver_reports_through_cogmotego(self, client: Mock) -> None:
+    def test_sends_through_cogmotego(self, client: Mock) -> None:
         report_ = client.return_value.__enter__.return_value.report
         report_.return_value.url = "https://mote/r/1"
 
-        url = deliver_session_report(
+        url = send_session_report(
             SessionReport("mxbi-1 daily report", "summary", [Paragraph("x")])
         )
 
@@ -188,12 +188,12 @@ class SessionReportTests(unittest.TestCase):
         self.assertIsNone(accuracy(trials, "m3"))
 
     @patch("mxbiflow.cogsoma.cogmote.session_report.Client")
-    def test_deliver_failure_is_raised(self, client: Mock) -> None:
+    def test_a_failure_to_send_is_raised(self, client: Mock) -> None:
         client.return_value.__enter__.return_value.report.side_effect = RuntimeError(
             "503"
         )
         with self.assertRaises(RuntimeError):
-            deliver_session_report(SessionReport("t", "s", []))
+            send_session_report(SessionReport("t", "s", []))
 
 
 if __name__ == "__main__":

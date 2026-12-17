@@ -70,27 +70,18 @@ def export_recording(
     Raises :class:`ExportError` or :class:`OSError` with the segments untouched; a
     retry starts over, so what an earlier attempt left in ``directory`` is removed.
     """
-    shutil.rmtree(directory, ignore_errors=True)
-    directory.mkdir(parents=True)
-    segments = [segment for segment in recorded.segments if segment.is_file()]
-    for gone in set(recorded.segments) - set(segments):
-        logger.warning("camera recording %s is gone", gone)
+    _empty(directory)
+    segments = _existing(recorded.segments)
     if not segments:
         return
     size = sum(segment.stat().st_size for segment in segments)
-    free = shutil.disk_usage(directory).free
-    if free < size:
-        raise ExportError(
-            f"not enough disk space to export the camera recording: "
-            f"{size} bytes needed, {free} free"
-        )
+    _check_free_space(directory, size)
+    start = min(map(start_of, segments))
     if http is None:
         http = httpx.Client(base_url=MEDIAMTX_PLAYBACK, timeout=_EXPORT_TIMEOUT)
     try:
         with http as client:
-            spans = _timespans(
-                client, path, min(map(start_of, segments)), recorded.stopped
-            )
+            spans = _timespans(client, path, start, recorded.stopped)
             files = [
                 _export_part(client, path, start, duration, directory, on_bytes)
                 for start, duration in _split(spans, size)
@@ -103,7 +94,33 @@ def export_recording(
         shutil.rmtree(directory, ignore_errors=True)
         raise
     write_subtitles(files, recorded.trials, capture_latency=recorded.capture_latency)
-    # The caller records that the export is done, which must not outlive these names.
+    _sync_names(directory)
+
+
+def _empty(directory: Path) -> None:
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir(parents=True)
+
+
+def _existing(segments: Sequence[Path]) -> list[Path]:
+    """Those that MediaMTX has not deleted; the others are logged."""
+    for gone in (segment for segment in segments if not segment.is_file()):
+        logger.warning("camera recording %s is gone", gone)
+    return [segment for segment in segments if segment.is_file()]
+
+
+def _check_free_space(directory: Path, size: int) -> None:
+    free = shutil.disk_usage(directory).free
+    if free < size:
+        raise ExportError(
+            f"not enough disk space to export the camera recording: "
+            f"{size} bytes needed, {free} free"
+        )
+
+
+def _sync_names(directory: Path) -> None:
+    """Put the files' names on the disk: the caller then records that the export is
+    done, which must not outlive them."""
     descriptor = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(descriptor)
