@@ -62,14 +62,14 @@ class CameraRecording:
         self._url = f"{api_url}/v3/config/paths/patch/{path}"
         self._directory = directory
         self._http = http if http is not None else httpx.Client(timeout=5.0)
-        self._started: datetime | None = None
+        self._recording_start_at: datetime | None = None
 
     def start(self) -> None:
         """Switch recording on.
 
         Raises :class:`CameraStartError` when MediaMTX refuses.
         """
-        started = datetime.now(UTC)
+        recording_start_at = datetime.now(UTC)
         try:
             self._set_record(True)
         except httpx.HTTPError as error:
@@ -77,19 +77,19 @@ class CameraRecording:
             raise CameraStartError(
                 f"MediaMTX cannot record the camera: {error}"
             ) from error
-        self._started = started
+        self._recording_start_at = recording_start_at
         logger.info("camera recording started")
 
     def stop(
         self, captions: Sequence[Caption], *, capture_latency: timedelta
     ) -> CameraVideo | None:
         """Switch recording off and return what it wrote, if anything."""
-        started, self._started = self._started, None
-        if started is None:
+        recording_start_at, self._recording_start_at = self._recording_start_at, None
+        if recording_start_at is None:
             return None
         self._switch_off()
-        self._wait_for_last_part(started)
-        segments = self._segments_since(started)
+        self._wait_for_last_part(recording_start_at)
+        segments = self._segments_since(recording_start_at)
         logger.info("camera recording stopped: %d segments", len(segments))
         if not segments:
             return None
@@ -109,11 +109,11 @@ class CameraRecording:
         finally:
             self._http.close()
 
-    def _wait_for_last_part(self, started: datetime) -> None:
+    def _wait_for_last_part(self, recording_start_at: datetime) -> None:
         """MediaMTX writes the last part of the segment after recording is off."""
         deadline = time.monotonic() + _FINISH_LIMIT_S
         while time.monotonic() < deadline:
-            segments = self._segments_since(started)
+            segments = self._segments_since(recording_start_at)
             if segments and is_finished(segments[-1]):
                 return
             time.sleep(0.05)
@@ -121,12 +121,12 @@ class CameraRecording:
             "MediaMTX did not finish a camera recording within %g s", _FINISH_LIMIT_S
         )
 
-    def _segments_since(self, started: datetime) -> list[Path]:
+    def _segments_since(self, recording_start_at: datetime) -> list[Path]:
         return [
             path
             for path in sorted(self._directory.glob("*.mp4"))
             if (start := segment_start(path)) is not None
-            and start >= started - _START_TOLERANCE
+            and start >= recording_start_at - _START_TOLERANCE
         ]
 
     def _set_record(self, record: bool) -> None:

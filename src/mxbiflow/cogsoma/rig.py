@@ -80,16 +80,16 @@ class RigConfiguration:
         if answer.configuration is None:
             raise PanelError("the device has no configuration in cogmote")
         try:
-            valid = RemoteConfiguration.model_validate(
+            configuration = RemoteConfiguration.model_validate(
                 answer.configuration, extra="forbid"
             )
         except ValidationError as error:
             raise PanelError(
                 f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
             ) from error
-        if valid.remote is None:
+        if configuration.remote is None:
             raise PanelError("the configuration in cogmote has no remote section")
-        return cls(answer.revision, valid)
+        return cls(answer.revision, configuration)
 
 
 class CogmotePanelSource:
@@ -105,9 +105,9 @@ class CogmotePanelSource:
     def __init__(self, rig_config: RigConfig, operator: Operator) -> None:
         self._rig_config = rig_config
         self._operator = operator
-        self._loaded: RigConfiguration | None = None
-        self._saved: RemoteConfiguration | None = None
-        self._options: tuple[AnimalOption, ...] | None = None
+        self._rig_configuration: RigConfiguration | None = None
+        self._run_configuration: RemoteConfiguration | None = None
+        self._animal_options: tuple[AnimalOption, ...] | None = None
         self._notice = ""
 
     @property
@@ -130,21 +130,23 @@ class CogmotePanelSource:
         return self._notice
 
     @property
-    def saved(self) -> RemoteConfiguration:
+    def run_configuration(self) -> RemoteConfiguration:
         """The configuration after the last save, which the run starts from."""
-        assert self._saved is not None, "the panels continued without a save"
-        return self._saved
+        assert self._run_configuration is not None, (
+            "the panels continued without a save"
+        )
+        return self._run_configuration
 
     def _load(self) -> RigConfiguration:
-        if self._loaded is None:
+        if self._rig_configuration is None:
             try:
                 answer = self._rig_config.load()
             except CogmoteError as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
                 ) from error
-            self._loaded = RigConfiguration.of(answer)
-        return self._loaded
+            self._rig_configuration = RigConfiguration.of(answer)
+        return self._rig_configuration
 
     def hardware(self) -> MXBIModel:
         return self._load().configuration.hardware
@@ -167,16 +169,18 @@ class CogmotePanelSource:
         A subject without exactly one RFID tag, or named like another, is not
         offered; the notice says so. Those offered go to the rig's own ``db.json``.
         """
-        if self._options is None:
+        if self._animal_options is None:
             self._notice = ""
             subjects = self._load().configuration.session.subjects
             candidates, unavailable = self._candidates()
-            self._options, skipped = _offered(subjects, candidates)
+            self._animal_options, skipped = _offered(subjects, candidates)
             self._notice = " ".join(text for text in (unavailable, skipped) if text)
             update_local_database(
-                animals={option.name: option.rfid_tag for option in self._options}
+                animals={
+                    option.name: option.rfid_tag for option in self._animal_options
+                }
             )
-        return self._options
+        return self._animal_options
 
     def _candidates(self) -> tuple[tuple[SubjectCandidate, ...], str]:
         """CogMatrix's subjects the operator may add, and why there are none."""
@@ -212,14 +216,14 @@ class CogmotePanelSource:
             )
         except ProblemError as error:
             if error.code == "revision_stale":
-                self._loaded = None
-                self._options = None
+                self._rig_configuration = None
+                self._animal_options = None
             raise _not_saved(error) from error
         except CogmoteError as error:
             raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
-        self._loaded = RigConfiguration.of(answer)
-        self._saved = self._loaded.configuration
-        self._options = None
+        self._rig_configuration = RigConfiguration.of(answer)
+        self._run_configuration = self._rig_configuration.configuration
+        self._animal_options = None
 
 
 def _offered(
@@ -324,7 +328,7 @@ class CogmoteRig:
         """Where the panels saved, once both of them continued."""
         if self._cogmote is None:
             return SavedLocally()
-        return SavedToCogmote(self._cogmote.saved)
+        return SavedToCogmote(self._cogmote.run_configuration)
 
     def status(self) -> str:
         if self._operator is not None:

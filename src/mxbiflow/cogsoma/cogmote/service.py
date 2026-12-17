@@ -84,8 +84,8 @@ class Cogmote:
 
     def _ended(self) -> None:
         open_finishing()
-        flow = self._game.mxbiflow
-        self._status.publish_summary(run_summary(flow.session, flow.trials))
+        mxbiflow = self._game.mxbiflow
+        self._status.publish_summary(run_summary(mxbiflow.session, mxbiflow.trials))
 
     def finish(self) -> None:
         """Save where each subject's next run starts, then send the session report if
@@ -102,10 +102,10 @@ class Cogmote:
         self._finished = True
 
     def _send_report(self) -> str:
-        flow = self._game.mxbiflow
+        mxbiflow = self._game.mxbiflow
         report = build_session_report(
-            flow.session,
-            flow.trials,
+            mxbiflow.session,
+            mxbiflow.trials,
             experiment_name(get_base_path()),
             device_name=self.device_name,
         )

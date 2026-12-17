@@ -14,11 +14,11 @@ class RPIGpioPumpCard(DeviceCard[GPIORewarderModel]):
         super().__init__()
         self.set_title("GPIO Pump")
 
-        lable_gpio_pin = QLabel("GPIO Pin:")
+        label_gpio_pin = QLabel("GPIO Pin:")
         self.line_gpio_pin = QLineEdit("0")
         int_validator = QIntValidator(0, 40, self)
         self.line_gpio_pin.setValidator(int_validator)
-        self.layout_config.addRow(lable_gpio_pin, self.line_gpio_pin)
+        self.layout_config.addRow(label_gpio_pin, self.line_gpio_pin)
 
     def load_config(self, model: GPIORewarderModel) -> None:
         self.checkbox_enabled.setChecked(model.enabled)

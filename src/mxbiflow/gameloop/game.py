@@ -51,8 +51,8 @@ class Game:
         self._mxbi = mxbi
         self._aplayer = self._mxbi.aplayer
 
-        self._detector_binder = detector_bridge
-        self._detector_binder.start()
+        self._detector_bridge = detector_bridge
+        self._detector_bridge.start()
 
         self._scheduler = Scheduler(self._session, self._scene_manager)
 
@@ -61,7 +61,7 @@ class Game:
             self._shortcuts,
             on_quit=self.request_quit,
             on_capture=self._capture_screen,
-            detector_bridge=self._detector_binder,
+            detector_bridge=self._detector_bridge,
             manual_control=self._scheduler,
         )
 
@@ -146,7 +146,7 @@ class Game:
         while self._running:
             dt = self._clock.tick(self._session.max_fps) / 1000.0
 
-            self._detector_binder.emit_pygame_event()
+            self._detector_bridge.emit_pygame_event()
             if self._remote_control is not None:
                 self._remote_control.poll()
 

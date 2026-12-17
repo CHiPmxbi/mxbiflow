@@ -132,13 +132,13 @@ class Train(Scene):
         if self._trial_done:
             return
         self._trial_done = True
-        flow = get_mxbiflow()
-        animal = flow.session.require_current_animal()
-        DataLogger(flow.session, animal=animal.name, stage="train", name="result").save(
-            {"trial": 1}
-        )
-        flow.session.add_trial()
-        flow.publish_trial({"trial": 1}, correct=True)
+        mxbiflow = get_mxbiflow()
+        animal = mxbiflow.session.require_current_animal()
+        DataLogger(
+            mxbiflow.session, animal=animal.name, stage="train", name="result"
+        ).save({"trial": 1})
+        mxbiflow.session.add_trial()
+        mxbiflow.publish_trial({"trial": 1}, correct=True)
         pygame.event.post(Event(pygame.QUIT))
 
     def draw(self, screen: Surface) -> None:

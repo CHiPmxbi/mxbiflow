@@ -10,7 +10,7 @@ from cogmatrix.pending_session import PendingSession
 from ...infra.progress import Progress, Step
 from ..camera.export import ExportError
 from ..camera.service import export_with_progress
-from .local_data import LocalData
+from .session_data import SessionData
 
 END_SESSION = Step("end_session", "End the CogMatrix session")
 UPLOAD_RESULTS = Step("upload_results", "Upload the results")
@@ -18,7 +18,7 @@ UPLOAD_VIDEO = Step("upload_recording", "Upload the camera recording")
 
 
 def complete(
-    cogmatrix_session: PendingSession, local: LocalData, progress: Progress
+    cogmatrix_session: PendingSession, session_data: SessionData, progress: Progress
 ) -> None:
     """Give CogMatrix everything it lacks of a session that was played to its end.
 
@@ -28,7 +28,7 @@ def complete(
     cogmatrix_session.create_session()
     end_session(cogmatrix_session, progress)
     upload_results(cogmatrix_session, progress)
-    upload_video(cogmatrix_session, local, progress)
+    upload_video(cogmatrix_session, session_data, progress)
     cogmatrix_session.close()
     cogmatrix_session.forget()
 
@@ -44,19 +44,19 @@ def complete_aborted(cogmatrix_session: PendingSession, progress: Progress) -> N
 
 
 def export_camera_video(
-    cogmatrix_session: PendingSession, local: LocalData, progress: Progress
+    cogmatrix_session: PendingSession, session_data: SessionData, progress: Progress
 ) -> None:
     """Export the camera video to standard MP4 next to the record.
 
     Raises with the segments untouched; another export starts over.
     """
-    if local.camera_video is None or local.exported:
+    if session_data.camera_video is None or session_data.exported:
         return
     export_with_progress(
-        local.camera_video, cogmatrix_session.directory / "camera", progress
+        session_data.camera_video, cogmatrix_session.directory / "camera", progress
     )
-    local.exported = True
-    local.save(cogmatrix_session.directory)
+    session_data.exported = True
+    session_data.save(cogmatrix_session.directory)
 
 
 def end_session(cogmatrix_session: PendingSession, progress: Progress) -> None:
@@ -75,13 +75,13 @@ def upload_results(cogmatrix_session: PendingSession, progress: Progress) -> Non
 
 
 def upload_video(
-    cogmatrix_session: PendingSession, local: LocalData, progress: Progress
+    cogmatrix_session: PendingSession, session_data: SessionData, progress: Progress
 ) -> None:
     """Upload the exported camera video, if there is one, and delete the segments it
     was exported from."""
-    if local.camera_video is None:
+    if session_data.camera_video is None:
         return
-    if not local.exported:
+    if not session_data.exported:
         raise ExportError("the camera recording is not exported")
     exports = sorted((cogmatrix_session.directory / "camera").glob("*"))
     progress.start(
@@ -91,6 +91,6 @@ def upload_video(
         {f"camera-{f.name}": f for f in exports},
         on_progress=lambda sent: progress.advance(UPLOAD_VIDEO, sent),
     )
-    for segment in local.camera_video.segments:
+    for segment in session_data.camera_video.segments:
         segment.unlink(missing_ok=True)
     progress.done(UPLOAD_VIDEO)

@@ -21,8 +21,11 @@ from test_session import make_session
 
 from mxbiflow.cogsoma.camera.export import ExportError
 from mxbiflow.cogsoma.camera.mediamtx import CameraVideo
-from mxbiflow.cogsoma.cogmatrix.local_data import LocalData, get_cogmatrix_state_path
 from mxbiflow.cogsoma.cogmatrix.service import CogMatrix
+from mxbiflow.cogsoma.cogmatrix.session_data import (
+    SessionData,
+    get_cogmatrix_state_path,
+)
 from mxbiflow.cogsoma.cogmatrix.upload_command import list_runs, upload_run
 from mxbiflow.cogsoma.dto.remote import (
     CogMatrixConfig,
@@ -464,10 +467,10 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.refuse = {"upload"}
         self.run_session(camera_video)
         [record_dir] = list(self.state.iterdir())
-        local = LocalData.load(record_dir)
-        self.assertTrue(local.exported)
-        assert local.camera_video is not None
-        self.assertEqual(local.camera_video.segments, camera_video.segments)
+        session_data = SessionData.load(record_dir)
+        self.assertTrue(session_data.exported)
+        assert session_data.camera_video is not None
+        self.assertEqual(session_data.camera_video.segments, camera_video.segments)
         self.export_error = ExportError("MediaMTX is down now")
         self.fake.refuse = set()
 

@@ -41,7 +41,7 @@ class DeviceCard[T](CardFrame):
         self.layout_config = QFormLayout()
         self.layout_main.addLayout(self.layout_config)
 
-        self.lable_enabled = QLabel("Enabled:")
+        self.label_enabled = QLabel("Enabled:")
         self.checkbox_enabled = QCheckBox()
         self.checkbox_enabled.setChecked(False)
 
@@ -50,7 +50,7 @@ class DeviceCard[T](CardFrame):
         self.int_validator = QIntValidator(0, 1000, self)
         self.line_device_id.setValidator(self.int_validator)
         if mount_base_fields:
-            self.layout_config.addRow(self.lable_enabled, self.checkbox_enabled)
+            self.layout_config.addRow(self.label_enabled, self.checkbox_enabled)
             self.layout_config.addRow(self.label_id, self.line_device_id)
 
     def _open_menu(self, position: QPoint) -> None:

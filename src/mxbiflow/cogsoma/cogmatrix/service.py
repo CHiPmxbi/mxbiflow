@@ -35,7 +35,7 @@ from ..finishing import finishing
 from ..notify import notify
 from ..subject_ids import subject_ids
 from .assets import files_by_asset
-from .local_data import LocalData, get_cogmatrix_state_path
+from .session_data import SessionData, get_cogmatrix_state_path
 from .steps import (
     END_SESSION,
     UPLOAD_RESULTS,
@@ -71,7 +71,7 @@ class CogMatrix:
         self._finished = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
-        self._cogmatrix_session, self._local = _create_pending_session(
+        self._cogmatrix_session, self._session_data = _create_pending_session(
             session, target=target, title=title
         )
         active_run().cogmatrix = self
@@ -104,8 +104,8 @@ class CogMatrix:
         assets = files_by_asset(self._session, files)
         assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
         # The video before the end: a session that ended has all it needs.
-        self._local.camera_video = video
-        self._local.save(self._cogmatrix_session.directory)
+        self._session_data.camera_video = video
+        self._session_data.save(self._cogmatrix_session.directory)
         self._cogmatrix_session.save_end(
             self._session.end_at or datetime.now(UTC),
             ExperimentSessionStatus.completed,
@@ -118,10 +118,12 @@ class CogMatrix:
             # The export needs no network, and MediaMTX deletes the segments after a
             # while, so it does not wait for a successful upload.
             with progress.step(EXPORT_VIDEO):
-                export_camera_video(self._cogmatrix_session, self._local, progress)
+                export_camera_video(
+                    self._cogmatrix_session, self._session_data, progress
+                )
             uploads.append(UPLOAD_VIDEO)
         with progress.step(*uploads), self._kept_if_it_fails():
-            complete(self._cogmatrix_session, self._local, progress)
+            complete(self._cogmatrix_session, self._session_data, progress)
         self._finished = True
 
     def abort(self) -> None:
@@ -142,7 +144,7 @@ class CogMatrix:
             yield
         except Exception as error:
             self._cogmatrix_session.save_error(error)
-            _tell_not_uploaded(self._cogmatrix_session, self._local)
+            _tell_not_uploaded(self._cogmatrix_session, self._session_data)
             raise
         finally:
             self._cogmatrix_session.release()
@@ -161,7 +163,7 @@ class CogMatrix:
 
 def _create_pending_session(
     session: Session, *, target: CogMatrixTarget, title: str
-) -> tuple[PendingSession, LocalData]:
+) -> tuple[PendingSession, SessionData]:
     """Write the started session's record, which no other process can then upload."""
     try:
         code = code_version(get_base_path())
@@ -191,21 +193,23 @@ def _create_pending_session(
     )
     name = str(session.data_path).replace("/", "-")
     cogmatrix_session = PendingSession(get_cogmatrix_state_path() / name, record)
-    local = LocalData(data_root=session.data_root, data_path=session.data_path)
+    session_data = SessionData(data_root=session.data_root, data_path=session.data_path)
     cogmatrix_session.lock()
-    local.save(cogmatrix_session.directory)
+    session_data.save(cogmatrix_session.directory)
     cogmatrix_session.save()
-    return cogmatrix_session, local
+    return cogmatrix_session, session_data
 
 
-def _tell_not_uploaded(cogmatrix_session: PendingSession, local: LocalData) -> None:
+def _tell_not_uploaded(
+    cogmatrix_session: PendingSession, session_data: SessionData
+) -> None:
     record = cogmatrix_session.record
     try:
         notify(
             f"{record.title} is not complete in CogMatrix",
             f"{record.error}\n\n"
             f"Its data stays on the device:\n"
-            f"{local.places()}\n\n"
+            f"{session_data.places()}\n\n"
             f"Nothing uploads it by itself. Once the cause is fixed, run on the "
             f"device, in {get_base_path()}:\n"
             f"uv run python -m mxbiflow.cogsoma upload {cogmatrix_session.directory.name}",

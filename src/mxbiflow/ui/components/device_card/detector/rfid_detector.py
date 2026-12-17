@@ -16,15 +16,15 @@ class RFIDDetectorCard(DeviceCard[RFIDContinuousDetectorModel]):
         super().__init__()
         self.set_title("Single RFID Detector")
 
-        lable_port = QLabel("Port:")
+        label_port = QLabel("Port:")
         self.combo_port = PortCombo()
-        self.layout_config.addRow(lable_port, self.combo_port)
+        self.layout_config.addRow(label_port, self.combo_port)
 
-        lable_baudrate = QLabel("Baudrate:")
+        label_baudrate = QLabel("Baudrate:")
         self.combo_baudrate = QComboBox()
         for text, value in get_baudrates():
             self.combo_baudrate.addItem(text, value)
-        self.layout_config.addRow(lable_baudrate, self.combo_baudrate)
+        self.layout_config.addRow(label_baudrate, self.combo_baudrate)
 
         label_poll_interval = QLabel("Poll Interval:")
         self._line_poll_interval = QLineEdit()

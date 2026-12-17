@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from ...core.path import get_internal_state_path
 from ..camera.mediamtx import CameraVideo
 
-LOCAL_DATA = "mxbiflow.json"
+SESSION_DATA = "mxbiflow.json"
 """Its file, next to the record of ``cogmatrix.pending_session``."""
 
 
@@ -18,7 +18,7 @@ def get_cogmatrix_state_path() -> Path:
     return get_internal_state_path() / "cogmatrix"
 
 
-class LocalData(BaseModel):
+class SessionData(BaseModel):
     """Where the session's data is, and its camera video until that is uploaded.
 
     Unknown fields are refused.
@@ -34,12 +34,12 @@ class LocalData(BaseModel):
 
     @classmethod
     def load(cls, directory: Path) -> Self:
-        return cls.model_validate_json((directory / LOCAL_DATA).read_text("utf-8"))
+        return cls.model_validate_json((directory / SESSION_DATA).read_text("utf-8"))
 
     def save(self, directory: Path) -> None:
-        tmp = directory / f"{LOCAL_DATA}.tmp"
+        tmp = directory / f"{SESSION_DATA}.tmp"
         tmp.write_text(self.model_dump_json(indent=2), encoding="utf-8")
-        tmp.replace(directory / LOCAL_DATA)
+        tmp.replace(directory / SESSION_DATA)
 
     def places(self) -> str:
         """The directories to look in, for a person."""

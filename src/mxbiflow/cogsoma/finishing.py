@@ -65,5 +65,5 @@ def show_finish_progress(game: Game) -> None:
     without it. The screen stays until ``main`` returns and 15 seconds longer; it ignores
     input, since an animal may touch it.
     """
-    flow = game.mxbiflow
-    finishing().open_screen(game, run_summary(flow.session, flow.trials))
+    mxbiflow = game.mxbiflow
+    finishing().open_screen(game, run_summary(mxbiflow.session, mxbiflow.trials))
