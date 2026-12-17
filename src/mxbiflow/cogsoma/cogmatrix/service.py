@@ -25,7 +25,6 @@ from cogmatrix import ExperimentSessionStatus
 from cogmatrix.git import code_version
 
 from ...core.path import get_base_path
-from ...infra.progress import Progress
 from ...models.session import Session
 from ...utils.logger import logger
 from ..active_run import active_run
@@ -125,8 +124,9 @@ class CogMatrix:
             self._run.forget()
         self._finished = True
 
-    def abort(self, progress: Progress) -> None:
+    def abort(self) -> None:
         """End the session as aborted and upload nothing, for :mod:`..failures`."""
+        progress = finishing().progress
         with progress.step(END_SESSION), self._kept_if_it_fails():
             self._run.save_end(
                 self._session.end_at or datetime.now(UTC),

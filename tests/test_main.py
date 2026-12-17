@@ -132,7 +132,7 @@ class MainTests(unittest.TestCase):
                 "SubjectWriteBack": {},
                 "notify_ready": {},
                 "notify_failed": {},
-                "deliver_session_report": {"return_value": "https://mote/r/1"},
+                "send_session_report": {"return_value": "https://mote/r/1"},
                 "build_session_report": {},
                 "experiment_name": {"return_value": "task"},
                 "CogmoteStatus": {},
@@ -430,12 +430,12 @@ class RemoteRunTests(MainTests):
 
         self.run_main()
 
-        self.mocks["deliver_session_report"].assert_not_called()
+        self.mocks["send_session_report"].assert_not_called()
         self.assertNotIn("send_report", self.step_names())
 
     def test_a_failed_step_does_not_stop_the_next_ones(self) -> None:
         self.write_back.send.side_effect = RuntimeError("not current")
-        self.mocks["deliver_session_report"].side_effect = ConnectionError("offline")
+        self.mocks["send_session_report"].side_effect = ConnectionError("offline")
 
         self.run_main()
 

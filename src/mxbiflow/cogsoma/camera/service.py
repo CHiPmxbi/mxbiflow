@@ -3,7 +3,6 @@
 from datetime import timedelta
 
 from ...gameloop.game import Game
-from ...infra.progress import Progress
 from ..active_run import active_run
 from ..dto.remote import CameraConfig
 from ..finishing import finishing
@@ -40,14 +39,13 @@ class Camera:
     def export(self, video: CameraVideo | None) -> None:
         """Export ``video`` into ``camera/`` in the run's data directory.
 
-        For an experiment that does not record in CogMatrix, which uploads it
-        otherwise. A failed export leaves the recording to MediaMTX's retention.
+        For a run that CogMatrix does not take the recording of: the experiment does
+        not record there, or the run crashed. A failed export leaves the recording to
+        MediaMTX's retention.
         """
-        if video is not None:
-            self.export_crashed(video, finishing().progress)
-
-    def export_crashed(self, video: CameraVideo, progress: Progress) -> None:
-        """The same, shown in ``progress``, for a run that crashed (:mod:`..failures`)."""
+        if video is None:
+            return
+        progress = finishing().progress
         with progress.step(EXPORT_RECORDING):
             directory = self._game.session.absolute_data_path
             if directory is None:

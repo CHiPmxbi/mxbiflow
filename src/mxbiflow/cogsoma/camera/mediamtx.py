@@ -88,21 +88,9 @@ class CameraRecording:
         started, self._started = self._started, None
         if started is None:
             return None
-        try:
-            self._set_record(False)
-        except httpx.HTTPError as error:
-            # experiment.service switches it off again when the run stops.
-            logger.warning("cannot stop the camera recording: %s", error)
-        finally:
-            self._http.close()
-        # MediaMTX writes the last part of the segment after recording is off.
-        time.sleep(self._settle_s)
-        segments = [
-            path
-            for path in sorted(self._directory.glob("*.mp4"))
-            if (start := segment_start(path)) is not None
-            and start >= started - _START_TOLERANCE
-        ]
+        self._switch_off()
+        self._wait_for_last_part()
+        segments = self._segments_since(started)
         logger.info("camera recording stopped: %d segments", len(segments))
         if not segments:
             return None
@@ -112,6 +100,27 @@ class CameraRecording:
             trials=list(trials),
             capture_latency=capture_latency,
         )
+
+    def _switch_off(self) -> None:
+        try:
+            self._set_record(False)
+        except httpx.HTTPError as error:
+            # experiment.service switches it off again when the run stops.
+            logger.warning("cannot stop the camera recording: %s", error)
+        finally:
+            self._http.close()
+
+    def _wait_for_last_part(self) -> None:
+        # MediaMTX writes the last part of the segment after recording is off.
+        time.sleep(self._settle_s)
+
+    def _segments_since(self, started: datetime) -> list[Path]:
+        return [
+            path
+            for path in sorted(self._directory.glob("*.mp4"))
+            if (start := segment_start(path)) is not None
+            and start >= started - _START_TOLERANCE
+        ]
 
     def _set_record(self, record: bool) -> None:
         self._http.patch(self._url, json={"record": record}).raise_for_status()

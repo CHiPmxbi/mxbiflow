@@ -591,7 +591,7 @@ class CogMatrixTests(unittest.TestCase):
         session, cogmatrix = self.start()
         DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
-        cogmatrix.abort(self.steps)
+        cogmatrix.abort()
 
         # Its list stays open, so CogMatrix does not take the data as complete.
         self.assertEqual(self.names(), ["create", "upload_data", "end"])
@@ -605,7 +605,7 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.offline = True
         session, cogmatrix = self.start()
         session.end()
-        cogmatrix.abort(self.steps)
+        cogmatrix.abort()
         self.fake.offline = False
 
         self.upload()

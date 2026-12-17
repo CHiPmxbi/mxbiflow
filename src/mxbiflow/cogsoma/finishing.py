@@ -3,14 +3,14 @@
 ``main`` finishes each service it opened by itself, in the order it wants. A service
 only does its own steps, in a ``with progress.step(...)`` block. From the end of the game
 (:class:`~mxbiflow.cogsoma.Cogmote` opens it) until ``main`` has returned
-(:func:`.failures.report_failures` closes it), the device status is told of every change,
-so that cogmote shows the list and does not start the next run before the last service
-is done. The rig's own screen is told too when ``main`` calls
-:func:`show_finish_progress`.
+(:func:`.failures.report_failures` closes it, and opens it for a run that crashed), the
+device status is told of every change, so that cogmote shows the list and does not start
+the next run before the last service is done. The rig's own screen is told too when
+``main`` calls :func:`show_finish_progress`.
 """
 
 from ..gameloop.game import Game
-from ..infra.post_processing import run_summary
+from ..infra.post_processing import RunSummary, run_summary
 from ..infra.progress import Progress
 from ..ui.run_end_screen import RunEndScreen, run_end_screen
 from .active_run import active_run
@@ -18,19 +18,15 @@ from .cogmote.device_status import StatusReporter
 
 
 class Finishing:
-    """What happens after the run ``game`` played."""
+    """The steps after the run, and who shows them."""
 
-    def __init__(self, game: Game) -> None:
-        flow = game.mxbiflow
-        self.summary = run_summary(flow.session, flow.trials)
+    def __init__(self) -> None:
         self.progress = Progress()
         self.reporter = StatusReporter(self.progress)
         self._screen: RunEndScreen | None = None
 
-    def open_screen(self, game: Game) -> None:
-        self._screen = run_end_screen(
-            game, self.summary, steps=lambda: self.progress.steps
-        )
+    def open_screen(self, game: Game, summary: RunSummary) -> None:
+        self._screen = run_end_screen(game, summary, steps=lambda: self.progress.steps)
         self._screen.show()
         self.progress.on_change(self._screen.show)
 
@@ -45,6 +41,13 @@ class Finishing:
     def close_screen(self) -> None:
         if self._screen is not None:
             self._screen.close()
+
+
+def open_finishing() -> Finishing:
+    """Open the run's list of steps, which shows the device finishing."""
+    opened = Finishing()
+    active_run().finishing = opened
+    return opened
 
 
 def finishing() -> Finishing:
@@ -62,4 +65,5 @@ def show_finish_progress(game: Game) -> None:
     without it. The screen stays until ``main`` returns and 15 seconds longer; it ignores
     input, since an animal may touch it.
     """
-    finishing().open_screen(game)
+    flow = game.mxbiflow
+    finishing().open_screen(game, run_summary(flow.session, flow.trials))

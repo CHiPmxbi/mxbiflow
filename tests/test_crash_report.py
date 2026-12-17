@@ -24,7 +24,9 @@ class BuildCrashReportTests(unittest.TestCase):
         try:
             raise ValueError("boom")
         except ValueError as exc:
-            report = build_crash_report(exc, _make_session(), device_name="mxbi5")
+            report = build_crash_report(
+                exc, _make_session(), Path("/nonexistent/mxbi.log"), device_name="mxbi5"
+            )
 
         self.assertEqual(report.title, "mxbi5 Crash Report")
         self.assertIn("Crash Report - mxbi5", report.body)
@@ -77,61 +79,27 @@ class BuildCrashReportTests(unittest.TestCase):
 
 
 class SendCrashReportTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
-    @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
-    def test_sends_built_report(
-        self,
-        build_report: Mock,
-        notify: Mock,
-    ) -> None:
-        report = SimpleNamespace(title="mxbi5 Crash Report", body="boom")
-        build_report.return_value = report
-        error = RuntimeError("boom")
-        session = _make_session()
-        log_file = Path("mxbi.log")
-
-        send_crash_report(error, session, log_file, device_name="mxbi5")
-
-        build_report.assert_called_once_with(
-            error, session, log_file, device_name="mxbi5"
-        )
-        notify.assert_called_once_with(report.title, report.body, severity="critical")
-
     @patch("mxbiflow.cogsoma.cogmote.crash_report.get_default_log_file_path")
     @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
     @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
-    def test_uses_default_log_file_when_omitted(
+    def test_sends_the_report_with_the_runs_log(
         self,
         build_report: Mock,
-        _notify: Mock,
+        notify: Mock,
         get_default_log_file_path: Mock,
     ) -> None:
+        report = SimpleNamespace(title="mxbi5 Crash Report", body="boom")
+        build_report.return_value = report
+        get_default_log_file_path.return_value = Path("log/mxbi.log")
         error = RuntimeError("boom")
         session = _make_session()
-        get_default_log_file_path.return_value = Path("log/mxbi.log")
 
         send_crash_report(error, session, device_name="mxbi5")
 
         build_report.assert_called_once_with(
             error, session, Path("log/mxbi.log"), device_name="mxbi5"
         )
-
-    @patch("mxbiflow.cogsoma.cogmote.crash_report.get_default_log_file_path")
-    @patch("mxbiflow.cogsoma.cogmote.crash_report.notify")
-    @patch("mxbiflow.cogsoma.cogmote.crash_report.build_crash_report")
-    def test_explicit_none_disables_log_attachment(
-        self,
-        build_report: Mock,
-        _notify: Mock,
-        get_default_log_file_path: Mock,
-    ) -> None:
-        error = RuntimeError("boom")
-        session = _make_session()
-
-        send_crash_report(error, session, log_file=None, device_name="mxbi5")
-
-        get_default_log_file_path.assert_not_called()
-        build_report.assert_called_once_with(error, session, None, device_name="mxbi5")
+        notify.assert_called_once_with(report.title, report.body, severity="critical")
 
     @patch("mxbiflow.cogsoma.cogmote.crash_report.notify", side_effect=RuntimeError)
     @patch(
