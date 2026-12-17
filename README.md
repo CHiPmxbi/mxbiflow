@@ -529,8 +529,8 @@ record; CogMatrix does not interpret it.
 
 A request that fails because of the network or a server error is tried again after 5,
 15 and 45 seconds; files that already arrived are skipped. What CogMatrix refuses, such
-as a file it has with other content, fails at once. A session is only created again when
-the request never reached CogMatrix, because a second one would be a duplicate.
+as a file it has with other content, fails at once. The rig chooses the session's ID, so a
+request whose answer was lost can be sent again without making a second session.
 
 A run whose upload failed stays on the rig, and the device's subscribers get a critical
 notification with the reason. No later run touches it: find the cause first, then upload
@@ -552,9 +552,11 @@ refuses the run.
 
 The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each
-session to the device of the token that created it. Until then every run fails
-with `UnregisteredDeviceError`; the notification says the code to create, and
-the upload command records the run once the device exists.
+session to the device of the token that created it. Until then CogMatrix refuses the
+session of every run; the notification says the code to create, and the upload
+command records the run once the device exists.
+
+The rig needs a CogMatrix with the REST API for devices.
 
 ## Camera recording
 

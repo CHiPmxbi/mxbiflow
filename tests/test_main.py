@@ -308,6 +308,7 @@ class RemoteRunTests(MainTests):
                 code=CODE,
                 started_at=START,
                 title="rig-3 session 7",
+                session_id=record.session_id,  # made at random
             ),
         )
         # The configurations go back to cogmote first, then to CogMatrix.
