@@ -15,7 +15,6 @@ from typing import Any
 
 from pydantic import BaseModel
 from pymotego import Broadcast, Client, StatusPatch
-from pymotego.errors import ProblemError
 
 from ...models.animal import Animal
 from ...models.session import Session
@@ -54,7 +53,7 @@ def clear_trials(broadcast: Broadcast | None = None) -> None:
 
     cogmoteGO keeps a broadcast's newest events until it is deleted, so a new
     run would replay the last run's trials; whoever publishes a broadcast
-    clears it. A missing broadcast or an absent cogmoteGO is not an error.
+    clears it. An absent cogmoteGO is not an error.
     """
     owned = broadcast is None
     broadcast = broadcast if broadcast is not None else Broadcast()
@@ -62,9 +61,6 @@ def clear_trials(broadcast: Broadcast | None = None) -> None:
         for name in (BROADCAST_NAME, HINT_BROADCAST_NAME):
             try:
                 broadcast.delete(name)
-            except ProblemError as error:
-                if error.status != 404:
-                    logger.warning("cannot clear the %s broadcast: %s", name, error)
             except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
                 logger.warning("cannot clear the %s broadcast: %s", name, error)
     finally:
