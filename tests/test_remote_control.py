@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pydantic import BaseModel, Field, JsonValue
 from pymotego import Command, CommandDescription
 
-from mxbiflow.cogsoma.cogmote.remote_control import RemoteControl
+from mxbiflow.cogsoma.cogmote.remote_control import RemoteControl, describe
 from mxbiflow.commands import CommandRegistry, Reply
 from mxbiflow.gameloop.builtin_commands import builtin_commands
 
@@ -109,7 +109,7 @@ class RegistryTests(unittest.TestCase):
     def test_describes_commands(self) -> None:
         descriptions = [
             d.model_dump(mode="json", exclude_none=True)
-            for d in self.registry.describe()
+            for d in map(describe, self.registry.commands)
         ]
         self.assertEqual(
             descriptions,
@@ -167,10 +167,10 @@ class RemoteControlTests(unittest.TestCase):
         self.rewarder = FakeRewarder()
         self.events: list[str] = []
         self.proxy = FakeProxy()
-        self.connects = 0
+        self.opened = 0
 
-    def _connect(self, descriptions: Sequence[CommandDescription]) -> FakeProxy:
-        self.connects += 1
+    def _open_proxy(self, descriptions: Sequence[CommandDescription]) -> FakeProxy:
+        self.opened += 1
         self.proxy.descriptions = descriptions
         return self.proxy
 
@@ -185,11 +185,10 @@ class RemoteControlTests(unittest.TestCase):
             )
         )
 
-    def _remote(self, **kwargs: object) -> RemoteControl:
+    def _remote(self) -> RemoteControl:
         return RemoteControl(
             self._registry(),
-            connect=self._connect,  # type: ignore[arg-type]
-            **kwargs,  # type: ignore[arg-type]
+            open_proxy=self._open_proxy,  # type: ignore[arg-type]
         )
 
     def test_describes_builtin_commands(self) -> None:
@@ -275,39 +274,15 @@ class RemoteControlTests(unittest.TestCase):
 
         self.assertEqual(len(self.scheduler.calls), 10)
 
-    def test_retries_connecting_after_the_interval(self) -> None:
-        attempts: list[int] = []
-
-        def refuse(_descriptions: Sequence[CommandDescription]) -> FakeProxy:
-            attempts.append(1)
-            raise ConnectionRefusedError("cogmoteGO is not running")
-
-        remote = RemoteControl(
-            self._registry(),
-            connect=refuse,  # type: ignore[arg-type]
-            retry_interval_s=0.0,
-        )
-        remote.poll()
-        remote.poll()
-        self.assertEqual(len(attempts), 2)
-
-        slow = RemoteControl(
-            self._registry(),
-            connect=refuse,  # type: ignore[arg-type]
-            retry_interval_s=60.0,
-        )
-        slow.poll()
-        slow.poll()
-        self.assertEqual(len(attempts), 3)
-
     def test_close_closes_the_proxy(self) -> None:
         remote = self._remote()
+        remote.poll()
         remote.poll()
 
         remote.close()
 
         self.assertTrue(self.proxy.closed)
-        self.assertEqual(self.connects, 1)
+        self.assertEqual(self.opened, 1)
 
 
 if __name__ == "__main__":

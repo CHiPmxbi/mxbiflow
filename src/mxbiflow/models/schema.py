@@ -9,7 +9,7 @@ JSON (#343). A released keyword keeps its meaning; a new meaning gets a new one.
 - :data:`SUBJECT_MARKER` names one of the configuration's subjects.
 - :data:`COGMATRIX_MARKER` marks a CogMatrix record and names its type.
 - :data:`COLUMN_MARKER` marks a trial record field as a default column of
-  cogmote's live data table (:mod:`mxbiflow.models.trial`).
+  cogmote's live data table (:mod:`mxbiflow.cogsoma.cogmote.trial_event`).
 """
 
 STAGE_MARKER = "x-mxbi-stage"

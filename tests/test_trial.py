@@ -2,7 +2,7 @@ import unittest
 
 from test_trial_publisher import Result
 
-from mxbiflow.models.trial import schema_hint
+from mxbiflow.cogsoma.cogmote.trial_event import schema_hint
 
 
 class SchemaHintTests(unittest.TestCase):

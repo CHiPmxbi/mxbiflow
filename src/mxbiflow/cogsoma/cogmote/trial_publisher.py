@@ -18,8 +18,9 @@ from pymotego import Broadcast, DeviceStatus, StatusPatch
 
 from ...models.animal import Animal
 from ...models.session import Session
-from ...models.trial import TrialEvent, schema_hint, split_record
+from ...models.trial import split_record
 from ...utils.logger import logger
+from .trial_event import TrialEvent, schema_hint
 
 #: Broadcast that receives one event per finished trial.
 BROADCAST_NAME = "trials"

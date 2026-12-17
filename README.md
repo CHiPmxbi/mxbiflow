@@ -267,7 +267,7 @@ holds the trial's context at the top level (`trial_id`, `animal`, `stage`,
 record under `record`, without the record's `AnimalBaseInfo` field, which is
 the top level's source. From the record model mxbiflow also derives the hint
 for cogmote's live data table and publishes it to `trials.schema`
-(`mxbiflow.models.trial`): field `title`, and `unit`, `decimals` and
+(`mxbiflow.cogsoma.cogmote.trial_event`): field `title`, and `unit`, `decimals` and
 `COLUMN` (a default column) in `json_schema_extra`:
 
 ```python

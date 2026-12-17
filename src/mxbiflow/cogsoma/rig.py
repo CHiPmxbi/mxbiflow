@@ -18,11 +18,17 @@ import io
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-import httpx
 import segno
-from pydantic import JsonValue, ValidationError
-from pymotego import Operator, OperatorAuth, RigConfig, SubjectCandidate
-from pymotego.errors import CogmoteError, ProblemError
+from pydantic import ValidationError
+from pymotego import (
+    CogmoteError,
+    Operator,
+    OperatorAuth,
+    ProblemError,
+    RigConfig,
+    RigConfigRevision,
+    SubjectCandidate,
+)
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -46,8 +52,6 @@ ERROR_STYLE = "color: #F44336;"
 
 CONTROL_LEVELS = ("control", "manage")
 """Access to the device in cogmote that saves the panels and starts a run."""
-
-_REQUEST_ERRORS = (CogmoteError, httpx.HTTPError)
 
 
 @dataclass(frozen=True)
@@ -75,24 +79,21 @@ class RigConfiguration:
     configuration: RemoteConfiguration
 
     @classmethod
-    def of(cls, answer: dict[str, JsonValue]) -> RigConfiguration:
+    def of(cls, answer: RigConfigRevision) -> RigConfiguration:
         """Read cogmote's ``answer``; raises :class:`PanelError` when it is invalid."""
-        match answer:
-            case {"revision": str(revision), "configuration": configuration}:
-                pass
-            case _:
-                raise PanelError(
-                    "cogmote answered without a revision or a configuration"
-                )
+        if answer.configuration is None:
+            raise PanelError("the device has no configuration in cogmote")
         try:
-            valid = RemoteConfiguration.model_validate(configuration, extra="forbid")
+            valid = RemoteConfiguration.model_validate(
+                answer.configuration, extra="forbid"
+            )
         except ValidationError as error:
             raise PanelError(
                 f"the configuration in cogmote is invalid: {'; '.join(reasons(error))}"
             ) from error
         if valid.remote is None:
             raise PanelError("the configuration in cogmote has no remote section")
-        return cls(revision, valid)
+        return cls(answer.revision, valid)
 
 
 class CogmotePanelSource:
@@ -142,7 +143,7 @@ class CogmotePanelSource:
         if self._loaded is None:
             try:
                 answer = self._rig_config.load()
-            except _REQUEST_ERRORS as error:
+            except CogmoteError as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
                 ) from error
@@ -192,7 +193,7 @@ class CogmotePanelSource:
                     "The animals already configured can still be changed."
                 )
             return (), f"cannot list other animals to add: {error}"
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             return (), f"cannot list other animals to add: {error}"
 
     def save_session(self, config: SessionConfig) -> None:
@@ -218,7 +219,7 @@ class CogmotePanelSource:
                 self._loaded = None
                 self._options = None
             raise _not_saved(error) from error
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
         self._loaded = RigConfiguration.of(answer)
         self._saved = self._loaded.configuration
@@ -298,7 +299,7 @@ class CogmoteRig:
         self._note = ""
         try:
             operator = auth.operator()
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             self._note = f"cogmoteGO cannot be reached ({error})."
         else:
             self._take(operator)
@@ -347,7 +348,7 @@ class CogmoteRig:
     def sign_out(self) -> None:
         try:
             self._auth.sign_out()
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             raise PanelError(f"cannot sign out: {error}") from error
         self._operator = None
         self._cogmote = None
@@ -395,7 +396,7 @@ class SignInDialog(QDialog):
         self.button_retry.hide()
         try:
             self._auth.sign_in()
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             self._failed(f"cannot start the sign-in: {error}")
             return
         self.refresh()
@@ -404,7 +405,7 @@ class SignInDialog(QDialog):
         """Show the sign-in as cogmoteGO has it now; accept once it is approved."""
         try:
             operator = self._auth.operator()
-        except _REQUEST_ERRORS as error:
+        except CogmoteError as error:
             self._failed(f"cannot ask cogmoteGO about the sign-in: {error}")
             return
         if operator.state == "signed_in":
@@ -436,7 +437,7 @@ class SignInDialog(QDialog):
         if self._poll.isActive():
             try:
                 self._auth.sign_out()
-            except _REQUEST_ERRORS as error:
+            except CogmoteError as error:
                 logger.warning("cannot cancel the pending sign-in: %s", error)
         super().reject()
 
