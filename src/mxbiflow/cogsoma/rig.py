@@ -109,6 +109,10 @@ class CogmotePanelSource:
         self._notice = ""
 
     @property
+    def operator(self) -> Operator:
+        return self._operator
+
+    @property
     def animals_origin(self) -> str:
         return "the cogmote configuration or CogMatrix"
 
@@ -293,9 +297,8 @@ class CogmoteRig:
     def __init__(self, auth: OperatorAuth, rig_config: RigConfig) -> None:
         self._auth = auth
         self._rig_config = rig_config
-        self._local = LocalPanelSource()
-        self._cogmote: CogmotePanelSource | None = None
-        self._operator: Operator | None = None
+        self._local_source = LocalPanelSource()
+        self._cogmote_source: CogmotePanelSource | None = None
         self._note = ""
         try:
             operator = auth.operator()
@@ -306,33 +309,35 @@ class CogmoteRig:
 
     def _take(self, operator: Operator) -> None:
         if operator.state == "signed_in":
-            self._operator = operator
-            self._cogmote = CogmotePanelSource(self._rig_config, operator)
+            self._cogmote_source = CogmotePanelSource(self._rig_config, operator)
             self._note = ""
         else:
-            self._operator = None
-            self._cogmote = None
+            self._cogmote_source = None
             if operator.error:
                 self._note = f"The last sign-in ended: {operator.error}"
 
     @property
     def source(self) -> PanelSource:
-        return self._cogmote if self._cogmote is not None else self._local
+        return (
+            self._cogmote_source
+            if self._cogmote_source is not None
+            else self._local_source
+        )
 
     @property
     def signed_in(self) -> bool:
-        return self._cogmote is not None
+        return self._cogmote_source is not None
 
     @property
     def saved(self) -> SavedToCogmote | SavedLocally:
         """Where the panels saved, once both of them continued."""
-        if self._cogmote is None:
+        if self._cogmote_source is None:
             return SavedLocally()
-        return SavedToCogmote(self._cogmote.run_configuration)
+        return SavedToCogmote(self._cogmote_source.run_configuration)
 
     def status(self) -> str:
-        if self._operator is not None:
-            name = operator_name(self._operator)
+        if self._cogmote_source is not None:
+            name = operator_name(self._cogmote_source.operator)
             return f"Signed in: {name}, connected to cogmote"
         return " ".join(
             part
@@ -350,8 +355,7 @@ class CogmoteRig:
             self._auth.sign_out()
         except CogmoteError as error:
             raise PanelError(f"cannot sign out: {error}") from error
-        self._operator = None
-        self._cogmote = None
+        self._cogmote_source = None
         self._note = ""
 
 
