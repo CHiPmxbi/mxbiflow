@@ -176,11 +176,11 @@ class DescribeTests(unittest.TestCase):
                 print_manifest(scenes)
 
         manifest = json.loads(out.getvalue())
-        self.assertEqual(manifest["manifest_version"], 4)
+        self.assertEqual(manifest["manifest_version"], 5)
         self.assertEqual(manifest["framework"], "mxbiflow")
         self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
         self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
-        self.assertEqual(manifest["remote"], CogsomaConfig.model_json_schema())
+        self.assertEqual(manifest["cogsoma_config"], CogsomaConfig.model_json_schema())
         self.assertEqual(
             (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
         )

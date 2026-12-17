@@ -29,7 +29,7 @@ def cogmatrix_target(
     if config.url is None or config.operator is None:
         raise CogmoteConfigError(
             "cannot record the run in CogMatrix: the configuration needs "
-            "remote.cogmatrix.url and remote.cogmatrix.operator"
+            "cogsoma_config.cogmatrix.url and cogsoma_config.cogmatrix.operator"
         )
     return CogMatrixTarget(
         url=config.url,

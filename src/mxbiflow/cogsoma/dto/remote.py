@@ -1,9 +1,8 @@
-"""The outer layer of a configuration: a run started through cogmote.
+"""The configuration of a run from cogmote: the experiment's and that of CogSoma.
 
-``remote`` says whom the run reports to and where its data goes, next to what mxbiflow's
-:class:`~mxbiflow.core.configuration.Configuration` has. The experiment's ``main`` hands
-each section to the object that uses it. A field with ``readOnly`` in its JSON Schema is
-filled in by cogmote, the others by the operator.
+:class:`CogsomaConfig` says whom the run reports to and where its data goes. The
+experiment's ``main`` hands each section to the object that uses it. A field with
+``readOnly`` in its JSON Schema is filled in by cogmote, the others by the operator.
 """
 
 from typing import Any
@@ -86,7 +85,7 @@ class CameraConfig(BaseModel):
 
 
 class CogsomaConfig(BaseModel):
-    """The section ``remote``: what each CogSoma service of the run uses."""
+    """What each CogSoma service of the run uses."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -97,10 +96,10 @@ class CogsomaConfig(BaseModel):
     )
 
 
-class RemoteSessionConfig(Configuration):
-    """A configuration as cogmote sends it; without ``remote`` the run is local."""
+class RemoteSessionConfig(BaseModel):
+    """What cogmote sends for a run."""
 
-    # Left out of a local run's file, which mxbiflow alone reads too.
-    remote: CogsomaConfig | None = Field(
-        default=None, exclude_if=lambda remote: remote is None
-    )
+    model_config = ConfigDict(frozen=True)
+
+    experiment_config: Configuration
+    cogsoma_config: CogsomaConfig

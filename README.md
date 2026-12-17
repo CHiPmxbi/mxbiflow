@@ -45,12 +45,14 @@ from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
     Cogmote,
+    RemoteSessionConfig,
     load_config,
     parse_flags,
     print_manifest,
     report_failures,
     show_finish_progress,
 )
+from mxbiflow.core.configuration import Configuration
 from mxbiflow.models.session import Session
 from mxbiflow.ui.run_end_screen import show_summary
 from mxbiflow.utils.logger import setup_logging
@@ -80,33 +82,43 @@ def main() -> None:
     if flags.manifest:
         print_manifest(scenes)
         return
-    config = load_config(scenes, flags.config)
-    if config is None:  # the panels were closed
-        return
+    match load_config(scenes, flags.config):
+        case Configuration() as config:
+            run_local(scenes, config)
+        case RemoteSessionConfig() as config:
+            run_remote(scenes, config)
+        case None:  # the panels were closed
+            return
 
+
+def run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    cogmote = cogmatrix = camera = None
-    if (remote := config.remote) is not None:
-        cogmote = Cogmote(game, remote.cogmote)
-        cogmatrix = CogMatrix(
-            game.session,
-            remote.cogmatrix,
-            title=f"{remote.cogmote.device_name} session {game.session.session_id}",
-        )
-        camera = Camera(game, remote.camera)
+    game.play()
+    show_summary(game)
+
+
+def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
+    experiment_config = config.experiment_config
+    cogsoma_config = config.cogsoma_config
+
+    # Prepare
+    game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
+    cogmote = Cogmote(game, cogsoma_config.cogmote)
+    cogmatrix = CogMatrix(
+        game.session,
+        cogsoma_config.cogmatrix,
+        title=f"{cogmote.device_name} session {game.session.session_id}",
+    )
+    camera = Camera(game, cogsoma_config.camera)
 
     # Run
     game.play()
 
     # Finish
-    if cogmote is None:
-        show_summary(game)
-    else:
-        assert cogmatrix is not None and camera is not None  # opened with cogmote
-        show_finish_progress(game)  # optional: cogmote shows it too
-        video = camera.stop()
-        cogmote.finish()
-        cogmatrix.finish(files_to_upload(game.session), video)
+    show_finish_progress(game)  # optional: cogmote shows it too
+    video = camera.stop()
+    cogmote.finish()
+    cogmatrix.finish(files_to_upload(game.session), video)
 
 
 if __name__ == "__main__":
@@ -146,8 +158,9 @@ this machine alone, and `python -m mxbiflow.cogsoma` is the same with cogmote.
 
 `init_gameloop` checks the configuration against the hardware and the registered
 stages (`mxbiflow.validation`) before it opens anything, then starts the session.
-`config.remote` is there only in a run from cogmote. When it is and `main` does not
-open `Cogmote`, the game loop refuses to play rather than run unseen.
+A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`. When
+`main` does not open `Cogmote` in the latter, the game loop refuses to play rather than
+run unseen.
 
 `@report_failures` handles a run that does not start
 (`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. A
@@ -165,7 +178,7 @@ CogMatrix, for developing and testing an experiment on your own machine.
 
 The panels start from the last run on this rig, also when cogmote started it:
 `game.play()` saves every run's configuration in `config/run.json` when it starts, and
-again after the run with the animals' progress. `remote` is not part of it, so a local
+again after the run with the animals' progress. `cogsoma_config` is not part of it, so a local
 run never uploads or reports. The other way does not exist: cogmote does not learn of a
 local run, and its next run overwrites the file, with the progress cogmote knows.
 
@@ -319,24 +332,27 @@ mxbiflow takes one configuration, complete enough to run the experiment once
   ID, which mxbiflow itself does not read.
 - `hardware` is `MXBIModel` (`mxbiflow.driver`).
 
-A configuration from cogmote has a third section, `remote`
-(`mxbiflow.cogsoma.dto.remote.RemoteSessionConfig`). `python -m mxbiflow.cogsoma schema` prints the JSON
-Schema with it. Without it the run is local; there is no other switch.
+cogmote sends a `RemoteSessionConfig` (`mxbiflow.cogsoma`): this configuration as
+`experiment_config`, and `cogsoma_config` for the services. `python -m mxbiflow.cogsoma schema`
+prints its JSON Schema. A file without `cogsoma_config` is a local run; there is no other switch.
 
 ```json
-"remote": {
-  "cogmote": {"configuration_id": "…", "device_name": "rig-3", "send_report": false},
-  "cogmatrix": {
-    "url": "https://matrix.example/api/graphql",
-    "operator": {"issuer": "…", "subject": "…"},
-    "protocol": {"id": "…", "name": "…"},
-    "repository": {"id": "…", "name": "…"}
-  },
-  "camera": {"capture_latency_ms": 40}
+{
+  "experiment_config": {"session": {}, "hardware": {}},
+  "cogsoma_config": {
+    "cogmote": {"configuration_id": "…", "device_name": "rig-3", "send_report": false},
+    "cogmatrix": {
+      "url": "https://matrix.example/api/graphql",
+      "operator": {"issuer": "…", "subject": "…"},
+      "protocol": {"id": "…", "name": "…"},
+      "repository": {"id": "…", "name": "…"}
+    },
+    "camera": {"capture_latency_ms": 40}
+  }
 }
 ```
 
-Each part is for the object of the same name in `main`. `camera` is `null` to not
+Each part of `cogsoma_config` is for the object of the same name in `main`. `camera` is `null` to not
 record. `Cogmote` needs every subject's ID, to write back to; `CogMatrix` needs all
 four of its fields, and refuses the run otherwise. cogmote fills in the fields that
 are `readOnly` in the schema, the operator the others.
@@ -420,7 +436,7 @@ file exists.
 JSON and exits without a window, hardware or run. Deploying writes it to the
 experiment's entry, and cogmote reads it for its pickers and editors. It holds
 `manifest_version`, `framework: mxbiflow`, the name and version from
-`pyproject.toml`, the JSON Schemas of `session`, `hardware` and `remote`, and the stages in
+`pyproject.toml`, the JSON Schemas of `session`, `hardware` and `cogsoma_config`, and the stages in
 registration order with their name, title, description, levels, configuration schema
 and template, the default in `config.json`. The schemas are as pydantic writes them,
 with `$ref`.
@@ -560,7 +576,7 @@ The rig needs a CogMatrix with the REST API for devices.
 
 ## Camera recording
 
-With `remote.camera` in the configuration, `Camera` records the rig's own camera during the game
+With `camera` in the `cogsoma_config`, `Camera` records the rig's own camera during the game
 loop (`mxbiflow.cogsoma.camera`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
 recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path

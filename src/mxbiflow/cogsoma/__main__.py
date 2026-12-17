@@ -5,12 +5,19 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from .. import init_gameloop, set_base_path
+from ..core.configuration import Configuration
 from ..scene import SceneManager
 from ..ui.run_end_screen import show_summary
 from ..utils.logger import setup_logging
-from . import Camera, Cogmote, load_config, print_manifest, report_failures
+from . import (
+    Camera,
+    Cogmote,
+    RemoteSessionConfig,
+    load_config,
+    print_manifest,
+    report_failures,
+)
 from .cogmatrix.upload_command import list_runs, upload_run
-from .dto.remote import RemoteSessionConfig
 from .start import NO_FLAGS, RunFlags
 
 app = App(
@@ -58,24 +65,33 @@ def _run(flags: RunFlags) -> None:
     if flags.manifest:
         print_manifest(scenes)
         return
-    config = load_config(scenes, flags.config)
-    if config is None:
-        return
+    match load_config(scenes, flags.config):
+        case Configuration() as config:
+            _run_local(scenes, config)
+        case RemoteSessionConfig() as config:
+            _run_remote(scenes, config)
+        case None:  # the panels were closed
+            return
+
+
+def _run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    cogmote = camera = None
-    if config.remote is not None:
-        cogmote = Cogmote(game, config.remote.cogmote)
-        camera = Camera(game, config.remote.camera)
+    game.play()
+    show_summary(game)
+
+
+def _run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
+    experiment_config = config.experiment_config
+    cogsoma_config = config.cogsoma_config
+    game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
+    cogmote = Cogmote(game, cogsoma_config.cogmote)
+    camera = Camera(game, cogsoma_config.camera)
 
     game.play()
 
-    if cogmote is None:
-        show_summary(game)
-    else:
-        assert camera is not None
-        video = camera.stop()
-        cogmote.finish()
-        camera.export(video)
+    video = camera.stop()
+    cogmote.finish()
+    camera.export(video)
 
 
 def main(argv: list[str] | None = None) -> None:

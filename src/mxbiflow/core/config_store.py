@@ -1,12 +1,40 @@
+import json
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from ..errors import RunRefused
+from ..errors import RunRefused, reasons
 
 
 class InvalidConfigError(RunRefused):
     """A configuration file exists but cannot be read; the message names it."""
+
+
+def read_json_file(path: Path) -> object:
+    """Return what the JSON file ``path`` holds; raises :class:`InvalidConfigError`."""
+    try:
+        return json.loads(path.read_bytes())
+    except OSError as error:
+        raise InvalidConfigError(
+            f"cannot read the configuration {path}: {error.strerror}"
+        ) from error
+    except ValueError as error:
+        raise InvalidConfigError(
+            f"the configuration {path} is invalid: {error}"
+        ) from error
+
+
+def validate_config[T: BaseModel](config_class: type[T], data: object, path: Path) -> T:
+    """Return ``data``, read from ``path``, as ``config_class``.
+
+    Unknown fields are refused. Raises :class:`InvalidConfigError`.
+    """
+    try:
+        return config_class.model_validate(data, extra="forbid")
+    except ValueError as error:
+        raise InvalidConfigError(
+            f"the configuration {path} is invalid: {'; '.join(reasons(error))}"
+        ) from error
 
 
 class ConfigStore[T: BaseModel]:

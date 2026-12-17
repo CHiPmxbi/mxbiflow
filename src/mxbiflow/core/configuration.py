@@ -7,10 +7,9 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict
 
 from ..driver import MXBIModel
-from ..errors import reasons
 from ..models.session import SessionConfig
 from ..models.subject import Subject
-from .config_store import InvalidConfigError
+from .config_store import read_json_file, validate_config
 
 
 class Configuration(BaseModel):
@@ -25,16 +24,7 @@ class Configuration(BaseModel):
 
         Raises :class:`~mxbiflow.core.config_store.InvalidConfigError`.
         """
-        try:
-            return cls.model_validate_json(path.read_bytes(), extra="forbid")
-        except OSError as error:
-            raise InvalidConfigError(
-                f"cannot read the configuration {path}: {error.strerror}"
-            ) from error
-        except ValueError as error:
-            raise InvalidConfigError(
-                f"the configuration {path} is invalid: {'; '.join(reasons(error))}"
-            ) from error
+        return validate_config(cls, read_json_file(path), path)
 
     def with_subjects(self, subjects: Iterable[Subject]) -> Self:
         """This configuration with ``subjects`` as they are after a run."""

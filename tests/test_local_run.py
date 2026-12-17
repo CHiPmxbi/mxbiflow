@@ -151,7 +151,7 @@ def run_main(manager: SceneManager) -> None:
     @report_failures
     def main() -> None:
         config = load_config(manager)
-        assert config is not None
+        assert isinstance(config, Configuration)
         game = init_gameloop(manager, config.session, config.hardware)
         game.play()
         show_summary(game)
