@@ -272,9 +272,8 @@ After each trial, a scene reports the result once:
 get_mxbiflow().publish_trial(result, correct=is_correct)
 ```
 
-mxbiflow patches the device status in cogmoteGO (animal, `stage@level`,
-trial count and accuracy for this session) so the cogmote device page shows
-the run live, and publishes the record to the `trials` broadcast. An event
+mxbiflow patches the device status in cogmoteGO (animal and `stage@level`)
+so the cogmote device page shows the run live, and publishes the record to the `trials` broadcast. An event
 holds the trial's context at the top level (`trial_id`, `animal`, `stage`,
 `level`, `correct`, the rest of `AnimalBaseInfo` and `session_id`) and the
 record under `record`, without the record's `AnimalBaseInfo` field, which is
@@ -299,6 +298,9 @@ hint. Pass
 run on a background thread; when cogmoteGO is unreachable they are logged
 and dropped, and the game loop carries on. The device goes back to `idle`
 when the game loop quits.
+
+[docs/cogmote.md](docs/cogmote.md) lists everything an experiment and cogmote send
+each other, and the rules both sides keep.
 
 ## Configuration
 

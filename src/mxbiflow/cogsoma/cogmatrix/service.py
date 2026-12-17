@@ -151,7 +151,7 @@ class CogMatrix:
 
     def _write_subject_configs(self) -> Path:
         configs = {
-            self._subject_ids[subject.name]: subject.config.model_dump(mode="json")
+            str(self._subject_ids[subject.name]): subject.config.model_dump(mode="json")
             for subject in self._session.subjects()
         }
         path = self._cogmatrix_session.directory / SUBJECT_CONFIGS_ASSET

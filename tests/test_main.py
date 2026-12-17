@@ -66,7 +66,7 @@ from mxbiflow.validation import UnfitConfigError
 PROTOCOL = UUID(int=1)
 REPOSITORY = UUID(int=2)
 MIRA = UUID(int=3)
-SUBJECT = make_subject("Mira", "t1", id=str(MIRA))
+SUBJECT = make_subject("Mira", "t1", id=MIRA)
 
 HARDWARE = MXBIModel()
 SESSION = SessionConfig(subjects=(SUBJECT,), unknown_animal_as="Mira")
@@ -75,8 +75,8 @@ COGSOMA = CogsomaConfig(
     cogmatrix=CogMatrixConfig(
         url="https://matrix.example/api/graphql",
         operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
-        protocol=RecordRef(id=str(PROTOCOL)),
-        repository=RecordRef(id=str(REPOSITORY)),
+        protocol=RecordRef(id=PROTOCOL),
+        repository=RecordRef(id=REPOSITORY),
     ),
 )
 LOCAL = Configuration(session=SESSION, hardware=HARDWARE)
@@ -294,7 +294,7 @@ class RemoteRunTests(MainTests):
         self.mocks["notify_ready"].assert_called_once_with()
         self.mocks["notify_failed"].assert_not_called()
         self.mocks["SubjectWriteBack"].assert_called_once_with(
-            configuration_id="c1", subject_ids={"Mira": str(MIRA)}
+            configuration_id="c1", subject_ids={"Mira": MIRA}
         )
         self.mocks["clear_trials"].assert_called_once_with()
         self.status.show_running.assert_called_once_with(self.session)

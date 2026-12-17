@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from typing import Any, NamedTuple
+from uuid import UUID
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (
@@ -23,7 +24,7 @@ class AnimalOption(NamedTuple):
 
     name: str
     rfid_tag: str
-    id: str | None = None
+    id: UUID | None = None
 
 
 class AnimalCard(CardFrame):

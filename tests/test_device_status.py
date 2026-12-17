@@ -129,9 +129,7 @@ class StatusReporterTests(unittest.TestCase):
             ],
         )
         report = sent[-1]["steps"][1]
-        self.assertEqual(
-            (report.state, report.reason, report.retry), ("failed", "offline", False)
-        )
+        self.assertEqual((report.state, report.reason), ("failed", "offline"))
         self.device_status.close.assert_called_once_with()
 
     def test_all_done_ends_idle(self) -> None:
@@ -197,7 +195,11 @@ class CogmoteStatusTests(unittest.TestCase):
         CogmoteStatus().show_running(session)
 
         device_status.return_value.__enter__.return_value.patch.assert_called_once_with(
-            state="running", pid=os.getpid(), started_at=session.start_at, steps=None
+            state="running",
+            pid=os.getpid(),
+            session_id=str(session.session_id),
+            started_at=session.start_at,
+            steps=None,
         )
 
     @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")

@@ -36,7 +36,7 @@ class CogmoteStatus:
     """
 
     def show_running(self, session: Session) -> None:
-        """Show the device running, without the last run's steps.
+        """Show the device running this session, without the last run's steps.
 
         Raises :class:`CogmoteStatusError` when cogmoteGO refuses the status or cannot
         be reached.
@@ -46,6 +46,7 @@ class CogmoteStatus:
                 device_status.patch(
                     state="running",
                     pid=os.getpid(),
+                    session_id=str(session.session_id),
                     started_at=session.start_at,
                     steps=None,
                 )
@@ -137,7 +138,6 @@ class StatusReporter:
 def _status_step(progress: StepProgress) -> Step:
     """``progress`` as the device status has it."""
     counted = progress.total is not None
-    failed = progress.state == "failed"
     return Step(
         name=progress.step.name,
         label=progress.step.label,
@@ -146,6 +146,5 @@ def _status_step(progress: StepProgress) -> Step:
         total=progress.total,
         unit="bytes" if progress.in_bytes else None,
         reason=progress.reason,
-        retry=False if failed else None,
         url=progress.url,
     )

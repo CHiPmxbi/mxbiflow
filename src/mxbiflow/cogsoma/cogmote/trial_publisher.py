@@ -7,7 +7,7 @@ never stalls the game loop; failures are logged and dropped.
 
 import json
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from queue import SimpleQueue
 from threading import Thread
 from typing import Any
@@ -15,12 +15,11 @@ from typing import Any
 from pydantic import BaseModel
 from pymotego import Broadcast, DeviceStatus, StatusPatch
 
-from ...infra.post_processing import accuracy
 from ...models.animal import Animal
 from ...models.session import Session
-from ...models.trial import TrialMark, split_record
+from ...models.trial import split_record
 from ...utils.logger import logger
-from .trial_event import TrialEvent, schema_hint
+from .trial_event import SchemaHint, TrialEvent, schema_hint
 
 #: Broadcast that receives one event per finished trial.
 BROADCAST_NAME = "trials"
@@ -66,7 +65,7 @@ class TrialPublisher:
             device_status if device_status is not None else DeviceStatus()
         )
         self._broadcast = broadcast if broadcast is not None else Broadcast()
-        self._hint: dict[str, Any] | None = None
+        self._hint: SchemaHint | None = None
         self._jobs: SimpleQueue[_Job | None] = SimpleQueue()
         self._failing = False
         self._thread = Thread(target=self._run, name="trial-publisher", daemon=True)
@@ -77,18 +76,16 @@ class TrialPublisher:
         record: BaseModel | Mapping[str, object],
         *,
         correct: bool | None,
-        trials: Sequence[TrialMark],
     ) -> None:
         """Queue the status patch and broadcast for the current animal's trial.
 
         ``correct`` is ``None`` for trials that do not count toward accuracy,
-        such as aborted ones; ``trials`` are the run's so far, this one last. A
-        record model also gives the table its schema hint, published again whenever
+        such as aborted ones. A record model also gives the table its schema hint, published again whenever
         the record model changes.
         """
         animal = self._session.require_current_animal()
         event = self._event(animal, record, correct)
-        self._send_status(animal, [t for t in trials if t.animal == animal.name])
+        self._send_status(animal)
         self._send_changed_hint(record)
         self._send_event(event)
 
@@ -111,7 +108,7 @@ class TrialPublisher:
             record=data,
         ).model_dump(mode="json")
 
-    def _send_status(self, animal: Animal, trials: Sequence[TrialMark]) -> None:
+    def _send_status(self, animal: Animal) -> None:
         stage = animal.current_stage
         status: StatusPatch = {
             "state": "running",
@@ -119,11 +116,6 @@ class TrialPublisher:
             "subject": animal.name,
             "task": f"{stage.stage_name}@{stage.level}",
             "started_at": self._session.start_at,
-            "extra": {
-                "trials": len(trials),
-                "correct": sum(trial.correct is True for trial in trials),
-                "accuracy": accuracy(trials),
-            },
         }
         self._jobs.put(lambda: self._device_status.patch(**status))
 
@@ -132,7 +124,8 @@ class TrialPublisher:
         if hint == self._hint:
             return
         self._hint = hint
-        self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, hint))
+        body = hint.model_dump(mode="json", exclude_none=True)
+        self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, body))
 
     def _send_event(self, event: dict[str, Any]) -> None:
         self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
@@ -145,9 +138,7 @@ class TrialPublisher:
         of the run.
         """
         self._jobs.put(
-            lambda: self._device_status.patch(
-                subject=None, task=None, started_at=None, extra=None
-            )
+            lambda: self._device_status.patch(subject=None, task=None, started_at=None)
         )
         self._jobs.put(None)
         self._thread.join(_CLOSE_TIMEOUT_S)

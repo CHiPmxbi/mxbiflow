@@ -22,10 +22,7 @@ class TrialPublisher(Protocol):
         record: BaseModel | Mapping[str, object],
         *,
         correct: bool | None,
-        trials: Sequence[TrialMark],
-    ) -> None:
-        """``trials`` are the run's trials so far, this one last."""
-        ...
+    ) -> None: ...
 
     def close(self) -> None: ...
 
@@ -101,7 +98,7 @@ class MXBIFlow:
             )
         )
         if self._trial_publisher is not None:
-            self._trial_publisher.publish(record, correct=correct, trials=self._trials)
+            self._trial_publisher.publish(record, correct=correct)
 
     def update(self) -> None:
         self._timer.update()

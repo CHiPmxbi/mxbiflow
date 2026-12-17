@@ -1,6 +1,7 @@
 """The subjects of a run's configuration."""
 
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,8 +29,8 @@ class Subject(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    id: str | None = Field(
-        default=None, min_length=1, json_schema_extra={COGMATRIX_MARKER: "subject"}
+    id: UUID | None = Field(
+        default=None, json_schema_extra={COGMATRIX_MARKER: "subject"}
     )
     name: str = Field(min_length=1)
     # An MXBI animal carries exactly one RFID tag.

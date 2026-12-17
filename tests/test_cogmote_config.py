@@ -146,7 +146,6 @@ class CogMatrixTargetTests(unittest.TestCase):
         for changes, reason in (
             ({"protocol": None}, "choose a protocol"),
             ({"repository": None}, "choose a repository"),
-            ({"protocol": {"id": "p1"}}, "'p1' is not a UUID"),
             ({"operator": None}, "url and cogsoma_config.cogmatrix.operator"),
             ({"url": None}, "url and cogsoma_config.cogmatrix.operator"),
         ):
@@ -156,7 +155,7 @@ class CogMatrixTargetTests(unittest.TestCase):
             ):
                 cogmatrix_target(
                     CogMatrixConfig.model_validate({**config, **changes}),
-                    {"Mira": MIRA},
+                    {"Mira": UUID(MIRA)},
                 )
 
     def test_every_subject_needs_its_id_to_be_written_back(self) -> None:
@@ -164,7 +163,7 @@ class CogMatrixTargetTests(unittest.TestCase):
             subject_ids(
                 SessionConfig(
                     subjects=(
-                        make_subject("Mira", "t1", id="a1"),
+                        make_subject("Mira", "t1", id=UUID(MIRA)),
                         make_subject("Kiwi", "t2"),
                     ),
                     unknown_animal_as="Mira",
@@ -188,7 +187,9 @@ class CogMatrixTargetTests(unittest.TestCase):
 
 class SubjectWriteBackTests(unittest.TestCase):
     def test_sends_each_animals_configuration_by_subject_id(self) -> None:
-        write_back = SubjectWriteBack(configuration_id="c1", subject_ids={"Mira": "a1"})
+        write_back = SubjectWriteBack(
+            configuration_id="c1", subject_ids={"Mira": UUID(MIRA)}
+        )
         own = {"detect": {"reward_ms": 5}}
         session = Mock()
         session.subjects.return_value = (
@@ -197,7 +198,8 @@ class SubjectWriteBackTests(unittest.TestCase):
 
         configs = write_back.configs(session)
         self.assertEqual(
-            configs, {"a1": {"stage": "detect", "level": 3, "stages": own}}
+            {id: c.model_dump() for id, c in configs.items()},
+            {MIRA: {"stage": "detect", "level": 3, "stages": own}},
         )
         with patch(
             "mxbiflow.cogsoma.cogmote.subject_configs.SubjectConfigs"
@@ -206,7 +208,7 @@ class SubjectWriteBackTests(unittest.TestCase):
         put = cogmote.return_value.__enter__.return_value.write_back
         [(configuration, written)] = [call.args for call in put.call_args_list]
         self.assertEqual(configuration, "c1")
-        self.assertEqual(written["a1"].stages, own)
+        self.assertEqual(written[MIRA].stages, own)
 
         session.subjects.return_value = (make_subject("Kiwi", "t9"),)
         with self.assertRaisesRegex(CogmoteConfigError, "Kiwi is not a subject"):

@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 from pydantic import BaseModel, ValidationError, computed_field
 from subjects import make_subject
@@ -42,7 +43,7 @@ class RecordingSnapshotStore(SessionSnapshotStore):
 def make_session(
     *,
     stages: dict[str, dict[str, Any]] | None = None,
-    id: str | None = None,
+    id: UUID | None = None,
 ) -> Session:
     animal_config = make_subject(
         id=id,
@@ -147,20 +148,26 @@ class SessionModelTests(unittest.TestCase):
     def test_session_config_requires_a_configured_fallback_animal(self) -> None:
         animal = make_subject(rfid_tag="animal-1-tag", name="animal-1")
 
-        self.assertEqual(SessionConfig().unknown_animal_as, "")
+        self.assertIsNone(SessionConfig().unknown_animal_as)
         for name, message in [
-            ("", "must be set"),
+            (None, "must be set"),
             ("animal-2", "'animal-2' is not one of the subjects: animal-1"),
         ]:
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
                 SessionConfig(unknown_animal_as=name, subjects=(animal,))
 
     def test_subjects_are_told_apart(self) -> None:
-        mira = make_subject("Mira", "t1", id="s1")
+        mira = make_subject("Mira", "t1", id=UUID(int=1))
         for other, message in (
-            (make_subject("Mira", "t2", id="s2"), "names must be unique.*Mira"),
-            (make_subject("Kiwi", "t1", id="s2"), "RFID tags must be unique.*t1"),
-            (make_subject("Kiwi", "t2", id="s1"), "IDs must be unique.*s1"),
+            (make_subject("Mira", "t2", id=UUID(int=2)), "names must be unique.*Mira"),
+            (
+                make_subject("Kiwi", "t1", id=UUID(int=2)),
+                "RFID tags must be unique.*t1",
+            ),
+            (
+                make_subject("Kiwi", "t2", id=UUID(int=1)),
+                "IDs must be unique.*00000000-0000-0000-0000-000000000001",
+            ),
         ):
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 SessionConfig(unknown_animal_as="Mira", subjects=(mira, other))
@@ -502,7 +509,9 @@ class SessionModelTests(unittest.TestCase):
 
     def test_the_subjects_are_where_the_next_run_starts(self) -> None:
         subjects = (
-            make_subject("animal-1", "rfid-1", stage="stage_a", level=2, id="s1"),
+            make_subject(
+                "animal-1", "rfid-1", stage="stage_a", level=2, id=UUID(int=1)
+            ),
             make_subject("animal-2", "rfid-2", stage="other", level=4),
         )
         config = SessionConfig(
@@ -525,7 +534,9 @@ class SessionModelTests(unittest.TestCase):
             moved, unmoved = session.subjects()
             self.assertEqual(
                 moved,
-                make_subject("animal-1", "rfid-1", stage="stage_b", level=1, id="s1"),
+                make_subject(
+                    "animal-1", "rfid-1", stage="stage_b", level=1, id=UUID(int=1)
+                ),
             )
             self.assertEqual(unmoved, subjects[1])
             self.assertEqual(session.config.subjects, subjects)
