@@ -1,5 +1,6 @@
 import os
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
@@ -15,6 +16,7 @@ from mxbiflow.cogsoma.cogmote.trial_publisher import (
     clear_trials,
 )
 from mxbiflow.models import COLUMN, AnimalBaseInfo
+from mxbiflow.models.trial import TrialMark
 
 
 class Stimulus(BaseModel):
@@ -44,6 +46,21 @@ def make_result(level: int = 2) -> Result:
     )
 
 
+def marks(*results: bool | None) -> list[TrialMark]:
+    """The trials of animal-1 so far, with these results."""
+    return [
+        TrialMark(
+            at=datetime(2026, 10, 26, 9, tzinfo=UTC),
+            animal="animal-1",
+            stage="vocalization_discriminate",
+            level=2,
+            trial_id=number,
+            correct=correct,
+        )
+        for number, correct in enumerate(results, start=1)
+    ]
+
+
 def published(broadcast: Mock, name: str) -> list[object]:
     return [
         call.args[1]
@@ -69,9 +86,17 @@ class TrialPublisherTests(unittest.TestCase):
     def test_patches_status_and_broadcasts_each_trial(self) -> None:
         publisher, device_status, broadcast = make_publisher()
 
-        publisher.publish({"result": "correct"}, correct=True)
-        publisher.publish({"result": "incorrect"}, correct=False)
-        publisher.publish({"result": "aborted"}, correct=None)
+        publisher.publish({"result": "correct"}, correct=True, trials=marks(True))
+        publisher.publish(
+            {"result": "incorrect"}, correct=False, trials=marks(True, False)
+        )
+        # Another animal's trials do not count.
+        other = replace(marks(True)[0], animal="animal-2")
+        publisher.publish(
+            {"result": "aborted"},
+            correct=None,
+            trials=[other, *marks(True, False, None)],
+        )
         publisher.close()
 
         patches = [call.kwargs for call in device_status.patch.call_args_list]
@@ -112,7 +137,7 @@ class TrialPublisherTests(unittest.TestCase):
     def test_accuracy_is_none_without_judged_trials(self) -> None:
         publisher, device_status, _ = make_publisher()
 
-        publisher.publish({}, correct=None)
+        publisher.publish({}, correct=None, trials=marks(None))
         publisher.close()
 
         extra = device_status.patch.call_args_list[0].kwargs["extra"]
@@ -122,7 +147,7 @@ class TrialPublisherTests(unittest.TestCase):
         publisher, _, broadcast = make_publisher()
         at = datetime(2026, 10, 26, tzinfo=UTC)
 
-        publisher.publish({"at": at}, correct=True)
+        publisher.publish({"at": at}, correct=True, trials=marks(True))
         publisher.close()
 
         _, event = broadcast.publish.call_args.args
@@ -132,7 +157,7 @@ class TrialPublisherTests(unittest.TestCase):
         publisher, _, broadcast = make_publisher()
 
         # Settlement leveled the animal up before the trial was published.
-        publisher.publish(make_result(level=1), correct=True)
+        publisher.publish(make_result(level=1), correct=True, trials=marks(True))
         publisher.close()
 
         event = published(broadcast, BROADCAST_NAME)[0]
@@ -158,9 +183,9 @@ class TrialPublisherTests(unittest.TestCase):
     def test_publishes_the_hint_when_the_record_model_changes(self) -> None:
         publisher, _, broadcast = make_publisher()
 
-        publisher.publish(make_result(), correct=True)
-        publisher.publish(make_result(), correct=False)
-        publisher.publish({"result": "legacy"}, correct=None)
+        publisher.publish(make_result(), correct=True, trials=marks(True))
+        publisher.publish(make_result(), correct=False, trials=marks(False))
+        publisher.publish({"result": "legacy"}, correct=None, trials=marks(None))
         publisher.close()
 
         names = [call.args[0] for call in broadcast.publish.call_args_list]
@@ -183,8 +208,8 @@ class TrialPublisherTests(unittest.TestCase):
         broadcast.publish.side_effect = [Mock(), ConnectionError("down"), Mock()]
 
         with self.assertLogs("mxbiflow", level="INFO") as logs:
-            publisher.publish({}, correct=True)
-            publisher.publish({}, correct=True)
+            publisher.publish({}, correct=True, trials=marks(True))
+            publisher.publish({}, correct=True, trials=marks(True))
             publisher.close()
 
         self.assertEqual(len(published(broadcast, BROADCAST_NAME)), 2)

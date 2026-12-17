@@ -7,8 +7,7 @@ never stalls the game loop; failures are logged and dropped.
 
 import json
 import os
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
 from queue import SimpleQueue
 from threading import Thread
 from typing import Any
@@ -16,9 +15,10 @@ from typing import Any
 from pydantic import BaseModel
 from pymotego import Broadcast, DeviceStatus, StatusPatch
 
+from ...infra.post_processing import accuracy
 from ...models.animal import Animal
 from ...models.session import Session
-from ...models.trial import split_record
+from ...models.trial import TrialMark, split_record
 from ...utils.logger import logger
 from .trial_event import TrialEvent, schema_hint
 
@@ -30,23 +30,6 @@ HINT_BROADCAST_NAME = f"{BROADCAST_NAME}.schema"
 _CLOSE_TIMEOUT_S = 5.0
 
 type _Job = Callable[[], object]
-
-
-@dataclass
-class _Tally:
-    trials: int = 0
-    judged: int = 0
-    correct: int = 0
-
-    def add(self, correct: bool | None) -> None:
-        self.trials += 1
-        if correct is not None:
-            self.judged += 1
-            self.correct += correct
-
-    @property
-    def accuracy(self) -> float | None:
-        return self.correct / self.judged if self.judged else None
 
 
 def clear_trials(broadcast: Broadcast | None = None) -> None:
@@ -84,7 +67,6 @@ class TrialPublisher:
             device_status if device_status is not None else DeviceStatus()
         )
         self._broadcast = broadcast if broadcast is not None else Broadcast()
-        self._tallies: dict[str, _Tally] = {}
         self._hint: dict[str, Any] | None = None
         self._jobs: SimpleQueue[_Job | None] = SimpleQueue()
         self._failing = False
@@ -92,19 +74,22 @@ class TrialPublisher:
         self._thread.start()
 
     def publish(
-        self, record: BaseModel | Mapping[str, object], *, correct: bool | None
+        self,
+        record: BaseModel | Mapping[str, object],
+        *,
+        correct: bool | None,
+        trials: Sequence[TrialMark],
     ) -> None:
         """Queue the status patch and broadcast for the current animal's trial.
 
         ``correct`` is ``None`` for trials that do not count toward accuracy,
-        such as aborted ones. A record model also gives the table its schema
-        hint, published again whenever the record model changes.
+        such as aborted ones; ``trials`` are the run's so far, this one last. A
+        record model also gives the table its schema hint, published again whenever
+        the record model changes.
         """
         animal = self._session.require_current_animal()
-        tally = self._tallies.setdefault(animal.name, _Tally())
-        tally.add(correct)
         event = self._event(animal, record, correct)
-        self._send_status(animal, tally)
+        self._send_status(animal, [t for t in trials if t.animal == animal.name])
         self._send_changed_hint(record)
         self._send_event(event)
 
@@ -127,7 +112,7 @@ class TrialPublisher:
             record=data,
         ).model_dump(mode="json")
 
-    def _send_status(self, animal: Animal, tally: _Tally) -> None:
+    def _send_status(self, animal: Animal, trials: Sequence[TrialMark]) -> None:
         stage = animal.current_stage
         status: StatusPatch = {
             "state": "running",
@@ -136,9 +121,9 @@ class TrialPublisher:
             "task": f"{stage.stage_name}@{stage.level}",
             "started_at": self._session.start_at,
             "extra": {
-                "trials": tally.trials,
-                "correct": tally.correct,
-                "accuracy": tally.accuracy,
+                "trials": len(trials),
+                "correct": sum(trial.correct is True for trial in trials),
+                "accuracy": accuracy(trials),
             },
         }
         self._jobs.put(lambda: self._device_status.patch(**status))

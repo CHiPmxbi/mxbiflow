@@ -18,12 +18,12 @@ from ..errors import RunRefused
 from ..infra.progress import Step
 from ..models.session import Session
 from ..utils.logger import logger
-from ..utils.systemd import notify_failed
 from .active_run import ActiveRun, new_run
 from .cogmote.crash_report import send_crash_report
 from .cogmote.service import Cogmote
 from .finishing import Finishing, open_finishing
 from .notify import notify
+from .systemd import notify_failed
 
 RUN = Step("run", "run")
 """The run itself, failed when it did not start or crashed."""

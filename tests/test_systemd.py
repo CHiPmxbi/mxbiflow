@@ -6,8 +6,8 @@ from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
-from mxbiflow.utils import systemd
-from mxbiflow.utils.systemd import notify_failed, notify_ready
+from mxbiflow.cogsoma import systemd
+from mxbiflow.cogsoma.systemd import notify_failed, notify_ready
 
 
 class NotifyTests(unittest.TestCase):

@@ -15,13 +15,13 @@ from ...infra.post_processing import run_summary
 from ...infra.progress import Step
 from ...models.session import Session
 from ...utils.logger import logger
-from ...utils.systemd import notify_ready
 from ..active_run import active_run
 from ..dto.remote import CogmoteConfig
 from ..finishing import finishing, open_finishing
 from ..local_database import update_local_database
 from ..manifest import experiment_name
 from ..subject_ids import subject_ids
+from ..systemd import notify_ready
 from .device_status import CogmoteStatus
 from .remote_control import RemoteControl
 from .session_report import build_session_report, send_session_report
