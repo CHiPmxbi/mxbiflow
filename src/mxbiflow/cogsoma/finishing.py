@@ -75,4 +75,4 @@ def run_tasks(tasks: Sequence[FinishTask], progress: Progress) -> None:
             logger.exception(
                 "a step after the run failed: %s", ", ".join(s.name for s in task.steps)
             )
-            progress.fail(task.steps, str(error) or type(error).__name__, retry=False)
+            progress.fail(task.steps, str(error) or type(error).__name__)

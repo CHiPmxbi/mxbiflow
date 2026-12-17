@@ -146,6 +146,6 @@ def _status_step(progress: StepProgress) -> Step:
         total=progress.total,
         unit="bytes" if progress.in_bytes else None,
         reason=progress.reason,
-        retry=progress.retry if failed else None,
+        retry=False if failed else None,
         url=progress.url,
     )

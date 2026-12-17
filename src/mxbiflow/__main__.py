@@ -1,10 +1,12 @@
 import json
+import logging
 from pathlib import Path
 
 from cyclopts import App, Parameter
 
 from . import init_gameloop, set_base_path
 from .cogsoma import Camera, Cogmote, load_config, print_manifest, report_failures
+from .cogsoma.archive.upload_command import list_runs, upload_run
 from .cogsoma.dto.remote import RemoteConfiguration
 from .cogsoma.start import NO_FLAGS, RunFlags
 from .scene import SceneManager
@@ -13,7 +15,7 @@ from .utils.logger import setup_logging
 
 app = App(
     name="mxbiflow",
-    help="Run an experiment, or print the schema of its configuration.",
+    help="Run an experiment, upload a run again, or print the configuration's schema.",
     version_flags=[],
     default_parameter=Parameter(negative=()),
     result_action="return_value",
@@ -24,6 +26,20 @@ app = App(
 def schema() -> None:
     """Print the JSON Schema of a run's configuration file."""
     print(json.dumps(RemoteConfiguration.model_json_schema(), indent=2))
+
+
+@app.command
+def upload(run: str | None = None, /) -> None:
+    """Upload a run whose upload to CogMatrix failed, or list those runs.
+
+    Run it on the rig, in the experiment's directory.
+    """
+    set_base_path(Path.cwd())
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if run is None:
+        list_runs()
+    else:
+        upload_run(run)
 
 
 @app.default

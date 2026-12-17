@@ -108,7 +108,7 @@ def _abort(run: ActiveRun, cogmote: Cogmote, reason: str) -> None:
         run.finishing.close_screen()
         progress, reporter = run.finishing.progress, run.finishing.reporter
     progress.add([RUN, *(step for task in tasks for step in task.steps)])
-    progress.fail([RUN], reason, retry=False)
+    progress.fail([RUN], reason)
     try:
         run_tasks(tasks, progress)
     finally:

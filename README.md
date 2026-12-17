@@ -517,26 +517,41 @@ listed stays on the rig. A listed path that does not exist, such as of a stage a
 animal did not play, is skipped and logged. A path outside this run's data raises.
 
 A run that crashed uploads nothing and ends its session as `aborted`. The crash report
-says where the data is on the rig, with the camera recording in `camera/`. After a
-power loss or a killed process, the next start ends the session and sends a "was
-interrupted" notification with the same. CogMatrix shows such a session as still
-waiting for data, so no analysis starts on it.
+says where the data is on the rig, with the camera recording in `camera/`. CogMatrix
+shows such a session as still waiting for data, so no analysis starts on it.
 
 A completed run also uploads where each subject's next run starts, as it writes
 back to cogmote, in `subject-configs.json`, one object keyed by subject ID, for the
 record; CogMatrix does not interpret it.
 
-Every step is kept under `.mxbiflow/state/cogmatrix/` until CogMatrix
-has it, so a run that finished offline or whose uploads failed is completed in
-the background of the next run. A run that cannot be recorded does not start:
-a configuration without a protocol, repository, operator or CogMatrix
-address, or an experiment without a git version refuses the run.
+A request that fails because of the network or a server error is tried again after 5,
+15 and 45 seconds; files that already arrived are skipped. What CogMatrix refuses, such
+as a file it has with other content, fails at once. A session is only created again when
+the request never reached CogMatrix, because a second one would be a duplicate.
+
+A run whose upload failed stays on the rig, and the device's subscribers get a critical
+notification with the reason. No later run touches it: find the cause first, then upload
+it by hand in the experiment's directory on the rig:
+
+```bash
+uv run mxbiflow upload             # the runs CogMatrix does not have completely, and why
+uv run mxbiflow upload 20261216-7  # upload what CogMatrix lacks of one
+```
+
+After a power loss or a killed process nothing is sent: CogMatrix shows the session as
+running until someone runs the command, which lists such runs too. It ends the session
+as `aborted` and prints where the data is. The command only shares the run's record,
+under `.mxbiflow/state/cogmatrix/`, with the experiment.
+
+A run that cannot be recorded does not start: a configuration without a protocol,
+repository, operator or CogMatrix address, or an experiment without a git version
+refuses the run.
 
 The rig's device must exist in CogMatrix before its runs are recorded: an
 administrator creates it with the rig's cogmote code, and CogMatrix links each
 session to the device of the token that created it. Until then every run fails
-with `UnregisteredDeviceError`; mxbiflow logs the code to create and keeps the
-run's record, so the next start records it once the device exists.
+with `UnregisteredDeviceError`; the notification says the code to create, and
+`mxbiflow upload` records the run once the device exists.
 
 ## Camera recording
 
@@ -565,7 +580,7 @@ measured once by filming a millisecond clock.
 The exports wait in the run's record under `.mxbiflow/state/cogmatrix/`, on top of
 the segments until the upload ends, so a session needs about twice its recording in
 free disk space. A failed export, for lack of disk or because the playback server is
-off, shows in the run end steps and keeps the segments; the next start retries it.
+off, shows in the run end steps and keeps the segments; `mxbiflow upload` exports again.
 
 ## Run end
 
@@ -585,8 +600,7 @@ a failed step does not stop the next ones. Both show as one run end, which close
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
 - the steps of every service go to the device status as `steps`, with
-  `state: finishing`, then `failed` when a step failed, else `idle`. Failed
-  CogMatrix steps are retried at the next start; a failed report is not;
+  `state: finishing`, then `failed` when a step failed, else `idle`;
 - the rig screen shows both until the steps are done, then 15 seconds longer.
 
 After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
