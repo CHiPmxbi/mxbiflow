@@ -12,7 +12,7 @@ from pygame import Event
 from pymotego.errors import ProblemError
 from test_session import make_session
 
-from mxbiflow.cogsoma.report.run_end import (
+from mxbiflow.cogsoma.cogmote.device_status import (
     SUMMARY_BROADCAST,
     CogmoteStatus,
     CogmoteStatusError,
@@ -163,8 +163,8 @@ class StatusReporterTests(unittest.TestCase):
 
 
 class CogmoteStatusTests(unittest.TestCase):
-    @patch("mxbiflow.cogsoma.report.run_end.Broadcast")
-    @patch("mxbiflow.cogsoma.report.run_end.Client")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
     def test_a_run_start_that_cogmotego_does_not_take_refuses_the_run(
         self, client: Mock, broadcast: Mock
     ) -> None:
@@ -188,8 +188,8 @@ class CogmoteStatusTests(unittest.TestCase):
 
         broadcast.assert_not_called()
 
-    @patch("mxbiflow.cogsoma.report.run_end.Broadcast")
-    @patch("mxbiflow.cogsoma.report.run_end.Client")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.Broadcast")
+    @patch("mxbiflow.cogsoma.cogmote.device_status.Client")
     def test_run_started_drops_the_last_steps_and_summary(
         self, client: Mock, broadcast: Mock
     ) -> None:

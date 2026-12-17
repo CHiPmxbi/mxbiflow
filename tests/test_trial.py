@@ -1,6 +1,6 @@
 import unittest
 
-from test_trial_status import Result
+from test_trial_publisher import Result
 
 from mxbiflow.models.trial import schema_hint
 

@@ -7,22 +7,22 @@ shows the run finishing;
 The device shows idle, or failed when a step failed, once ``main`` has returned.
 """
 
-from ..core.path import get_base_path
-from ..gameloop.game import Game
-from ..infra.progress import Step
-from ..models.session import Session
-from ..utils.systemd import notify_ready
-from .active_run import active_run
-from .config.cogmote_config import subject_ids
-from .config.local_database import update_local_database
-from .config.manifest import experiment_name
-from .config.subject_configs import SubjectWriteBack
-from .dto.remote import CogmoteConfig
-from .finishing import Finishing, finishing
-from .live.remote_control import RemoteControl
-from .live.trial_status import TrialPublisher, clear_trials
-from .report.run_end import CogmoteStatus
-from .report.session_report import build_session_report, deliver_session_report
+from ...core.path import get_base_path
+from ...gameloop.game import Game
+from ...infra.progress import Step
+from ...models.session import Session
+from ...utils.systemd import notify_ready
+from ..active_run import active_run
+from ..cogmatrix.target import subject_ids
+from ..dto.remote import CogmoteConfig
+from ..finishing import Finishing, finishing
+from ..local_database import update_local_database
+from ..manifest import experiment_name
+from .device_status import CogmoteStatus
+from .remote_control import RemoteControl
+from .session_report import build_session_report, deliver_session_report
+from .subject_configs import SubjectWriteBack
+from .trial_publisher import TrialPublisher, clear_trials
 
 WRITE_BACK = Step("write_back", "Save the subjects' configurations in cogmote")
 SEND_REPORT = Step("send_report", "Send the report")

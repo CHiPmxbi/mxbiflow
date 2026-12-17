@@ -21,9 +21,6 @@ from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
     Cogmote,
-    camera,
-    cogmatrix,
-    cogmote,
     failures,
     finishing,
     load_config,
@@ -32,8 +29,12 @@ from mxbiflow.cogsoma import (
     show_finish_progress,
     start,
 )
-from mxbiflow.cogsoma.archive.camera_recording import CameraStartError, CameraVideo
-from mxbiflow.cogsoma.config.cogmote_config import CogMatrixTarget
+from mxbiflow.cogsoma.camera import service as camera_service
+from mxbiflow.cogsoma.camera.mediamtx import CameraStartError, CameraVideo
+from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
+from mxbiflow.cogsoma.cogmatrix.target import CogMatrixTarget
+from mxbiflow.cogsoma.cogmote import service as cogmote_service
+from mxbiflow.cogsoma.cogmote.device_status import CogmoteStatusError
 from mxbiflow.cogsoma.dto.remote import (
     CameraConfig,
     CogMatrixConfig,
@@ -43,7 +44,6 @@ from mxbiflow.cogsoma.dto.remote import (
     RemoteConfig,
     RemoteConfiguration,
 )
-from mxbiflow.cogsoma.report.run_end import CogmoteStatusError
 from mxbiflow.cogsoma.rig import SavedLocally, SavedToCogmote
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.path import (
@@ -150,7 +150,14 @@ class MainTests(unittest.TestCase):
                 "export_with_progress": {},
             }.items()
         }
-        for module in (camera, cogmatrix, cogmote, failures, finishing, start):
+        for module in (
+            camera_service,
+            cogmatrix_service,
+            cogmote_service,
+            failures,
+            finishing,
+            start,
+        ):
             for name, mock in self.mocks.items():
                 if hasattr(module, name):
                     patcher = patch.object(module, name, mock)

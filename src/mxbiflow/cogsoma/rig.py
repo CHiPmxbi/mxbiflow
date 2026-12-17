@@ -34,8 +34,8 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
-from .config.local_database import update_local_database
 from .dto.remote import RemoteConfiguration
+from .local_database import update_local_database
 
 POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""

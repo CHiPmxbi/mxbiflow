@@ -26,17 +26,15 @@ from cogmatrix import (
 from cogmatrix.resources.sessions import config_operator, device_subjects
 from test_session import make_session
 
-from mxbiflow.cogsoma.archive.camera_recording import (
-    CameraVideo,
-    ExportError,
-)
-from mxbiflow.cogsoma.archive.recorded_run import (
+from mxbiflow.cogsoma.camera.export import ExportError
+from mxbiflow.cogsoma.camera.mediamtx import CameraVideo
+from mxbiflow.cogsoma.cogmatrix.recorded_run import (
     RecordedRun,
     UploadRecord,
     get_cogmatrix_state_path,
 )
-from mxbiflow.cogsoma.archive.upload_command import list_runs, upload_run
-from mxbiflow.cogsoma.cogmatrix import CogMatrix
+from mxbiflow.cogsoma.cogmatrix.service import CogMatrix
+from mxbiflow.cogsoma.cogmatrix.upload_command import list_runs, upload_run
 from mxbiflow.cogsoma.dto.remote import (
     CogMatrixConfig,
     OperatorIdentity,
@@ -195,7 +193,7 @@ class CogMatrixTests(unittest.TestCase):
         self.exports = 0
         self.export_error: Exception | None = None
         export = patch(
-            "mxbiflow.cogsoma.archive.camera_recording.export_recording",
+            "mxbiflow.cogsoma.camera.export.export_recording",
             side_effect=self.export,
         )
         export.start()
@@ -205,7 +203,7 @@ class CogMatrixTests(unittest.TestCase):
         self._temporary_directory.cleanup()
 
     def patch(self, name: str, *args: Any, **kwargs: Any) -> Any:
-        patcher = patch(f"mxbiflow.cogsoma.cogmatrix.{name}", *args, **kwargs)
+        patcher = patch(f"mxbiflow.cogsoma.cogmatrix.service.{name}", *args, **kwargs)
         self.addCleanup(patcher.stop)
         return patcher.start()
 

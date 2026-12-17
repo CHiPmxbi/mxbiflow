@@ -2,17 +2,13 @@
 
 from datetime import timedelta
 
-from ..gameloop.game import Game
-from ..infra.progress import Progress
-from .active_run import active_run
-from .archive.camera_recording import (
-    EXPORT_RECORDING,
-    CameraRecording,
-    CameraVideo,
-    export_with_progress,
-)
-from .dto.remote import CameraConfig
-from .finishing import finishing
+from ...gameloop.game import Game
+from ...infra.progress import Progress
+from ..active_run import active_run
+from ..dto.remote import CameraConfig
+from ..finishing import finishing
+from .export import EXPORT_RECORDING, export_with_progress
+from .mediamtx import CameraRecording, CameraVideo
 
 
 class Camera:
@@ -51,7 +47,7 @@ class Camera:
             self.export_crashed(video, finishing().progress)
 
     def export_crashed(self, video: CameraVideo, progress: Progress) -> None:
-        """The same, shown in ``progress``, for a run that crashed (:mod:`.failures`)."""
+        """The same, shown in ``progress``, for a run that crashed (:mod:`..failures`)."""
         with progress.step(EXPORT_RECORDING):
             directory = self._game.session.absolute_data_path
             if directory is None:

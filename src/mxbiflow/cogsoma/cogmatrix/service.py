@@ -4,10 +4,10 @@ Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.fin
 ends it and uploads the files ``main`` lists. An experiment that does not open it
 records nothing in CogMatrix.
 
-Everything is written to a record on the rig first (:mod:`.archive.recorded_run`). If
+Everything is written to a record on the rig first (:mod:`.recorded_run`). If
 CogMatrix cannot be reached at the start, the run plays anyway and its session is
 created at the end. What fails at the end, after a few attempts, is told to the device's
-subscribers: the record stays for ``mxbiflow upload`` (:mod:`.archive.upload_command`),
+subscribers: the record stays for ``mxbiflow upload`` (:mod:`.upload_command`),
 and the next run does not touch it.
 
 An aborted run uploads nothing: whether its data is worth it is for a person to decide.
@@ -24,14 +24,18 @@ from pathlib import Path
 from cogmatrix import ExperimentSessionStatus
 from cogmatrix.git import code_version
 
-from ..core.path import get_base_path
-from ..infra.progress import Progress
-from ..models.session import Session
-from ..utils.logger import logger
-from .active_run import active_run
-from .archive.assets import files_by_asset
-from .archive.camera_recording import EXPORT_RECORDING, CameraVideo
-from .archive.recorded_run import (
+from ...core.path import get_base_path
+from ...infra.progress import Progress
+from ...models.session import Session
+from ...utils.logger import logger
+from ..active_run import active_run
+from ..camera.export import EXPORT_RECORDING
+from ..camera.mediamtx import CameraVideo
+from ..dto.remote import CogMatrixConfig
+from ..finishing import finishing
+from ..notify import notify
+from .assets import files_by_asset
+from .recorded_run import (
     END_SESSION,
     UPLOAD_RECORDING,
     UPLOAD_RESULTS,
@@ -41,15 +45,12 @@ from .archive.recorded_run import (
     get_cogmatrix_state_path,
     milliseconds,
 )
-from .config.cogmote_config import (
+from .target import (
     CogMatrixTarget,
     CogmoteConfigError,
     cogmatrix_target,
     subject_ids,
 )
-from .dto.remote import CogMatrixConfig
-from .finishing import finishing
-from .report.notify import notify
 
 SUBJECT_CONFIGS_ASSET = "subject-configs.json"
 """Where each subject's next run starts, by subject ID (#307), for the record."""
@@ -125,7 +126,7 @@ class CogMatrix:
         self._finished = True
 
     def abort(self, progress: Progress) -> None:
-        """End the session as aborted and upload nothing, for :mod:`.failures`."""
+        """End the session as aborted and upload nothing, for :mod:`..failures`."""
         with progress.step(END_SESSION), self._kept_if_it_fails():
             self._run.save_end(
                 self._session.end_at or datetime.now(UTC),

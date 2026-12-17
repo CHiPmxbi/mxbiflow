@@ -36,7 +36,7 @@ class OperatorIdentity(BaseModel):
 
 
 class CogmoteConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.cogmote.Cogmote` uses."""
+    """What :class:`~mxbiflow.cogsoma.Cogmote` uses."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -50,7 +50,7 @@ class CogmoteConfig(BaseModel):
 
 
 class CogMatrixConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.cogmatrix.CogMatrix` uses."""
+    """What :class:`~mxbiflow.cogsoma.CogMatrix` uses."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -74,7 +74,7 @@ class CogMatrixConfig(BaseModel):
 
 
 class CameraConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.camera.Camera` uses."""
+    """What :class:`~mxbiflow.cogsoma.Camera` uses."""
 
     model_config = ConfigDict(frozen=True)
 

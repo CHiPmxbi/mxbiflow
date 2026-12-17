@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .camera import Camera
-    from .cogmatrix import CogMatrix
-    from .cogmote import Cogmote
+    from .camera.service import Camera
+    from .cogmatrix.service import CogMatrix
+    from .cogmote.service import Cogmote
     from .finishing import Finishing
 
 

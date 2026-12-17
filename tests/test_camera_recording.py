@@ -8,16 +8,15 @@ from unittest.mock import patch
 
 import httpx
 
-from mxbiflow.cogsoma.archive.camera_recording import (
+from mxbiflow.cogsoma.camera.export import ExportError, export_recording
+from mxbiflow.cogsoma.camera.mediamtx import (
     CameraRecording,
     CameraStartError,
     CameraVideo,
-    ExportError,
     TrialMark,
-    export_recording,
     segment_start,
-    write_subtitles,
 )
+from mxbiflow.cogsoma.camera.subtitles import write_subtitles
 
 
 def local(*args: int) -> datetime:

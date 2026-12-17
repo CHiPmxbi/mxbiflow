@@ -1,7 +1,7 @@
 """A run's record on the rig, and its upload to CogMatrix from that record.
 
 The record under ``.mxbiflow/state/cogmatrix/`` says what to upload and what CogMatrix
-already has. The experiment's run writes it (:mod:`..cogmatrix`) and uploads from
+already has. The experiment's run writes it (:mod:`.service`) and uploads from
 memory. When that fails the record stays, for the command a person runs after finding
 the cause (:mod:`.upload_command`). No run looks at the record of another.
 
@@ -28,33 +28,28 @@ from urllib.parse import urljoin
 from uuid import UUID
 
 import httpx
-import stamina
 from cogmatrix import (
     CodeVersion,
     CogMatrixClient,
     EndExperimentSessionInput,
     ExperimentSessionStatus,
     GraphQLError,
-    HTTPError,
-    StorageError,
-    TransportError,
 )
-from cogmatrix.auth import AuthenticationError, CogmoteTokenAuth
-from cogmatrix.transfer import STORAGE_TIMEOUT, UploadInterrupted
+from cogmatrix.auth import CogmoteTokenAuth
+from cogmatrix.transfer import STORAGE_TIMEOUT
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.path import get_internal_state_path
 from ...infra.progress import Progress, Step
 from ...utils.logger import logger
-from ..config.cogmote_config import CogMatrixTarget
-from .camera_recording import CameraVideo, ExportError, export_with_progress
+from ..camera.export import ExportError, export_with_progress
+from ..camera.mediamtx import CameraVideo
+from .retry import ATTEMPTS, not_sent, retry
+from .target import CogMatrixTarget
 
 END_SESSION = Step("end_session", "End the CogMatrix session")
 UPLOAD_RESULTS = Step("upload_results", "Upload the results")
 UPLOAD_RECORDING = Step("upload_recording", "Upload the camera recording")
-
-ATTEMPTS = 4
-"""How often a request is tried: it waits 5, 15 and 45 seconds in between."""
 
 type ClientFactory = Callable[[str, httpx.Client], CogMatrixClient]
 """Builds a client for the endpoint that sends file bytes with the given storage client."""
@@ -217,7 +212,7 @@ class RecordedRun:
         record = self.record
         with self._client() as client:
             if record.session_id is None:
-                created = _try(
+                created = retry(
                     lambda: client.sessions.create_from_device(
                         _device_config(record.target),
                         protocol_id=record.target.protocol_id,
@@ -234,7 +229,7 @@ class RecordedRun:
                 logger.info("CogMatrix session %s created", record.session_id)
             if not record.registered:
                 session_id = self.session_id
-                _try(
+                retry(
                     lambda: client.sessions.upload_data(session_id, [], complete=False),
                     attempts,
                 )
@@ -258,7 +253,7 @@ class RecordedRun:
                 ),
             )
             with self._client() as client:
-                _try(lambda: _end(client, end))
+                retry(lambda: _end(client, end))
             record.ended = True
             self.save()
             logger.info(
@@ -321,7 +316,7 @@ class RecordedRun:
         on_response: Callable[[httpx.Response], None] = lambda _: None,
     ) -> None:
         with self._client(on_response) as client:
-            _try(
+            retry(
                 lambda: client.sessions.upload_data(
                     self.session_id,
                     files,
@@ -356,55 +351,6 @@ def _end(client: CogMatrixClient, end: EndExperimentSessionInput) -> None:
 
 def _code(error: dict[str, Any]) -> str | None:
     return (error.get("extensions") or {}).get("code")
-
-
-def _try[T](
-    request: Callable[[], T],
-    attempts: int = ATTEMPTS,
-    *,
-    on: Callable[[Exception], bool] | None = None,
-) -> T:
-    for attempt in stamina.retry_context(
-        on=on or may_pass,
-        attempts=attempts,
-        timeout=None,
-        wait_initial=5,
-        wait_exp_base=3,
-        wait_max=45,
-        wait_jitter=0,
-    ):
-        with attempt:
-            if attempt.num > 1:
-                logger.info("trying CogMatrix again, %d of %d", attempt.num, attempts)
-            return request()
-    raise AssertionError("stamina raises the last error")
-
-
-def may_pass(error: Exception) -> bool:
-    """The same request may succeed a little later: the network or a server failed.
-
-    A presigned storage URL that expired and a token cogmoteGO cannot fetch now count
-    too. What CogMatrix refused, such as an unknown device or a file it has with other
-    content, stays refused.
-    """
-    if isinstance(error, UploadInterrupted) and isinstance(error.__cause__, Exception):
-        return may_pass(error.__cause__)
-    if isinstance(error, HTTPError):
-        return error.status_code >= 500
-    return isinstance(
-        error,
-        (TransportError, StorageError, AuthenticationError, httpx.TransportError),
-    )
-
-
-def not_sent(error: Exception) -> bool:
-    """CogMatrix never saw the request, so sending it again cannot do it twice.
-
-    Creating a session needs this: one whose answer was lost exists already.
-    """
-    return isinstance(error, AuthenticationError) or isinstance(
-        error.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)
-    )
 
 
 def milliseconds(moment: datetime) -> datetime:

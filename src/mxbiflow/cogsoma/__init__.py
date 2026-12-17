@@ -5,9 +5,9 @@ that came from or where the data goes (#350). Both are here, for the experiment'
 ``main`` to use.
 """
 
-from .camera import Camera
-from .cogmatrix import CogMatrix
-from .cogmote import Cogmote
+from .camera.service import Camera
+from .cogmatrix.service import CogMatrix
+from .cogmote.service import Cogmote
 from .failures import report_failures
 from .finishing import show_finish_progress
 from .start import load_config, parse_flags, print_manifest

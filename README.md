@@ -493,7 +493,7 @@ A run from cogmote is recorded in CogMatrix when the experiment's `main` opens
 and nothing uploads.
 
 A recorded run is recorded by the rig itself, with the CogMatrix token
-cogmoteGO serves on loopback (`mxbiflow.cogsoma.cogmatrix`). When the game
+cogmoteGO serves on loopback (`mxbiflow.cogsoma.CogMatrix`). When the game
 loop starts, mxbiflow creates the session with `create_from_device`, using:
 
 - every subject of the configuration;
@@ -558,7 +558,7 @@ with `UnregisteredDeviceError`; the notification says the code to create, and
 ## Camera recording
 
 With `remote.camera` in the configuration, `Camera` records the rig's own camera during the game
-loop (`mxbiflow.cogsoma.archive.camera_recording`). The run refuses to
+loop (`mxbiflow.cogsoma.camera`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
 recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
@@ -617,7 +617,7 @@ with a failed `run` step.
 
 ## Reports
 
-Crash reports (`mxbiflow.cogsoma.report.crash_report`) and "run not started"
+Crash reports (`mxbiflow.cogsoma.cogmote.crash_report`) and "run not started"
 notices are plain-text notifications sent through cogmoteGO's
 `POST /notifications`, cut to the 10 KB limit.
 
