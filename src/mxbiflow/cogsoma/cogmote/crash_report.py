@@ -12,10 +12,12 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import platform, python_version
 
+from pymotego import MAX_NOTIFICATION_BODY_BYTES
+
 from ...core.path import get_default_log_file_path
 from ...models.session import Session
 from ...utils.logger import logger
-from ..notify import MAX_BODY_BYTES, notify
+from ..notify import notify
 
 
 @dataclass(frozen=True)
@@ -100,7 +102,7 @@ def build_crash_report(
     )
 
     heading = f"\nLog tail ({log_file.name}):\n"
-    budget = MAX_BODY_BYTES - len((body + heading).encode())
+    budget = MAX_NOTIFICATION_BODY_BYTES - len((body + heading).encode())
     if tail := _log_tail(log_file, budget):
         body += heading + tail
 

@@ -66,9 +66,6 @@ class CogmoteStatus:
         try:
             with Broadcast() as broadcast:
                 broadcast.delete(SUMMARY_BROADCAST)
-        except ProblemError as error:
-            if error.status != 404:
-                logger.warning("cannot clear the run summary: %s", error)
         except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
             logger.warning("cannot clear the run summary: %s", error)
 

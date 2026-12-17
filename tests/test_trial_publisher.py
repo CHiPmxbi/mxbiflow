@@ -214,8 +214,8 @@ class ClearTrialsTests(unittest.TestCase):
             [(BROADCAST_NAME,), (HINT_BROADCAST_NAME,)],
         )
 
-    def test_missing_broadcast_or_cogmotego_is_ignored(self) -> None:
-        for error in (problem(404), problem(500), ConnectionError("refused")):
+    def test_failure_to_clear_is_ignored(self) -> None:
+        for error in (problem(500), ConnectionError("refused")):
             with self.subTest(error=error):
                 clear_trials(Mock(delete=Mock(side_effect=error)))
 

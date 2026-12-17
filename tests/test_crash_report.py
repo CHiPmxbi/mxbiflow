@@ -4,8 +4,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from pymotego import MAX_NOTIFICATION_BODY_BYTES
+
 from mxbiflow.cogsoma.cogmote.crash_report import build_crash_report, send_crash_report
-from mxbiflow.cogsoma.notify import MAX_BODY_BYTES
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.session import Session, SessionConfig, SessionState
@@ -62,7 +63,7 @@ class BuildCrashReportTests(unittest.TestCase):
                 ValueError("x"), _make_session(), log_file, device_name="mxbi5"
             )
 
-            self.assertLessEqual(len(report.body.encode()), MAX_BODY_BYTES)
+            self.assertLessEqual(len(report.body.encode()), MAX_NOTIFICATION_BODY_BYTES)
             tail = report.body.split("Log tail (mxbi.log):\n")[1]
             self.assertTrue(tail.startswith("line "))
             self.assertTrue(tail.endswith("line 04999"))
