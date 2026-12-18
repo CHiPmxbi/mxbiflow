@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from .driver import MXBIModel
 from .errors import RunRefused, reasons
+from .models.levels import Levels
 from .models.session_config import SessionConfig
 from .models.stage_config import StageConfig, merge_overrides
 from .models.subject import Subject
@@ -21,7 +22,8 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
 
     Every named stage must be registered, every stage's default and every
     subject's own defaults merged over it must be valid with no unknown field,
-    and each subject's stage must have its level.
+    and each subject's progress must fit its stage: a level the stage has, or none in
+    a stage without levels.
     """
     scenes = scene_manager.scenes
     unknown = unknown_stages(config, scenes)
@@ -43,7 +45,7 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
             try:
                 stage = _stage_config(scenes[name], config, subject)
                 if name == subject.config.stage:
-                    _check_level(scenes[name], stage, subject.config.level)
+                    _check_progress(stage, subject.config.progress)
             except ValueError as error:
                 problems += [
                     f"{subject.name}, stage {name}: {reason}"
@@ -100,10 +102,11 @@ def _stage_config(
     )
 
 
-def _check_level(scene: type[Scene], stage: BaseModel | None, level: int) -> None:
-    if isinstance(stage, StageConfig):
-        stage.level(level)
+def _check_progress(stage: BaseModel | None, progress: Levels | None) -> None:
+    if not isinstance(stage, StageConfig):
+        if progress is not None:
+            raise ValueError("the stage has no levels, its progress must be null")
         return
-    ids = scene.level_ids()
-    if ids and level not in ids:
-        raise ValueError(f"no level {level}; the stage has {len(ids)} levels")
+    if progress is None:
+        raise ValueError("the stage has levels, its progress needs one")
+    stage.level(progress.level)

@@ -8,7 +8,7 @@ from typing import Self
 from ...errors import RunRefused
 from ...gameloop.game import Game
 from ...infra.progress import Progress, Step
-from ...models.trial import TrialMark
+from ...models.trial import TrialMark, stage_label
 from ...utils.logger import logger
 from ..dto.remote import CameraConfig
 from .captions import Caption
@@ -35,7 +35,7 @@ def trial_caption(trial: TrialMark) -> Caption:
     return Caption(
         trial.at,
         f"trial {trial.trial_id} | {trial.animal} | "
-        f"{trial.stage}@{trial.level} | {result}",
+        f"{stage_label(trial.stage, trial.level)} | {result}",
     )
 
 

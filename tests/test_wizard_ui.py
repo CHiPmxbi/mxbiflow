@@ -16,6 +16,7 @@ from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.database import MXBIDatabase
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.ui.application import require_application
@@ -171,6 +172,24 @@ class AnimalCardTests(unittest.TestCase):
         card.load_config(config)
 
         self.assertEqual(card.result, config)
+
+    def test_a_stage_without_levels_saves_no_progress(self) -> None:
+        from mxbiflow.ui.components.animal import AnimalCard, AnimalOption
+
+        card = AnimalCard(
+            None,
+            [AnimalOption("Mira", "t1")],
+            {"detect": {"default": [1, 2]}, "hold": {"default": []}},
+        )
+        card.load_config(make_subject("Mira", "t1", stage="detect", level=2))
+
+        card.combo_stage.setCurrentText("hold")
+        assert card.result is not None
+        self.assertIsNone(card.result.config.progress)
+
+        card.combo_stage.setCurrentText("detect")
+        assert card.result is not None
+        self.assertEqual(card.result.config.progress, Levels(level=1))
 
 
 class LocalExperimentPanelTests(unittest.TestCase):

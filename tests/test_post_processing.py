@@ -88,7 +88,10 @@ class SessionReportTests(unittest.TestCase):
                             name="detect", trials=1, initial_level=2, final_level=2
                         ),
                         StageSummary(
-                            name="hold", trials=0, initial_level=0, final_level=1
+                            name="hold",
+                            trials=0,
+                            initial_level=None,
+                            final_level=None,
                         ),
                     ],
                 ),
@@ -128,7 +131,7 @@ class SessionReportTests(unittest.TestCase):
                 ["Animal", "Trials", "Accuracy", "Level change"],
                 [
                     ["m1", 3, "67%", "1 -> 3 (+2)"],
-                    ["m2", 1, "N/A", "detect 2 (no change); hold 0 -> 1 (+1)"],
+                    ["m2", 1, "N/A", "detect 2 (no change); hold –"],
                 ],
             ),
         )

@@ -3,6 +3,7 @@
 from typing import Any
 from uuid import UUID
 
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.subject import Subject, SubjectConfig
 
 
@@ -11,7 +12,7 @@ def make_subject(
     rfid_tag: str,
     *,
     stage: str = "idle",
-    level: int = 0,
+    level: int | None = None,
     stages: dict[str, dict[str, Any]] | None = None,
     id: UUID | None = None,
 ) -> Subject:
@@ -19,5 +20,9 @@ def make_subject(
         id=id,
         name=name,
         rfid_tag=rfid_tag,
-        config=SubjectConfig(stage=stage, level=level, stages=stages or {}),
+        config=SubjectConfig(
+            stage=stage,
+            progress=None if level is None else Levels(level=level),
+            stages=stages or {},
+        ),
     )

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import Mock
 
 from pydantic import Field, ValidationError
@@ -13,6 +13,7 @@ from mxbiflow.cogsoma import print_manifest
 from mxbiflow.cogsoma.dto.remote import CogsomaConfig
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import (
     StageConfig,
@@ -50,6 +51,7 @@ class Touch(Scene):
     title = "Touchscreen training"
     description = "Touch a single target."
     config_model = TouchConfig
+    progress = Levels
 
     def start(self) -> None: ...
     def quit(self) -> None: ...
@@ -63,7 +65,7 @@ class Plain(Touch):
     description = ""
     config_model = None
     config_template = None
-    level_table: ClassVar[dict[str, list[int]]] = {"default": [1, 2, 3]}
+    progress = None
 
 
 class StageConfigTests(unittest.TestCase):
@@ -170,7 +172,7 @@ class DescribeTests(unittest.TestCase):
                 print_manifest(scenes)
 
         manifest = json.loads(out.getvalue())
-        self.assertEqual(manifest["manifest_version"], 5)
+        self.assertEqual(manifest["manifest_version"], 6)
         self.assertEqual(manifest["framework"], "mxbiflow")
         self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
         self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
@@ -186,7 +188,7 @@ class DescribeTests(unittest.TestCase):
         self.assertEqual(touch["schema"], TouchConfig.model_json_schema())
         self.assertEqual(touch["template"], STAGE_TEMPLATE["default"])
         self.assertEqual(plain["title"], "Plain")
-        self.assertEqual(plain["levels"], [{"id": 1}, {"id": 2}, {"id": 3}])
+        self.assertEqual(plain["levels"], [])
         self.assertIsNone(plain["schema"])
 
     def test_the_session_schema_marks_what_is_picked(self) -> None:

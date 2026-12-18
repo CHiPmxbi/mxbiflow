@@ -217,7 +217,8 @@ class RunSummaryTests(unittest.TestCase):
         start = datetime(2026, 10, 27, 9, tzinfo=UTC)
         session.state.start_at = start
         session.state.end_at = start + timedelta(minutes=30)
-        session.animals["animal-1"].current_stage.level = 3
+        stage = session.animals["animal-1"].current_stage
+        stage.require_levels().level_up(last_level=3)
 
         summary = summarize(session, [mark(True), mark(False), mark(True), mark(None)])
 

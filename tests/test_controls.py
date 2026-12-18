@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pygame
@@ -17,6 +17,7 @@ from mxbiflow.core.context import MXBIFlow
 from mxbiflow.driver import MXBI
 from mxbiflow.gameloop.controls import Controls
 from mxbiflow.gameloop.scheduler import Scheduler
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageLevel
 from mxbiflow.scene import Scene, SceneManager
@@ -48,10 +49,7 @@ class Plain(Scene):
 
 class Touch(Plain):
     config_model = TouchConfig
-
-
-class Listed(Plain):
-    level_table: ClassVar[dict[str, list[int]]] = {"default": [1, 2]}
+    progress = Levels
 
 
 TWO_LEVELS = {"levels": [{"id": 1, "size": 0.4}, {"id": 2, "size": 0.3}]}
@@ -62,7 +60,7 @@ class ControlsTests(unittest.TestCase):
         self,
         *,
         stage: str = "touch",
-        level: int = 1,
+        level: int | None = 1,
         own: dict[str, dict[str, Any]] | None = None,
         present: bool = True,
         data_root: Path = Path("unused"),
@@ -76,7 +74,7 @@ class ControlsTests(unittest.TestCase):
             stage_configs={"touch": TWO_LEVELS},
         )
         self.scenes = SceneManager()
-        self.scenes.register([Plain, Touch, Listed])
+        self.scenes.register([Plain, Touch])
         self.session = session_of(
             config, stages=stage_definitions(self.scenes, config), data_root=data_root
         )
@@ -88,6 +86,9 @@ class ControlsTests(unittest.TestCase):
         self.scheduler = Scheduler(mxbiflow, self.scenes)
         return Controls(mxbiflow, self.scheduler, self.scenes)
 
+    def level(self) -> int:
+        return self.animal.current_stage.require_levels().level
+
     def shown(self) -> Scene | None:
         self.scheduler.update()
         self.scenes.apply_pending()
@@ -97,24 +98,20 @@ class ControlsTests(unittest.TestCase):
         controls = self.start()
 
         self.assertEqual(controls.level_up(), Reply())
-        self.assertEqual(self.animal.current_stage.level, 2)
+        self.assertEqual(self.level(), 2)
         self.assertIsInstance(self.shown(), Touch)
         self.assertEqual(controls.level_down(), Reply())
-        self.assertEqual(self.animal.current_stage.level, 1)
+        self.assertEqual(self.level(), 1)
 
     def test_levels_end_at_the_first_and_the_last(self) -> None:
-        for stage in ("touch", "listed"):
-            with self.subTest(stage):
-                down = self.start(stage=stage, level=1).level_down()
-                self.assertEqual(
-                    down, Reply(ok=False, message=f"{stage} has no level 0")
-                )
-                self.assertEqual(self.animal.current_stage.level, 1)
+        down = self.start(level=1).level_down()
+        self.assertEqual(down, Reply(ok=False, message="touch has no level 0"))
+        self.assertEqual(self.level(), 1)
 
-                up = self.start(stage=stage, level=2).level_up()
-                self.assertEqual(up, Reply(ok=False, message=f"{stage} has no level 3"))
-                self.assertEqual(self.animal.current_stage.level, 2)
-                self.assertIsNone(self.shown())
+        up = self.start(level=2).level_up()
+        self.assertEqual(up, Reply(ok=False, message="touch has no level 3"))
+        self.assertEqual(self.level(), 2)
+        self.assertIsNone(self.shown())
 
     def test_the_animals_own_levels_count(self) -> None:
         own = {"touch": {"levels": [{"id": 3, "size": 0.2}]}}
@@ -122,14 +119,15 @@ class ControlsTests(unittest.TestCase):
 
         self.assertTrue(controls.level_up().ok)
         self.assertFalse(controls.level_up().ok)
-        self.assertEqual(self.animal.current_stage.level, 3)
+        self.assertEqual(self.level(), 3)
 
-    def test_a_stage_without_levels_only_ends_at_zero(self) -> None:
-        controls = self.start(stage="plain", level=0)
+    def test_a_stage_without_levels_refuses_a_level_change(self) -> None:
+        controls = self.start(stage="plain", level=None)
 
-        self.assertFalse(controls.level_down().ok)
-        self.assertTrue(controls.level_up().ok)
-        self.assertEqual(self.animal.current_stage.level, 1)
+        for change in (controls.level_up, controls.level_down):
+            self.assertEqual(change(), Reply(ok=False, message="plain has no levels"))
+        self.assertIsNone(self.animal.current_stage.progress)
+        self.assertIsNone(self.shown())
 
     def test_without_an_animal_nothing_changes(self) -> None:
         controls = self.start(present=False)
@@ -145,15 +143,16 @@ class ControlsTests(unittest.TestCase):
                 action(), Reply(ok=False, message="no animal is at the device")
             )
         self.assertEqual(self.animal.current_stage_name, "touch")
-        self.assertEqual(self.animal.current_stage.level, 1)
+        self.assertEqual(self.level(), 1)
 
     def test_stages_follow_the_stage_order(self) -> None:
-        controls = self.start(stage="plain", level=0)
+        controls = self.start(stage="plain", level=None)
 
         self.assertIn("no previous stage", controls.prev_stage().message or "")
         self.assertTrue(controls.next_stage().ok)
         self.assertEqual(self.animal.current_stage_name, "touch")
         self.assertIsInstance(self.shown(), Touch)
+        self.assertEqual(self.level(), 1)
         self.assertIn("no stage unregistered", controls.next_stage().message or "")
         self.assertEqual(self.animal.current_stage_name, "touch")
         self.assertTrue(controls.prev_stage().ok)
@@ -162,10 +161,10 @@ class ControlsTests(unittest.TestCase):
     def test_switch_stage_takes_any_registered_stage(self) -> None:
         controls = self.start()
 
-        self.assertTrue(controls.switch_stage("listed").ok)
-        self.assertIsInstance(self.shown(), Listed)
+        self.assertTrue(controls.switch_stage("plain").ok)
+        self.assertIsInstance(self.shown(), Plain)
         self.assertFalse(controls.switch_stage("unregistered").ok)
-        self.assertEqual(self.animal.current_stage_name, "listed")
+        self.assertEqual(self.animal.current_stage_name, "plain")
 
     def test_reward_says_how_much(self) -> None:
         reply = self.start().reward(300)

@@ -17,7 +17,7 @@ from pymotego import Broadcast, DeviceStatus, StatusPatch
 
 from ...models.animal import Animal
 from ...models.session import Session
-from ...models.trial import split_record
+from ...models.trial import split_record, stage_label
 from ...utils.logger import logger
 from .trial_event import SchemaHint, TrialEvent, schema_hint
 
@@ -111,11 +111,12 @@ class TrialPublisher:
 
     def _send_status(self, animal: Animal) -> None:
         stage = animal.current_stage
+        level = None if stage.progress is None else stage.progress.level
         status: StatusPatch = {
             "state": "running",
             "pid": os.getpid(),
             "subject": animal.name,
-            "task": f"{stage.stage_name}@{stage.level}",
+            "task": stage_label(stage.stage_name, level),
             "started_at": self._session.start_at,
         }
         self._jobs.put(lambda: self._device_status.patch(**status))

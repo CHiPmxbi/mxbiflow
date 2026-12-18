@@ -10,19 +10,21 @@ from pygame.event import Event
 from pygame.surface import Surface
 
 from ..core.context import MXBIFlow
+from ..models.levels import Levels
 from ..models.session import Session
 from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY
 
 
 class Scene(ABC):
-    # The levels of a stage whose config.json has no level table.
-    level_table: ClassVar[dict[str, list[int]]] = {}
     # How the stage is shown to people.
     title: ClassVar[str] = ""
     description: ClassVar[str] = ""
     # The stage configuration model and its config.json, the default template.
     config_model: ClassVar[type[BaseModel] | None] = None
     config_template: ClassVar[Path | None] = None
+    # What the stage keeps about each animal between runs. Levels need a level table:
+    # a StageConfig as the configuration model.
+    progress: ClassVar[type[Levels] | None] = None
 
     @classmethod
     def template(cls) -> dict[str, Any] | None:
@@ -46,11 +48,11 @@ class Scene(ABC):
 
     @classmethod
     def level_ids(cls) -> list[int]:
-        """Return the stage's levels: its template's, else those of ``level_table``."""
+        """Return the levels in the stage's template, none for a stage without levels."""
         template = cls.template()
-        if template is not None and LEVELS_KEY in template:
-            return [row["id"] for row in template[LEVELS_KEY]]
-        return cls.level_table.get(DEFAULT_KEY, [])
+        if cls.progress is None or template is None:
+            return []
+        return [row["id"] for row in template[LEVELS_KEY]]
 
     @classmethod
     def config_default(

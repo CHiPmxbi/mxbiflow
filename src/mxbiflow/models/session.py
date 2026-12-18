@@ -1,5 +1,6 @@
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from .animal import (
 )
 from .session_config import SessionConfig
 from .session_counter import SessionCounter
-from .stage_config import LEVELS_KEY, StageDefinition, overrides_of
+from .stage_config import StageDefinition, overrides_of
 from .subject import Subject, SubjectConfig
 
 
@@ -41,8 +42,9 @@ class SessionState(ContextState):
 class Session:
     """One run's state: its number, its data directory and its animals.
 
-    Every change is written to the snapshot in the data directory once the session has
-    started.
+    Every change made here is written to the snapshot in the data directory once the
+    session has started; a stage's progress, which the stage changes itself, with the next
+    of them.
     """
 
     def __init__(
@@ -248,7 +250,7 @@ class Session:
                 update={
                     "config": SubjectConfig(
                         stage=animal.current_stage_name,
-                        level=animal.current_stage.level,
+                        progress=deepcopy(animal.current_stage.progress),
                         stages=dict(animal.own_defaults),
                     )
                 }
@@ -293,16 +295,22 @@ class Session:
     def set_current_stage(self, stage: StageState | str) -> None:
         animal = self.require_current_animal()
         if isinstance(stage, str):
-            stage = StageState(stage_name=stage, level=self._first_level(stage))
+            stage = self._new_stage(stage)
 
         animal.current_stage_name = stage.stage_name
         animal.stages.setdefault(stage.stage_name, stage)
         self.checkpoint()
 
-    def _first_level(self, stage: str) -> int:
-        """Where an animal starts in a stage it was not in: level 1, 0 without levels."""
-        definition = self._stages.get(stage)
-        return int(definition is not None and LEVELS_KEY in definition.default())
+    def _new_stage(self, name: str) -> StageState:
+        """A stage the animal was not in, with its progress at the start."""
+        definition = self._stages.get(name)
+        if definition is None or definition.progress is None:
+            return StageState(stage_name=name)
+        return StageState(
+            stage_name=name,
+            initial_progress=definition.progress(),
+            progress=definition.progress(),
+        )
 
     @property
     def next_stage(self) -> str | None:
@@ -341,36 +349,10 @@ class Session:
 
         animal.trial_id += 1
         stage.stage_trial_id += 1
-        stage.level_trial_id += 1
+        if stage.progress is not None:
+            stage.progress.add_trial()
         animal_session.trial_id += 1
         self.checkpoint()
-
-    def level_up(
-        self,
-        *,
-        animal: str | None = None,
-        stage: str | None = None,
-    ) -> int:
-        stage_state = self._resolve_stage(animal=animal, stage=stage)
-        stage_state.level_trial_id = 0
-        stage_state.level += 1
-        self.checkpoint()
-        return stage_state.level
-
-    def level_down(
-        self,
-        *,
-        animal: str | None = None,
-        stage: str | None = None,
-    ) -> int:
-        stage_state = self._resolve_stage(animal=animal, stage=stage)
-        if stage_state.level == 0:
-            raise ValueError("level cannot be less than 0")
-
-        stage_state.level_trial_id = 0
-        stage_state.level -= 1
-        self.checkpoint()
-        return stage_state.level
 
     def get_context[T: BaseModel](self, key: str, context_type: type[T]) -> T | None:
         return self.state.get_context(key, context_type)
@@ -446,11 +428,11 @@ class Session:
 
 
 def _animal(subject: Subject) -> Animal:
-    """``subject`` in the stage and at the level its configuration starts from."""
+    """``subject`` in the stage and with the progress its configuration starts from."""
     stage = StageState(
         stage_name=subject.config.stage,
-        initial_level=subject.config.level,
-        level=subject.config.level,
+        initial_progress=deepcopy(subject.config.progress),
+        progress=deepcopy(subject.config.progress),
     )
     return Animal(
         subject=subject,

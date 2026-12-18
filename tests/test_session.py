@@ -13,6 +13,7 @@ from sessions import session_of
 from subjects import make_subject
 
 from mxbiflow.models.animal import Animal, StageSnapshot, StageState
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session import Session
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageDefinition, StageLevel
@@ -105,8 +106,11 @@ class SessionModelTests(unittest.TestCase):
 
         self.assertIs(animal.subject, subject)
         self.assertEqual(animal.current_stage.stage_name, "s")
-        self.assertEqual(animal.current_stage.initial_level, 2)
-        self.assertEqual(animal.current_stage.level, 2)
+        self.assertEqual(animal.current_stage.initial_progress, Levels(level=2))
+        self.assertEqual(animal.current_stage.progress, Levels(level=2))
+        animal.current_stage.require_levels().level_up(last_level=3)
+        self.assertEqual(subject.config.progress, Levels(level=2))
+        self.assertEqual(animal.current_stage.initial_progress, Levels(level=2))
 
     def test_only_session_exposes_state_mutation_methods(self) -> None:
         session = make_session()
@@ -118,17 +122,14 @@ class SessionModelTests(unittest.TestCase):
             "end_animal_session",
             "set_current_stage",
             "add_trial",
-            "level_up",
-            "level_down",
             "set_context",
         ):
             self.assertFalse(hasattr(animal, method), method)
 
-        for method in ("add_trial", "level_up", "level_down", "set_context"):
+        for method in ("add_trial", "set_context"):
             self.assertFalse(hasattr(stage, method), method)
 
         self.assertTrue(callable(session.add_trial))
-        self.assertTrue(callable(session.level_up))
         self.assertTrue(callable(session.set_stage_context))
 
     def test_properties_expose_config_and_state(self) -> None:
@@ -177,7 +178,7 @@ class SessionModelTests(unittest.TestCase):
                 "rfid_tag": "rfid-1",
                 "config": {
                     "stage": "vocalization_discriminate",
-                    "level": 2,
+                    "progress": {"level": 2},
                     "stages": {},
                 },
             },
@@ -207,23 +208,23 @@ class SessionModelTests(unittest.TestCase):
         assert initial_stage is not None
         self.assertEqual(initial_stage.stage_name, stage.stage_name)
         self.assertEqual(initial_stage.stage_trial_id, 0)
-        self.assertEqual(initial_stage.level, 2)
+        self.assertEqual(initial_stage.progress, Levels(level=2))
         self.assertEqual(
             initial_stage.get_context("stage.before", ExampleContext),
             ExampleContext(value=1),
         )
         with self.assertRaises(ValidationError):
-            initial_stage.level = 3  # type: ignore[misc]
+            initial_stage.progress = None  # type: ignore[misc]
 
         context = stage.get_context("stage.before", ExampleContext)
         assert context is not None
         context.value = 2
         session.add_trial()
-        session.level_up()
+        stage.require_levels().level_up(last_level=9)
         session.clear_current_animal()
 
         self.assertIs(animal.initial_stage, initial_stage)
-        self.assertEqual(initial_stage.level, 2)
+        self.assertEqual(initial_stage.progress, Levels(level=2))
         self.assertEqual(
             initial_stage.get_context("stage.before", ExampleContext),
             ExampleContext(value=1),
@@ -232,32 +233,32 @@ class SessionModelTests(unittest.TestCase):
         final_stage = animal.final_stage
         assert final_stage is not None
         self.assertEqual(final_stage.stage_trial_id, 1)
-        self.assertEqual(final_stage.level, 3)
+        self.assertEqual(final_stage.progress, Levels(level=3))
         self.assertEqual(
             final_stage.get_context("stage.before", ExampleContext),
             ExampleContext(value=2),
         )
 
-        session.level_up(animal="animal-1", stage=stage.stage_name)
-        self.assertEqual(final_stage.level, 3)
+        stage.require_levels().level_up(last_level=9)
+        self.assertEqual(final_stage.progress, Levels(level=3))
 
         session.set_current_animal("animal-1")
         self.assertIsNone(animal.final_stage)
         session.set_current_stage(
-            StageState(stage_name="second", initial_level=5, level=5)
+            StageState(stage_name="second", progress=Levels(level=5))
         )
         session.clear_current_animal()
 
         self.assertIs(animal.initial_stage, initial_stage)
         assert animal.final_stage is not None
         self.assertEqual(animal.final_stage.stage_name, "second")
-        self.assertEqual(animal.final_stage.level, 5)
+        self.assertEqual(animal.final_stage.progress, Levels(level=5))
 
         snapshot = session.snapshot()
         snapshot_state = snapshot["state"]
         assert isinstance(snapshot_state, dict)
         snapshot_animal = snapshot_state["animals"]["animal-1"]
-        self.assertEqual(snapshot_animal["initial_stage"]["level"], 2)
+        self.assertEqual(snapshot_animal["initial_stage"]["progress"], {"level": 2})
         self.assertEqual(snapshot_animal["final_stage"]["stage_name"], "second")
 
     def test_stage_snapshot_requires_complete_stage_data(self) -> None:
@@ -275,19 +276,21 @@ class SessionModelTests(unittest.TestCase):
             session.set_context("session.summary", ExampleContext(value=1))
             session.set_animal_context("animal.summary", ExampleContext(value=2))
             session.set_stage_context("stage.result", ExampleContext(value=3))
-            session.level_up()
+            levels = session.animals["animal-1"].current_stage.require_levels()
+            self.assertEqual(levels.trial_id, 1)
+            levels.level_up(last_level=3)
             session.clear_current_animal()
             session.end()
 
-            # Setting a context does not write the snapshot.
-            self.assertEqual(len(snapshots), 7)
+            # Setting a context and a level change do not write the snapshot.
+            self.assertEqual(len(snapshots), 6)
             self.assertIsNone(session.current_animal)
             self.assertIsNotNone(session.end_at)
 
             animal = session.animals["animal-1"]
             self.assertEqual(animal.trial_id, 1)
-            self.assertEqual(animal.current_stage.level, 3)
-            self.assertEqual(animal.current_stage.level_trial_id, 0)
+            self.assertEqual(animal.current_stage.progress, Levels(level=3))
+            self.assertEqual(levels.trial_id, 0)
             self.assertEqual(len(animal.animal_sessions), 1)
             self.assertIsNotNone(animal.animal_sessions[0].end_at)
 
@@ -370,19 +373,6 @@ class SessionModelTests(unittest.TestCase):
                 )
             self.assertEqual(len(snapshots), count)
 
-            session.set_current_animal("animal-1")
-            stage = session.require_current_animal().current_stage
-            stage.level = 0
-            stage.level_trial_id = 4
-            count = len(snapshots)
-
-            with self.assertRaisesRegex(ValueError, "less than 0"):
-                session.level_down()
-
-            self.assertEqual(stage.level, 0)
-            self.assertEqual(stage.level_trial_id, 4)
-            self.assertEqual(len(snapshots), count)
-
     def test_departed_animal_can_still_be_settled_explicitly(self) -> None:
         session = make_session()
         session.set_current_animal("animal-1")
@@ -394,12 +384,7 @@ class SessionModelTests(unittest.TestCase):
             animal="animal-1",
             stage="vocalization_discriminate",
         )
-        level = session.level_up(
-            animal="animal-1",
-            stage="vocalization_discriminate",
-        )
 
-        self.assertEqual(level, 3)
         self.assertEqual(
             session.animals["animal-1"].current_stage.get_context(
                 "stage.result",
@@ -422,8 +407,9 @@ class SessionModelTests(unittest.TestCase):
         )
         session = session_of(config)
         session.set_current_animal("animal-1")
-        session.set_current_stage("stage_b")
-        session.level_up()
+        session.set_current_stage(
+            StageState(stage_name="stage_b", progress=Levels(level=1))
+        )
 
         moved, unmoved = session.subjects()
         self.assertEqual(
@@ -441,7 +427,7 @@ class SessionModelTests(unittest.TestCase):
 
         animal = restarted.animals["animal-1"]
         self.assertEqual(animal.current_stage_name, "stage_b")
-        self.assertEqual(animal.current_stage.level, 1)
+        self.assertEqual(animal.current_stage.progress, Levels(level=1))
 
 
 class Level(StageLevel):
@@ -462,7 +448,9 @@ DEFAULT = {"reward_ms": 100, "levels": [{"id": 1, "target_size": 0.4}]}
 
 class StageConfigTests(unittest.TestCase):
     def _session(self, stages: dict[str, dict[str, Any]] | None = None) -> Session:
-        definition = StageDefinition(model=TouchConfig, default=lambda: DEFAULT)
+        definition = StageDefinition(
+            model=TouchConfig, default=lambda: DEFAULT, progress=Levels
+        )
         session = make_session(
             stages=stages,
             definitions={"vocalization_discriminate": definition, "touch": definition},
@@ -510,9 +498,9 @@ class StageConfigTests(unittest.TestCase):
     def test_a_stage_entered_by_name_starts_at_its_first_level(self) -> None:
         session = self._session()
         session.set_current_stage("touch")
-        self.assertEqual(session.subjects()[0].config.level, 1)
+        self.assertEqual(session.subjects()[0].config.progress, Levels(level=1))
         session.set_current_stage("idle")
-        self.assertEqual(session.subjects()[0].config.level, 0)
+        self.assertIsNone(session.subjects()[0].config.progress)
 
     def test_the_animals_own_defaults_start_from_its_config(self) -> None:
         own = {"vocalization_discriminate": {"reward_ms": 9}}
@@ -521,7 +509,7 @@ class StageConfigTests(unittest.TestCase):
         (subject,) = session.subjects()
         self.assertEqual(subject.config.stages, own)
         self.assertEqual(subject.config.stage, "vocalization_discriminate")
-        self.assertEqual(subject.config.level, 2)
+        self.assertEqual(subject.config.progress, Levels(level=2))
 
     def test_set_stage_config_takes_only_the_stages_model(self) -> None:
         session = self._session()

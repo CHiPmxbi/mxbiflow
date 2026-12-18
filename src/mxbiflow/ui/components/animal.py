@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...models.levels import Levels
 from ...models.subject import Subject, SubjectConfig
 from .card import CardFrame
 
@@ -127,12 +128,14 @@ class AnimalCard(CardFrame):
             self.combo_animal_name.addItem(subject.name)
         self.combo_animal_name.setCurrentText(subject.name)
         self.combo_stage.setCurrentText(subject.config.stage)
-        level = str(subject.config.level)
-        # A level only the subject's own defaults have is not in the table.
-        if self.combo_level.findText(level) < 0:
-            self.combo_level.addItem(level)
-            self.combo_level.setEnabled(True)
-        self.combo_level.setCurrentText(level)
+        progress = subject.config.progress
+        if progress is not None:
+            level = str(progress.level)
+            # A level only the subject's own defaults have is not in the table.
+            if self.combo_level.findText(level) < 0:
+                self.combo_level.addItem(level)
+                self.combo_level.setEnabled(True)
+            self.combo_level.setCurrentText(level)
         # Not edited in the wizard; kept so saving does not drop them.
         self._stages = subject.config.stages
 
@@ -142,13 +145,14 @@ class AnimalCard(CardFrame):
         animal = self._animal()
         if animal is None:
             return None
+        level = self.combo_level.currentText()  # empty in a stage without levels
         return Subject(
             id=animal.id,
             name=animal.name,
             rfid_tag=animal.rfid_tag,
             config=SubjectConfig(
                 stage=self.combo_stage.currentText(),
-                level=int(self.combo_level.currentText() or 0),
+                progress=Levels(level=int(level)) if level else None,
                 stages=self._stages,
             ),
         )

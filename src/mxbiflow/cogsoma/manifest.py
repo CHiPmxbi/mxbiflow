@@ -19,7 +19,7 @@ from ..scene.idle.idle import IDLE
 from .dto.manifest import ExperimentManifest, StageManifest
 from .dto.remote import CogsomaConfig
 
-MANIFEST_VERSION = 5
+MANIFEST_VERSION = 6
 
 
 def experiment_manifest(

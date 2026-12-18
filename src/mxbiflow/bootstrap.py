@@ -74,6 +74,7 @@ def stage_definitions(
         scene.name(): StageDefinition(
             model=scene.config_model,
             default=partial(scene.config_default, config.stage_configs),
+            progress=scene.progress,
         )
         for scene in scene_manager.scenes.values()
         if scene.config_model is not None

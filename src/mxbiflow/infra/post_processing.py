@@ -11,8 +11,9 @@ from ..models.trial import TrialMark
 class StageSummary(BaseModel):
     name: str
     trials: int
-    initial_level: int
-    final_level: int
+    # None in a stage without levels.
+    initial_level: int | None
+    final_level: int | None
 
 
 class AnimalSummary(BaseModel):
@@ -62,12 +63,13 @@ def summarize(session: Session, trials: Sequence[TrialMark]) -> SessionSummary:
     for name, animal in session.animals.items():
         stages: list[StageSummary] = []
         for stage_name, stage_state in animal.stages.items():
+            initial, final = stage_state.initial_progress, stage_state.progress
             stages.append(
                 StageSummary(
                     name=stage_name,
                     trials=stage_state.stage_trial_id,
-                    initial_level=stage_state.initial_level,
-                    final_level=stage_state.level,
+                    initial_level=None if initial is None else initial.level,
+                    final_level=None if final is None else final.level,
                 )
             )
 

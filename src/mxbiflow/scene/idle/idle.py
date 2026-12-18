@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from random import choice
-from typing import ClassVar
 
 from pygame import MOUSEBUTTONDOWN, QUIT, Event, Rect, Surface, event, image, transform
 from pygame.sprite import Group
@@ -20,8 +19,6 @@ class Asset:
 
 
 class IDLE(Scene):
-    level_table: ClassVar[dict[str, list[int]]] = {}
-
     def __init__(self, mxbiflow: MXBIFlow) -> None:
         super().__init__(mxbiflow)
 

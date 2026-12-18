@@ -49,9 +49,9 @@ check is noted below.
 ## Before a run
 
 **Manifest.** The deploy runs `main.py --manifest`, which prints `ExperimentManifest` as
-JSON (dumped `by_alias`, so a stage's schema is `schema`). `manifest_version` is 5. It
+JSON (dumped `by_alias`, so a stage's schema is `schema`). `manifest_version` is 6. It
 holds the JSON Schemas of `session`, `hardware` and `cogsoma_config`, and per stage its
-name, title, description, level IDs, schema and `template`. cogmote refuses a version it
+name, title, description, level IDs (none for a stage without levels), schema and `template`. cogmote refuses a version it
 does not support. Markers in the schemas tell cogmote's editor which picker to show:
 `x-cogmatrix` (a CogMatrix record: `protocol`, `repository`, `subject`), `x-mxbi-stage`,
 `x-mxbi-subject`; `readOnly` fields are filled in by cogmote.
@@ -93,7 +93,7 @@ a refused start tells it `STATUS=<reason>` and exits with 1, which cogmote shows
 reason.
 
 **Each trial.** A scene calls `self._mxbiflow.publish_trial(record, correct=...)`, which
-patches the status with `subject` and `task` (`<stage>@<level>`) and publishes one event
+patches the status with `subject` and `task` (`<stage>@<level>`, or `<stage>` without levels) and publishes one event
 to `trials`:
 
 ```json
@@ -105,8 +105,8 @@ to `trials`:
 }
 ```
 
-`record` is the experiment's record without its `AnimalBaseInfo`, whose fields are the
-top level. Whenever the record model changes, `trials.schema` gets a new hint:
+`level` and `level_trial_id` are `null` in a stage without levels. `record` is the
+experiment's record without its `AnimalBaseInfo`, whose fields are the top level. Whenever the record model changes, `trials.schema` gets a new hint:
 
 ```json
 {

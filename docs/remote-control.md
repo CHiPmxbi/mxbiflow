@@ -49,7 +49,7 @@ curl -X POST http://127.0.0.1:9011/api/proxies/mxbiflow/requests \
 
 Level and stage commands act on the animal currently at the device. A command that
 cannot be done changes nothing and replies `ok: false` with the reason: no animal is
-present, the stage has no such level, or the stage order has no further stage. The
+present, the stage has no levels or no such level, or the stage order has no further stage. The
 keyboard [shortcuts](shortcuts.md) run the same actions.
 
 ## Experiment commands

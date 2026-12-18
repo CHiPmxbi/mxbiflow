@@ -1,6 +1,7 @@
 from pygame import Event, Surface
 
-from ..models.stage_config import DEFAULT_KEY
+from ..models.levels import Levels
+from ..models.stage_config import DEFAULT_KEY, StageConfig
 from .idle.idle import IDLE
 from .scene import Scene
 
@@ -19,11 +20,14 @@ class SceneManager:
         self.register([IDLE])
 
     def register(self, scene: dict[str, type[Scene]] | list[type[Scene]]) -> None:
-        if isinstance(scene, dict):
-            self._scenes.update(scene)
-        else:
-            for s in scene:
-                self._scenes[s.name()] = s
+        """Add the experiment's stages.
+
+        Raises ``TypeError`` for one that has only half of what levels need.
+        """
+        named = scene if isinstance(scene, dict) else {s.name(): s for s in scene}
+        for s in named.values():
+            _check_levels(s)
+        self._scenes.update(named)
 
     @property
     def scenes(self) -> dict[str, type[Scene]]:
@@ -86,3 +90,13 @@ class SceneManager:
     def draw(self, screen: Surface) -> None:
         if self.current:
             self.current.draw(screen)
+
+
+def _check_levels(scene: type[Scene]) -> None:
+    model = scene.config_model
+    has_table = model is not None and issubclass(model, StageConfig)
+    if has_table != (scene.progress is Levels):
+        raise TypeError(
+            f"{scene.__name__}: a stage with levels needs both `progress = Levels` and "
+            "a StageConfig as its config_model"
+        )

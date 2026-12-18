@@ -460,11 +460,12 @@ class _Canvas:
             if animal.stages:
                 stage = animal.stages[-1]
                 changed = stage.initial_level != stage.final_level
-                level = (
-                    f"{stage.initial_level} → {stage.final_level}"
-                    if changed
-                    else str(stage.final_level)
-                )
+                if stage.final_level is None:
+                    level = "–"
+                elif changed:
+                    level = f"{stage.initial_level} → {stage.final_level}"
+                else:
+                    level = str(stage.final_level)
                 self._text(
                     level,
                     columns[3],
