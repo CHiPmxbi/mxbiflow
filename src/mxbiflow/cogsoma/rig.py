@@ -22,9 +22,8 @@ from pydantic import ValidationError
 from pymotego import (
     CogmoteError,
     Operator,
-    OperatorAuth,
-    OperatorConfig,
     OperatorConfigRevision,
+    OperatorSignIn,
     ProblemError,
 )
 from PySide6.QtCore import QTimer
@@ -67,7 +66,7 @@ class SavedLocally:
     """The panels were saved to the experiment's own file."""
 
 
-def operator_name(operator: Operator) -> str:
+def operator_name(operator: OperatorSignIn) -> str:
     """The operator's name for people: the name, else the email, else the CogID subject."""
     return operator.name or operator.email or operator.subject or "unknown"
 
@@ -105,8 +104,8 @@ class CogmotePanelSource:
     lists with its own identity.
     """
 
-    def __init__(self, operator_config: OperatorConfig, operator: Operator) -> None:
-        self._operator_config = operator_config
+    def __init__(self, operator_api: Operator, operator: OperatorSignIn) -> None:
+        self._operator_api = operator_api
         self._operator = operator
         self._operator_configuration: OperatorConfiguration | None = None
         self._run_configuration: RemoteSessionConfig | None = None
@@ -114,7 +113,7 @@ class CogmotePanelSource:
         self._notice = ""
 
     @property
-    def operator(self) -> Operator:
+    def operator(self) -> OperatorSignIn:
         return self._operator
 
     @property
@@ -147,7 +146,7 @@ class CogmotePanelSource:
     def _load(self) -> OperatorConfiguration:
         if self._operator_configuration is None:
             try:
-                answer = self._operator_config.load()
+                answer = self._operator_api.load_config()
             except CogmoteError as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
@@ -206,7 +205,7 @@ class CogmotePanelSource:
                 f"not saved: {', '.join(missing)} not in {self.animals_origin}"
             )
         try:
-            answer = self._operator_config.save(
+            answer = self._operator_api.save_config(
                 revision=self._load().revision,
                 session=session.model_dump(mode="json"),
                 hardware=None if hardware is None else hardware.model_dump(mode="json"),
@@ -307,22 +306,21 @@ class CogmoteRig:
     offline and say why.
     """
 
-    def __init__(self, auth: OperatorAuth, operator_config: OperatorConfig) -> None:
-        self._auth = auth
-        self._operator_config = operator_config
+    def __init__(self, operator_api: Operator) -> None:
+        self._operator_api = operator_api
         self._local_source = LocalPanelSource()
         self._cogmote_source: CogmotePanelSource | None = None
         self._note = ""
         try:
-            operator = auth.operator()
+            operator = operator_api.get()
         except CogmoteError as error:
             self._note = f"cogmoteGO cannot be reached ({error})."
         else:
             self._take(operator)
 
-    def _take(self, operator: Operator) -> None:
+    def _take(self, operator: OperatorSignIn) -> None:
         if operator.state == "signed_in":
-            self._cogmote_source = CogmotePanelSource(self._operator_config, operator)
+            self._cogmote_source = CogmotePanelSource(self._operator_api, operator)
             self._note = ""
         else:
             self._cogmote_source = None
@@ -359,13 +357,13 @@ class CogmoteRig:
         )
 
     def sign_in(self, parent: QWidget) -> None:
-        dialog = SignInDialog(self._auth, parent)
+        dialog = SignInDialog(self._operator_api, parent)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.operator is not None:
             self._take(dialog.operator)
 
     def sign_out(self) -> None:
         try:
-            self._auth.sign_out()
+            self._operator_api.sign_out()
         except CogmoteError as error:
             raise PanelError(f"cannot sign out: {error}") from error
         self._cogmote_source = None
@@ -379,11 +377,11 @@ class SignInDialog(QDialog):
     waiting cancels the sign-in in cogmoteGO.
     """
 
-    def __init__(self, auth: OperatorAuth, parent: QWidget | None = None) -> None:
+    def __init__(self, operator_api: Operator, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Sign in")
-        self._auth = auth
-        self.operator: Operator | None = None
+        self._operator_api = operator_api
+        self.operator: OperatorSignIn | None = None
 
         layout = QVBoxLayout(self)
         self.label_code = QLabel(self, wordWrap=True)
@@ -412,7 +410,7 @@ class SignInDialog(QDialog):
         self.label_error.clear()
         self.button_retry.hide()
         try:
-            self._auth.sign_in()
+            self._operator_api.sign_in()
         except CogmoteError as error:
             self._failed(f"cannot start the sign-in: {error}")
             return
@@ -421,7 +419,7 @@ class SignInDialog(QDialog):
     def refresh(self) -> None:
         """Show the sign-in as cogmoteGO has it now; accept once it is approved."""
         try:
-            operator = self._auth.operator()
+            operator = self._operator_api.get()
         except CogmoteError as error:
             self._failed(f"cannot ask cogmoteGO about the sign-in: {error}")
             return
@@ -453,7 +451,7 @@ class SignInDialog(QDialog):
     def reject(self) -> None:
         if self._poll.isActive():
             try:
-                self._auth.sign_out()
+                self._operator_api.sign_out()
             except CogmoteError as error:
                 logger.warning("cannot cancel the pending sign-in: %s", error)
         super().reject()
@@ -479,8 +477,8 @@ def run_rig_wizard(
     The panels save to cogmote when the operator is signed in at the end, else
     to the experiment's own files.
     """
-    with OperatorAuth() as auth, OperatorConfig() as operator_config:
-        rig = CogmoteRig(auth, operator_config)
+    with Operator() as operator_api:
+        rig = CogmoteRig(operator_api)
         if not run_wizard(scene_manager, rig):
             return None
         return rig.saved

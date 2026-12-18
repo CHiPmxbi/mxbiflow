@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
 from cogmatrix import DeviceAPIError, DeviceSubject, DeviceSubjectIdentifier
-from pymotego import OperatorAuth, OperatorConfig
+from pymotego import Operator
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
@@ -201,12 +201,11 @@ class Panels(unittest.TestCase):
         set_base_path(Path(directory.name))
         self.fake = FakeCogmoteGO()
         cogmotego = httpx.MockTransport(self.fake.handle)
-        self.auth = OperatorAuth(transport=cogmotego)
-        self.operator_config = OperatorConfig(transport=cogmotego)
+        self.operator_api = Operator(transport=cogmotego)
         self.scene_manager = Mock(stage_level_tables=TABLES)
 
     def rig(self) -> CogmoteRig:
-        return CogmoteRig(self.auth, self.operator_config)
+        return CogmoteRig(self.operator_api)
 
     def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
         panel = ExperimentPanel(self.scene_manager, rig)
@@ -249,15 +248,13 @@ class SignInTests(Panels):
             raise httpx.ConnectError("refused", request=request)
 
         cogmotego = httpx.MockTransport(refuse)
-        rig = CogmoteRig(
-            OperatorAuth(transport=cogmotego), OperatorConfig(transport=cogmotego)
-        )
+        rig = CogmoteRig(Operator(transport=cogmotego))
 
         self.assertFalse(rig.signed_in)
         self.assertIn("cannot be reached", rig.status())
 
     def test_the_dialog_shows_the_code_and_accepts_once_approved(self) -> None:
-        dialog = SignInDialog(self.auth)
+        dialog = SignInDialog(self.operator_api)
 
         self.assertIn("ABCD-EFGH", dialog.label_code.text())
         self.assertFalse(dialog.label_qr.pixmap().isNull())
@@ -269,13 +266,13 @@ class SignInTests(Panels):
         self.assertEqual(dialog.operator.name, "Ada")
 
     def test_cancelling_the_dialog_cancels_the_pending_sign_in(self) -> None:
-        dialog = SignInDialog(self.auth)
+        dialog = SignInDialog(self.operator_api)
         dialog.button_cancel.click()
 
         self.assertEqual(self.fake.signed_out, 1)
 
     def test_an_ended_sign_in_in_the_dialog_offers_another(self) -> None:
-        dialog = SignInDialog(self.auth)
+        dialog = SignInDialog(self.operator_api)
         self.fake.operator = {"state": "signed_out", "error": "expired_token"}
         dialog.refresh()
 
