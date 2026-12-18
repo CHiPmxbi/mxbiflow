@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from .errors import CogmoteConfigError
 
 

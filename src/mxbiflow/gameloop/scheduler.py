@@ -105,7 +105,7 @@ class Scheduler:
     def _handle_unknown_animal(self, tag: str | None) -> None:
         # A failed read and a tag outside the configured animals alike: every animal at
         # the device gets a task. A later valid read moves to the real animal.
-        fallback = self._session.unknown_animal_as
+        fallback = self._session.config.unknown_animal_as
         rfid_logger.warning(
             "Animal without a configured RFID tag runs as the fallback animal",
             extra={"animal_id": tag, "fallback_animal": fallback},

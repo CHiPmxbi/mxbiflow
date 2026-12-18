@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..driver import MXBIModel
 from ..errors import reasons
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from ..models.subject import Subject
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption

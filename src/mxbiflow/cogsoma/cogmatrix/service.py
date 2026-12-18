@@ -192,11 +192,7 @@ def _create_pending_session(
             f"cannot record the run in CogMatrix: the experiment has no git "
             f"version: {error}"
         ) from error
-    if (
-        session.start_at is None
-        or session.data_path is None
-        or session.data_root is None
-    ):
+    if session.start_at is None:
         raise RuntimeError("Session is not started")
     record = SessionRecord(
         endpoint=target.url,
@@ -209,7 +205,7 @@ def _create_pending_session(
         code=code,
         started_at=session.start_at,
         title=title,
-        notes=session.note or None,
+        notes=session.config.note or None,
     )
     name = str(session.data_path).replace("/", "-")
     cogmatrix_session = PendingSession(get_cogmatrix_state_path() / name, record)

@@ -7,7 +7,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict
 
 from ..driver import MXBIModel
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from ..models.subject import Subject
 from .config_store import read_json_file, validate_config
 

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from .driver import MXBIModel
 from .errors import RunRefused, reasons
-from .models.session import SessionConfig
+from .models.session_config import SessionConfig
 from .models.stage_config import StageConfig, merge_overrides
 from .models.subject import Subject
 from .scene import Scene, SceneManager

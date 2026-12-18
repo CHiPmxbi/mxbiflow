@@ -70,8 +70,8 @@ def published(broadcast: Mock, name: str) -> list[object]:
 
 def make_publisher() -> tuple[TrialPublisher, Mock, Mock]:
     session = make_session()
-    session.state.start_at = datetime(2026, 10, 26, 9, tzinfo=UTC)
     session.set_current_animal("animal-1")
+    session.state.start_at = datetime(2026, 10, 26, 9, tzinfo=UTC)
     device_status = Mock()
     broadcast = Mock()
     return (

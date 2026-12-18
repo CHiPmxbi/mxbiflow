@@ -39,7 +39,7 @@ from mxbiflow.core.path import (
 )
 from mxbiflow.infra.data_logger import DataLogger
 from mxbiflow.infra.post_processing import SessionSummary
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene

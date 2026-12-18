@@ -1,24 +1,13 @@
 import json
-import os
-import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    PrivateAttr,
-    field_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, Field, field_serializer
 
-from mxbiflow.driver import MXBIModel
-
-from ..errors import RunRefused, reasons
+from ..errors import RunRefused
+from ..utils.atomic_write import atomic_write
 from .animal import (
     Animal,
     AnimalSessionState,
@@ -27,106 +16,10 @@ from .animal import (
     StageState,
     validate_context_key,
 )
-from .reward import RewardEnum
-from .schema import STAGE_MARKER, SUBJECT_MARKER
-from .stage_config import DEFAULT_KEY, LEVELS_KEY, StageDefinition, overrides_of
+from .session_config import SessionConfig
+from .session_counter import SessionCounter
+from .stage_config import LEVELS_KEY, StageDefinition, overrides_of
 from .subject import Subject, SubjectConfig
-
-# Above what any screen shows; the panel's field ends here too.
-MAX_FPS_LIMIT = 1000
-
-
-class SessionConfig(BaseModel):
-    """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
-
-    It is all the game loop needs. An editor can offer a picker for the fields that
-    carry a marker of :mod:`mxbiflow.models.schema`.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    experimenter: str = "auto"
-    reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
-    note: str = Field(default="", max_length=1000)
-
-    default_scene: str | None = Field(
-        default=None,
-        min_length=1,
-        description="Scene shown when no subject is present; absent uses idle",
-        json_schema_extra={STAGE_MARKER: True},
-    )
-    unknown_animal_as: str | None = Field(
-        default=None,
-        min_length=1,
-        description=(
-            "Subject that runs when the RFID read fails or the tag is not configured; "
-            "its trials are recorded under this subject"
-        ),
-        json_schema_extra={SUBJECT_MARKER: True},
-    )
-    fault_fallback: str | None = Field(
-        default=None,
-        min_length=1,
-        description="Scene shown on a detector fault; absent uses idle",
-        json_schema_extra={STAGE_MARKER: True},
-    )
-    stage_order: tuple[str, ...] = Field(
-        default=(),
-        description="Stages in the order of the next and previous stage commands; empty disables them",
-    )
-
-    hide_cursor: bool = True
-    fullscreen: bool = True
-    max_fps: int = Field(
-        default=30,
-        ge=1,
-        le=MAX_FPS_LIMIT,
-        title="Max FPS",
-        description="The game loop runs at most this many frames per second",
-    )
-
-    subjects: tuple[Subject, ...] = ()
-    stage_configs: dict[str, dict[str, Any]] = Field(
-        default_factory=dict,
-        description=(
-            "Stage name to its configuration; a stage without one uses the default "
-            "in its config.json"
-        ),
-    )
-
-    @model_validator(mode="after")
-    def _validate_subjects(self) -> SessionConfig:
-        if not self.subjects:
-            if self.unknown_animal_as:
-                raise ValueError(
-                    f"unknown_animal_as {self.unknown_animal_as!r} is not a subject: "
-                    "there are none"
-                )
-            return self
-        for label, values in (
-            ("names", [subject.name for subject in self.subjects]),
-            ("RFID tags", [subject.rfid_tag for subject in self.subjects]),
-            ("IDs", [str(subject.id) for subject in self.subjects if subject.id]),
-        ):
-            repeated = sorted({value for value in values if values.count(value) > 1})
-            if repeated:
-                raise ValueError(
-                    f"subject {label} must be unique, repeated: {', '.join(repeated)}"
-                )
-        if not self.unknown_animal_as:
-            raise ValueError(
-                "unknown_animal_as must be set when subjects are configured"
-            )
-        names = [subject.name for subject in self.subjects]
-        if DEFAULT_KEY in names:
-            # A stage's configuration document has the animals next to this key.
-            raise ValueError(f"a subject cannot be named {DEFAULT_KEY!r}")
-        if self.unknown_animal_as not in names:
-            raise ValueError(
-                f"unknown_animal_as {self.unknown_animal_as!r} is not one of the "
-                f"subjects: {', '.join(names)}"
-            )
-        return self
 
 
 class SessionState(ContextState):
@@ -145,133 +38,33 @@ class SessionState(ContextState):
         return value.astimezone().isoformat(timespec="microseconds")
 
 
-class SessionRuntimeState(BaseModel):
-    day: str = Field(default_factory=lambda: datetime.now(UTC).date().isoformat())
-    last_session_id: int = Field(default=0, ge=0)
+class Session:
+    """One run's state: its number, its data directory and its animals.
 
-
-class RuntimeState(BaseModel):
-    session: SessionRuntimeState = Field(default_factory=SessionRuntimeState)
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(
-        dir=str(path.parent),
-        prefix=path.name,
-        suffix=".tmp",
-    )
-
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            file.write(text)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(tmp, path)
-    finally:
-        try:
-            os.remove(tmp)
-        except FileNotFoundError:
-            pass
-
-
-@dataclass
-class RuntimeStateStore:
-    """Counts the sessions of a day in the file ``path``.
-
-    Raises :class:`~mxbiflow.errors.RunRefused` for a file it cannot read.
+    Every change is written to the snapshot in the data directory once the session has
+    started.
     """
 
-    path: Path
-
-    def _today(self) -> str:
-        return datetime.now(UTC).date().isoformat()
-
-    def _load(self) -> RuntimeState:
-        if not self.path.exists():
-            return RuntimeState()
-
-        try:
-            return RuntimeState.model_validate_json(self.path.read_text())
-        except (OSError, ValueError) as error:
-            raise RunRefused(
-                f"cannot read the session counter {self.path}, repair or delete it: "
-                f"{'; '.join(reasons(error))}"
-            ) from error
-
-    def _save(self, state: RuntimeState) -> None:
-        _atomic_write(self.path, state.model_dump_json())
+    def __init__(
+        self,
+        config: SessionConfig,
+        *,
+        stages: Mapping[str, StageDefinition],
+        counter: SessionCounter,
+        data_root: Path,
+    ) -> None:
+        """``stages`` are the stages with a configuration model, by stage name."""
+        self._config = config
+        self._stages = stages
+        self._counter = counter
+        self._data_root = data_root.resolve()
+        self.state = SessionState(
+            animals={subject.name: _animal(subject) for subject in config.subjects}
+        )
 
     @property
-    def session_id(self) -> int:
-        today = self._today()
-        state = self._load()
-
-        if state.session.day != today:
-            state.session.day = today
-            state.session.last_session_id = 0
-
-        state.session.last_session_id += 1
-        self._save(state)
-        return state.session.last_session_id
-
-
-@dataclass
-class SessionSnapshotStore:
-    path: Path
-
-    def save(self, snapshot: Mapping[str, object]) -> None:
-        text = json.dumps(snapshot, ensure_ascii=False, indent=2)
-        _atomic_write(self.path, text)
-
-
-class Session(BaseModel):
-    config: SessionConfig
-    mxbi_config: MXBIModel = Field(exclude=True)
-    state: SessionState
-
-    _session_store: RuntimeStateStore | None = PrivateAttr(default=None)
-    _stage_definitions: Mapping[str, StageDefinition] = PrivateAttr(
-        default_factory=dict
-    )
-    _snapshot_store: SessionSnapshotStore | None = PrivateAttr(default=None)
-    _data_root: Path | None = PrivateAttr(default=None)
-
-    @property
-    def experimenter(self) -> str:
-        return self.config.experimenter
-
-    @property
-    def reward_type(self) -> RewardEnum:
-        return self.config.reward_type
-
-    @property
-    def note(self) -> str:
-        return self.config.note
-
-    @property
-    def default_scene(self) -> str | None:
-        return self.config.default_scene
-
-    @property
-    def unknown_animal_as(self) -> str | None:
-        return self.config.unknown_animal_as
-
-    @property
-    def fault_fallback(self) -> str | None:
-        return self.config.fault_fallback
-
-    @property
-    def hide_cursor(self) -> bool:
-        return self.config.hide_cursor
-
-    @property
-    def fullscreen(self) -> bool:
-        return self.config.fullscreen
-
-    @property
-    def max_fps(self) -> int:
-        return self.config.max_fps
+    def config(self) -> SessionConfig:
+        return self._config
 
     @property
     def session_id(self) -> int:
@@ -284,10 +77,6 @@ class Session(BaseModel):
     @property
     def end_at(self) -> datetime | None:
         return self.state.end_at
-
-    @property
-    def data_path(self) -> Path | None:
-        return self.state.data_path
 
     @property
     def current_scene(self) -> str | None:
@@ -313,52 +102,99 @@ class Session(BaseModel):
         return animal
 
     @property
-    def absolute_data_path(self) -> Path | None:
-        if self.state.data_path is None or self._data_root is None:
-            return None
-        return self._data_root / self.state.data_path
-
-    @property
-    def data_root(self) -> Path | None:
+    def data_root(self) -> Path:
         return self._data_root
 
-    def animal_data_path(self, animal: str) -> Path:
+    @property
+    def data_path(self) -> Path:
+        """The run's data directory, in the data root: its date and its number.
+
+        Raises ``RuntimeError`` before the start, as every path below does.
+        """
         if self.state.data_path is None:
             raise RuntimeError("Session is not started")
+        return self.state.data_path
+
+    @property
+    def absolute_data_path(self) -> Path:
+        return self._data_root / self.data_path
+
+    def animal_data_path(self, animal: str) -> Path:
         if animal not in self.state.animals:
             raise ValueError(f"animal {animal} not found")
-        return Path(animal) / self.state.data_path
+        return Path(animal) / self.data_path
 
     def absolute_animal_data_path(self, animal: str) -> Path:
-        if self._data_root is None:
-            raise RuntimeError("Session is not started")
         return self._data_root / self.animal_data_path(animal)
 
     @property
     def screenshot_data_path(self) -> Path:
-        if self.state.data_path is None:
-            raise RuntimeError("Session is not started")
-        return Path("screenshot") / self.state.data_path
+        return Path("screenshot") / self.data_path
 
     @property
     def absolute_screenshot_data_path(self) -> Path:
-        if self._data_root is None:
-            raise RuntimeError("Session is not started")
         return self._data_root / self.screenshot_data_path
 
     @property
     def snapshot_path(self) -> Path:
         """The session's snapshot, kept current during the run."""
-        if self.state.data_path is None:
+        return self.data_path / "session.json"
+
+    def snapshot(self) -> dict[str, object]:
+        return {
+            "config": self._config.model_dump(mode="json"),
+            "state": self.state.model_dump(mode="json"),
+        }
+
+    def checkpoint(self) -> None:
+        """Write the snapshot; does nothing before the start."""
+        if self.state.start_at is None:
+            return
+        atomic_write(
+            self._data_root / self.snapshot_path,
+            json.dumps(self.snapshot(), ensure_ascii=False, indent=2),
+        )
+
+    def start(self) -> None:
+        """Give the run its number and its place under the data root.
+
+        Raises :class:`~mxbiflow.errors.RunRefused` when an earlier run has the same
+        date and number.
+        """
+        if self.state.start_at is not None:
+            raise RuntimeError("Session is already started")
+
+        number = self._counter.next()
+        start_at = datetime.now(UTC)
+        data_path = Path(start_at.strftime("%Y%m%d")) / str(number)
+        # An animal's data is in <root>/<animal>/<data path>, the run's in <root>/<data path>.
+        root = self._data_root
+        taken = next(
+            (p for p in (root / data_path, *root.glob(f"*/{data_path}")) if p.exists()),
+            None,
+        )
+        if taken is not None:
+            raise RunRefused(
+                f"session {data_path} already has data in {taken}; "
+                "start again to take the next number"
+            )
+        self.state.session_id = number
+        self.state.start_at = start_at
+        self.state.data_path = data_path
+        self.checkpoint()
+
+    def end(self) -> None:
+        if self.state.start_at is None:
             raise RuntimeError("Session is not started")
-        return self.state.data_path / "session.json"
+        if self.state.end_at is not None:
+            return
 
-    def set_session_store(self, store: RuntimeStateStore) -> None:
-        self._session_store = store
-
-    def set_stage_definitions(self, stages: Mapping[str, StageDefinition]) -> None:
-        """The stages with a configuration model, by stage name."""
-        self._stage_definitions = stages
+        animal = self.current_animal
+        if animal is not None:
+            self._end_animal_session(animal)
+            self.state.current_animal_name = None
+        self.state.end_at = datetime.now(UTC)
+        self.checkpoint()
 
     def set_stage_config(
         self,
@@ -376,7 +212,7 @@ class Session(BaseModel):
         """
         state = self._resolve_animal(animal)
         name = state.current_stage_name if stage is None else stage
-        definition = self._stage_definitions.get(name)
+        definition = self._stages.get(name)
         if definition is None:
             raise ValueError(f"stage {name} has no configuration model")
         if not isinstance(new_config, definition.model):
@@ -419,63 +255,6 @@ class Session(BaseModel):
             )
             for animal in self.state.animals.values()
         )
-
-    def set_snapshot_store(self, store: SessionSnapshotStore) -> None:
-        self._snapshot_store = store
-
-    def snapshot(self) -> dict[str, object]:
-        return self.model_dump(mode="json")
-
-    def checkpoint(self) -> None:
-        snapshot = self.snapshot()
-        if self._snapshot_store is not None:
-            self._snapshot_store.save(snapshot)
-
-    def start(self, data_root: Path) -> None:
-        """Give the run its number and its place under ``data_root``.
-
-        Raises :class:`~mxbiflow.errors.RunRefused` when an earlier run has the same
-        date and number.
-        """
-        if self.state.start_at is not None:
-            raise RuntimeError("Session is already started")
-
-        if self._session_store is not None and self.state.session_id == 0:
-            self.state.session_id = self._session_store.session_id
-
-        start_at = datetime.now(UTC)
-        root = data_root.resolve()
-        data_path = Path(start_at.strftime("%Y%m%d")) / str(self.state.session_id)
-        # An animal's data is in <root>/<animal>/<data path>, the run's in <root>/<data path>.
-        taken = next(
-            (p for p in (root / data_path, *root.glob(f"*/{data_path}")) if p.exists()),
-            None,
-        )
-        if taken is not None:
-            raise RunRefused(
-                f"session {data_path} already has data in {taken}; "
-                "start again to take the next number"
-            )
-        self.state.start_at = start_at
-        self._data_root = root
-        self.state.data_path = data_path
-        if self._snapshot_store is None:
-            self._snapshot_store = SessionSnapshotStore(root / self.snapshot_path)
-
-        self.checkpoint()
-
-    def end(self) -> None:
-        if self.state.start_at is None:
-            raise RuntimeError("Session is not started")
-        if self.state.end_at is not None:
-            return
-
-        animal = self.current_animal
-        if animal is not None:
-            self._end_animal_session(animal)
-            self.state.current_animal_name = None
-        self.state.end_at = datetime.now(UTC)
-        self.checkpoint()
 
     def set_current_scene(self, scene: str | None) -> None:
         if self.state.current_scene == scene:
@@ -522,7 +301,7 @@ class Session(BaseModel):
 
     def _first_level(self, stage: str) -> int:
         """Where an animal starts in a stage it was not in: level 1, 0 without levels."""
-        definition = self._stage_definitions.get(stage)
+        definition = self._stages.get(stage)
         return int(definition is not None and LEVELS_KEY in definition.default())
 
     @property
@@ -548,7 +327,7 @@ class Session(BaseModel):
         if animal is None:
             return None
 
-        stage_order = self.config.stage_order
+        stage_order = self._config.stage_order
         if not stage_order:
             return None
         try:
@@ -679,3 +458,18 @@ class Session(BaseModel):
             return animal_state.stages[stage]
         except KeyError as error:
             raise ValueError(f"stage {stage} not found") from error
+
+
+def _animal(subject: Subject) -> Animal:
+    """``subject`` in the stage and at the level its configuration starts from."""
+    stage = StageState(
+        stage_name=subject.config.stage,
+        initial_level=subject.config.level,
+        level=subject.config.level,
+    )
+    return Animal(
+        subject=subject,
+        current_stage_name=stage.stage_name,
+        stages={stage.stage_name: stage},
+        own_defaults=dict(subject.config.stages),
+    )

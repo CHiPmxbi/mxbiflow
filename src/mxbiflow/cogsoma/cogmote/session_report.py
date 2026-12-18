@@ -87,11 +87,11 @@ def session_overview(
     details = [
         ("Start", _format_timestamp(summary.started_at)),
         ("End", _format_timestamp(summary.ended_at)),
-        ("Experimenter", session.experimenter),
-        ("Reward type", session.reward_type.value),
+        ("Experimenter", session.config.experimenter),
+        ("Reward type", session.config.reward_type.value),
     ]
-    if session.note:
-        details.append(("Note", session.note))
+    if session.config.note:
+        details.append(("Note", session.config.note))
     blocks += [Heading("Session details"), KeyValue(details)]
     return blocks
 

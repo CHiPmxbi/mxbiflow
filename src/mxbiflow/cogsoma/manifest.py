@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ..driver import MXBIModel
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from ..models.stage_config import StageLevel
 from ..scene import Scene, SceneManager
 from ..scene.idle.idle import IDLE

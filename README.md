@@ -346,7 +346,7 @@ mxbiflow takes one configuration, complete enough to run the experiment once
 }
 ```
 
-- `session` is `SessionConfig` (`mxbiflow.models.session`): the subjects, the
+- `session` is `SessionConfig` (`mxbiflow.models.session_config`): the subjects, the
   settings of the run, such as `max_fps` (30 by default), and in `stage_configs` the configuration of each stage that
   doesn't use the default of its `config.json`. A subject's `id` is its CogMatrix
   ID, which mxbiflow itself does not read.

@@ -15,7 +15,7 @@ from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.driver.screen import get_screen_size
 from mxbiflow.models.database import MXBIDatabase
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
 

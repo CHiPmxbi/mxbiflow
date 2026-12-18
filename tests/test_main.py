@@ -55,7 +55,7 @@ from mxbiflow.core.path import (
 )
 from mxbiflow.driver import MXBIModel
 from mxbiflow.infra.progress import Progress, StepProgress
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.trial import TrialMark
 from mxbiflow.scene import SceneManager
 from mxbiflow.ui import run_end_window

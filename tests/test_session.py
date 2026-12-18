@@ -1,6 +1,7 @@
 import json
 import unittest
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -8,21 +9,12 @@ from unittest.mock import patch
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError, computed_field
+from sessions import session_of
 from subjects import make_subject
 
-from mxbiflow.bootstrap import init_session
-from mxbiflow.driver import MXBIModel
-from mxbiflow.errors import RunRefused
 from mxbiflow.models.animal import Animal, StageSnapshot, StageState
-from mxbiflow.models.session import (
-    RuntimeState,
-    RuntimeStateStore,
-    Session,
-    SessionConfig,
-    SessionRuntimeState,
-    SessionSnapshotStore,
-    SessionState,
-)
+from mxbiflow.models.session import Session
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageDefinition, StageLevel
 from mxbiflow.models.subject import Subject
 
@@ -31,19 +23,25 @@ class ExampleContext(BaseModel):
     value: int
 
 
-class RecordingSnapshotStore(SessionSnapshotStore):
-    def __init__(self) -> None:
-        super().__init__(Path("unused.json"))
-        self.snapshots: list[dict[str, object]] = []
+@contextmanager
+def recorded_snapshots() -> Generator[list[dict[str, Any]]]:
+    """The snapshots a session writes meanwhile, in place of its file."""
+    snapshots: list[dict[str, Any]] = []
 
-    def save(self, snapshot: Mapping[str, object]) -> None:
-        self.snapshots.append(dict(snapshot))
+    def record(path: Path, text: str) -> None:
+        snapshots.append(json.loads(text))
+
+    with patch("mxbiflow.models.session.atomic_write", record):
+        yield snapshots
 
 
 def make_session(
     *,
     stages: dict[str, dict[str, Any]] | None = None,
     id: UUID | None = None,
+    definitions: Mapping[str, StageDefinition] | None = None,
+    number: int = 1,
+    data_root: Path = Path("unused"),
 ) -> Session:
     animal_config = make_subject(
         id=id,
@@ -53,90 +51,12 @@ def make_session(
         stage="vocalization_discriminate",
         level=2,
     )
-    stage = StageState(
-        stage_name=animal_config.config.stage,
-        initial_level=animal_config.config.level,
-        level=animal_config.config.level,
-    )
-    animal = Animal(
-        subject=animal_config,
-        current_stage_name=stage.stage_name,
-        stages={stage.stage_name: stage},
-        own_defaults=dict(animal_config.config.stages),
-    )
     config = SessionConfig(
         experimenter="tester",
         unknown_animal_as=animal_config.name,
         subjects=(animal_config,),
     )
-    session = Session(
-        config=config,
-        mxbi_config=MXBIModel(),
-        state=SessionState(animals={animal.name: animal}),
-    )
-    return session
-
-
-class RuntimeStateStoreTests(unittest.TestCase):
-    def test_session_ids_persist_in_one_file(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "state" / "runtime.json"
-            store = RuntimeStateStore(path)
-
-            self.assertEqual(store.session_id, 1)
-            self.assertEqual(store.session_id, 2)
-
-            state = RuntimeState.model_validate_json(path.read_text(encoding="utf-8"))
-            self.assertEqual(state.session.last_session_id, 2)
-
-    def test_session_counter_resets_on_a_new_day(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "runtime.json"
-            path.write_text(
-                RuntimeState(
-                    session=SessionRuntimeState(
-                        day="2000-01-01",
-                        last_session_id=9,
-                    ),
-                ).model_dump_json(),
-                encoding="utf-8",
-            )
-
-            store = RuntimeStateStore(path)
-
-            self.assertEqual(store.session_id, 1)
-
-    def test_an_unreadable_file_is_refused_and_kept(self) -> None:
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "runtime.json"
-            path.write_text("invalid", encoding="utf-8")
-
-            with self.assertRaisesRegex(RunRefused, "repair or delete it"):
-                _ = RuntimeStateStore(path).session_id
-
-            self.assertEqual(path.read_text(encoding="utf-8"), "invalid")
-
-    def test_legacy_state_files_are_ignored(self) -> None:
-        with TemporaryDirectory() as directory:
-            state_dir = Path(directory) / "state"
-            state_dir.mkdir()
-            (state_dir / "session_counter.json").write_text(
-                '{"day":"2099-01-01","last_session_id":99}',
-                encoding="utf-8",
-            )
-            (state_dir / "email_state.json").write_text(
-                '{"message_id":"legacy-message"}',
-                encoding="utf-8",
-            )
-            runtime_path = state_dir / "runtime.json"
-            store = RuntimeStateStore(runtime_path)
-
-            self.assertEqual(store.session_id, 1)
-
-            state = RuntimeState.model_validate_json(
-                runtime_path.read_text(encoding="utf-8")
-            )
-            self.assertEqual(state.session.last_session_id, 1)
+    return session_of(config, stages=definitions, number=number, data_root=data_root)
 
 
 class SessionModelTests(unittest.TestCase):
@@ -177,32 +97,16 @@ class SessionModelTests(unittest.TestCase):
             subjects=(make_subject("Mira", "t1"), make_subject("Kiwi", "t2")),
         )
 
-    def test_bootstrap_reuses_animal_config(self) -> None:
-        animal_config = make_subject(
-            rfid_tag="rfid-1",
-            name="animal-1",
-            stage="vocalization_discriminate",
-            level=2,
-        )
-        mxbi_config = MXBIModel()
+    def test_the_animals_come_from_the_subjects(self) -> None:
+        subject = make_subject(rfid_tag="rfid-1", name="animal-1", stage="s", level=2)
+        config = SessionConfig(unknown_animal_as="animal-1", subjects=(subject,))
 
-        with patch(
-            "mxbiflow.bootstrap.get_runtime_state_path",
-            return_value=Path("unused-runtime.json"),
-        ):
-            session = init_session(
-                SessionConfig(
-                    unknown_animal_as=animal_config.name,
-                    subjects=(animal_config,),
-                ),
-                mxbi_config,
-            )
-        animal = session.animals["animal-1"]
+        animal = session_of(config).animals["animal-1"]
 
-        self.assertIs(animal.subject, session.config.subjects[0])
-        self.assertIs(session.mxbi_config, mxbi_config)
-        self.assertEqual(animal.rfid_tag, "rfid-1")
-        self.assertEqual(animal.name, "animal-1")
+        self.assertIs(animal.subject, subject)
+        self.assertEqual(animal.current_stage.stage_name, "s")
+        self.assertEqual(animal.current_stage.initial_level, 2)
+        self.assertEqual(animal.current_stage.level, 2)
 
     def test_only_session_exposes_state_mutation_methods(self) -> None:
         session = make_session()
@@ -231,8 +135,7 @@ class SessionModelTests(unittest.TestCase):
         session = make_session()
         animal = session.animals["animal-1"]
 
-        self.assertFalse(Session.model_computed_fields)
-        self.assertEqual(session.experimenter, "tester")
+        self.assertEqual(session.config.experimenter, "tester")
         self.assertEqual(list(session.animals), ["animal-1"])
         self.assertIsNone(session.current_animal)
         with self.assertRaisesRegex(RuntimeError, "set_current_animal"):
@@ -255,7 +158,6 @@ class SessionModelTests(unittest.TestCase):
     def test_snapshot_has_only_config_and_state_at_the_top_level(self) -> None:
         session = make_session()
 
-        self.assertEqual(set(session.model_dump()), {"config", "state"})
         snapshot = session.snapshot()
 
         self.assertEqual(set(snapshot), {"config", "state"})
@@ -363,12 +265,10 @@ class SessionModelTests(unittest.TestCase):
             StageSnapshot(stage_name="stage")  # type: ignore[call-arg]
 
     def test_lifecycle_changes_are_checkpointed_without_contexts(self) -> None:
-        with TemporaryDirectory() as directory:
-            session = make_session()
-            store = RecordingSnapshotStore()
-            session.set_snapshot_store(store)
+        with TemporaryDirectory() as directory, recorded_snapshots() as snapshots:
+            session = make_session(data_root=Path(directory) / "data")
 
-            session.start(Path(directory) / "data")
+            session.start()
             session.set_current_scene("idle")
             session.set_current_animal("animal-1")
             session.add_trial()
@@ -380,7 +280,7 @@ class SessionModelTests(unittest.TestCase):
             session.end()
 
             # Setting a context does not write the snapshot.
-            self.assertEqual(len(store.snapshots), 7)
+            self.assertEqual(len(snapshots), 7)
             self.assertIsNone(session.current_animal)
             self.assertIsNotNone(session.end_at)
 
@@ -404,7 +304,7 @@ class SessionModelTests(unittest.TestCase):
                 ExampleContext(value=3),
             )
 
-            state = store.snapshots[-1]["state"]
+            state = snapshots[-1]["state"]
             assert isinstance(state, dict)
             animal_state = state["animals"]["animal-1"]
             self.assertNotIn("contexts", state)
@@ -418,8 +318,10 @@ class SessionModelTests(unittest.TestCase):
     def test_the_session_has_one_current_snapshot(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory) / "data"
-            session = make_session()
-            session.start(root)
+            session = make_session(data_root=root)
+            session.set_current_scene("idle")
+            self.assertFalse(root.exists())
+            session.start()
             snapshot = root / session.snapshot_path
             self.assertEqual(
                 snapshot.resolve(),
@@ -451,36 +353,35 @@ class SessionModelTests(unittest.TestCase):
             session.set_current_animal("unknown")
 
     def test_failed_and_unchanged_mutations_do_not_checkpoint(self) -> None:
-        session = make_session()
-        store = RecordingSnapshotStore()
-        session.set_snapshot_store(store)
+        with TemporaryDirectory() as directory, recorded_snapshots() as snapshots:
+            session = make_session(data_root=Path(directory))
+            session.start()
+            session.set_current_scene("idle")
+            count = len(snapshots)
 
-        session.set_current_scene("idle")
-        session.set_current_scene("idle")
-        self.assertEqual(len(store.snapshots), 1)
+            session.set_current_scene("idle")
+            with self.assertRaisesRegex(RuntimeError, "set_current_animal"):
+                session.add_trial()
+            with self.assertRaisesRegex(ValueError, "not found"):
+                session.set_stage_context(
+                    "stage.result",
+                    ExampleContext(value=1),
+                    animal="unknown",
+                )
+            self.assertEqual(len(snapshots), count)
 
-        with self.assertRaisesRegex(RuntimeError, "set_current_animal"):
-            session.add_trial()
-        with self.assertRaisesRegex(ValueError, "not found"):
-            session.set_stage_context(
-                "stage.result",
-                ExampleContext(value=1),
-                animal="unknown",
-            )
-        self.assertEqual(len(store.snapshots), 1)
+            session.set_current_animal("animal-1")
+            stage = session.require_current_animal().current_stage
+            stage.level = 0
+            stage.level_trial_id = 4
+            count = len(snapshots)
 
-        session.set_current_animal("animal-1")
-        stage = session.require_current_animal().current_stage
-        stage.level = 0
-        stage.level_trial_id = 4
-        checkpoint_count = len(store.snapshots)
+            with self.assertRaisesRegex(ValueError, "less than 0"):
+                session.level_down()
 
-        with self.assertRaisesRegex(ValueError, "less than 0"):
-            session.level_down()
-
-        self.assertEqual(stage.level, 0)
-        self.assertEqual(stage.level_trial_id, 4)
-        self.assertEqual(len(store.snapshots), checkpoint_count)
+            self.assertEqual(stage.level, 0)
+            self.assertEqual(stage.level_trial_id, 4)
+            self.assertEqual(len(snapshots), count)
 
     def test_departed_animal_can_still_be_settled_explicitly(self) -> None:
         session = make_session()
@@ -519,31 +420,24 @@ class SessionModelTests(unittest.TestCase):
             subjects=subjects,
             stage_order=("stage_a", "stage_b"),
         )
-        with (
-            TemporaryDirectory() as directory,
-            patch(
-                "mxbiflow.bootstrap.get_runtime_state_path",
-                return_value=Path(directory) / "runtime.json",
+        session = session_of(config)
+        session.set_current_animal("animal-1")
+        session.go_next_stage()
+        session.level_up()
+
+        moved, unmoved = session.subjects()
+        self.assertEqual(
+            moved,
+            make_subject(
+                "animal-1", "rfid-1", stage="stage_b", level=1, id=UUID(int=1)
             ),
-        ):
-            session = init_session(config, MXBIModel())
-            session.set_current_animal("animal-1")
-            session.go_next_stage()
-            session.level_up()
+        )
+        self.assertEqual(unmoved, subjects[1])
+        self.assertEqual(session.config.subjects, subjects)
 
-            moved, unmoved = session.subjects()
-            self.assertEqual(
-                moved,
-                make_subject(
-                    "animal-1", "rfid-1", stage="stage_b", level=1, id=UUID(int=1)
-                ),
-            )
-            self.assertEqual(unmoved, subjects[1])
-            self.assertEqual(session.config.subjects, subjects)
-
-            restarted = init_session(
-                config.model_copy(update={"subjects": session.subjects()}), MXBIModel()
-            )
+        restarted = session_of(
+            config.model_copy(update={"subjects": session.subjects()})
+        )
 
         animal = restarted.animals["animal-1"]
         self.assertEqual(animal.current_stage_name, "stage_b")
@@ -568,13 +462,10 @@ DEFAULT = {"reward_ms": 100, "levels": [{"id": 1, "target_size": 0.4}]}
 
 class StageConfigTests(unittest.TestCase):
     def _session(self, stages: dict[str, dict[str, Any]] | None = None) -> Session:
-        session = make_session(stages=stages)
-        session.set_stage_definitions(
-            {
-                "vocalization_discriminate": StageDefinition(
-                    model=TouchConfig, default=lambda: DEFAULT
-                )
-            }
+        definition = StageDefinition(model=TouchConfig, default=lambda: DEFAULT)
+        session = make_session(
+            stages=stages,
+            definitions={"vocalization_discriminate": definition, "touch": definition},
         )
         session.set_current_animal("animal-1")
         return session
@@ -618,10 +509,6 @@ class StageConfigTests(unittest.TestCase):
 
     def test_a_stage_entered_by_name_starts_at_its_first_level(self) -> None:
         session = self._session()
-        session.set_stage_definitions(
-            {"touch": StageDefinition(model=TouchConfig, default=lambda: DEFAULT)}
-        )
-
         session.set_current_stage("touch")
         self.assertEqual(session.subjects()[0].config.level, 1)
         session.set_current_stage("idle")
@@ -656,20 +543,14 @@ class StageNavigationTests(unittest.TestCase):
             name="animal-1",
             stage=stage,
         )
-        animal = Animal(
-            subject=animal_config,
-            current_stage_name=stage,
-            stages={stage: StageState(stage_name=stage)},
-        )
-        session = Session(
-            config=SessionConfig(
+        session = session_of(
+            SessionConfig(
                 unknown_animal_as=animal_config.name,
                 subjects=(animal_config,),
                 stage_order=stage_order,
-            ),
-            mxbi_config=MXBIModel(),
-            state=SessionState(animals={animal.name: animal}),
+            )
         )
+        animal = session.animals[animal_config.name]
         return session, animal
 
     def test_adjacent_stages_are_none_without_current_animal(self) -> None:

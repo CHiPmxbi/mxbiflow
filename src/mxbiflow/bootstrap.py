@@ -2,13 +2,15 @@
 
 from functools import partial
 
-from .core.path import get_runtime_state_path
+from .core.configuration import Configuration
+from .core.path import get_data_dir_path, get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game
-from .models.animal import Animal, StageState
-from .models.session import RuntimeStateStore, Session, SessionConfig, SessionState
+from .models.session import Session
+from .models.session_config import SessionConfig
+from .models.session_counter import SessionCounter
 from .models.stage_config import StageDefinition
 from .scene import SceneManager
 from .utils.logger import logger
@@ -46,50 +48,33 @@ def init_gameloop(
     check_hardware(hardware)
     check_session_config(session_config, scene_manager)
     mxbi = build_mxbi(hardware)
-    session = init_session(session_config, hardware)
-    session.set_stage_definitions(
-        {
-            scene.name(): StageDefinition(
-                model=scene.config_model,
-                default=partial(scene.config_default, session_config.stage_configs),
-            )
-            for scene in scene_manager.scenes.values()
-            if scene.config_model is not None
-        }
+    session = Session(
+        session_config,
+        stages=stage_definitions(scene_manager, session_config),
+        counter=SessionCounter(get_runtime_state_path()),
+        data_root=get_data_dir_path(),
     )
 
     animals_map = {animal.rfid_tag: animal.name for animal in session.animals.values()}
     detector_bridge = DetectorBridge(mxbi.detector, animals_map)
 
-    return Game(session, scene_manager, detector_bridge, mxbi)
+    configuration = Configuration(session=session_config, hardware=hardware)
+    return Game(configuration, session, scene_manager, detector_bridge, mxbi)
 
 
 def build_mxbi(mxbi_config: MXBIModel) -> MXBI:
     return build_driver_mxbi(mxbi_config, logger)
 
 
-def init_session(session_config: SessionConfig, mxbi_config: MXBIModel) -> Session:
-    store = RuntimeStateStore(get_runtime_state_path())
-
-    animal_dict: dict[str, Animal] = {}
-    for subject in session_config.subjects:
-        stage = StageState(
-            stage_name=subject.config.stage,
-            initial_level=subject.config.level,
-            level=subject.config.level,
+def stage_definitions(
+    scene_manager: SceneManager, config: SessionConfig
+) -> dict[str, StageDefinition]:
+    """The registered stages with a configuration model, by name."""
+    return {
+        scene.name(): StageDefinition(
+            model=scene.config_model,
+            default=partial(scene.config_default, config.stage_configs),
         )
-        animal_dict[subject.name] = Animal(
-            subject=subject,
-            current_stage_name=stage.stage_name,
-            stages={stage.stage_name: stage},
-            own_defaults=dict(subject.config.stages),
-        )
-
-    session = Session(
-        config=session_config,
-        mxbi_config=mxbi_config,
-        state=SessionState(animals=animal_dict),
-    )
-    session.set_session_store(store)
-
-    return session
+        for scene in scene_manager.scenes.values()
+        if scene.config_model is not None
+    }

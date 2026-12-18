@@ -12,7 +12,7 @@ from mxbiflow.driver import MXBI
 from ..commands import CommandRegistry
 from ..core.configuration import Configuration
 from ..core.context import MXBIFlow
-from ..core.path import get_data_dir_path, get_run_config_path
+from ..core.path import get_run_config_path
 from ..models.session import Session
 from ..scene import SceneManager
 from ..scene.idle.idle import IDLE
@@ -40,16 +40,18 @@ class Game:
 
     def __init__(
         self,
+        configuration: Configuration,
         session: Session,
         scene_manager: SceneManager,
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
     ) -> None:
+        self._configuration = configuration
         self._scene_manager = scene_manager
-        if session.default_scene:
-            self._scene_manager.default_scene = session.default_scene
-        if session.fault_fallback:
-            self._scene_manager.fault_fallback = session.fault_fallback
+        if session.config.default_scene:
+            self._scene_manager.default_scene = session.config.default_scene
+        if session.config.fault_fallback:
+            self._scene_manager.fault_fallback = session.config.fault_fallback
 
         self._session = session
         self._mxbi = mxbi
@@ -94,7 +96,7 @@ class Game:
             self._mxbi.begin()
             self._start_first_scene()
             # Last: hardware that does not open takes no session number.
-            self._session.start(get_data_dir_path())
+            self._session.start()
         except BaseException:
             self._close_after_error()
             raise
@@ -116,9 +118,9 @@ class Game:
         if not pygame.display.get_init():
             pygame.display.init()
         size = self._mxbi.screen_size
-        flags = pygame.FULLSCREEN if self._session.fullscreen else 0
+        flags = pygame.FULLSCREEN if self._session.config.fullscreen else 0
         screen = pygame.display.set_mode((size.width, size.height), flags)
-        if self._session.hide_cursor:
+        if self._session.config.hide_cursor:
             pygame.mouse.set_visible(False)
         return screen
 
@@ -172,7 +174,7 @@ class Game:
         self._save_configuration()
 
     def _run_frame(self) -> None:
-        dt = self._clock.tick(self._session.max_fps) / 1000.0
+        dt = self._clock.tick(self._session.config.max_fps) / 1000.0
 
         self._detector_bridge.emit_pygame_event()
         if self._remote_control is not None:
@@ -200,10 +202,7 @@ class Game:
         pygame.display.flip()
 
     def _save_configuration(self) -> None:
-        configuration = Configuration(
-            session=self._session.config, hardware=self._session.mxbi_config
-        )
-        configuration.with_subjects(self._session.subjects()).write(
+        self._configuration.with_subjects(self._session.subjects()).write(
             get_run_config_path()
         )
 

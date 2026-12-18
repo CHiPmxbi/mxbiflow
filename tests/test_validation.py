@@ -8,7 +8,7 @@ from pydantic import Field
 from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageLevel
 from mxbiflow.scene import Scene, SceneManager
 from mxbiflow.validation import UnfitConfigError, check_hardware, check_session_config

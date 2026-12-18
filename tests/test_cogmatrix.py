@@ -179,9 +179,10 @@ class CogMatrixTests(unittest.TestCase):
         return patcher.start()
 
     def start(self, number: int = 0) -> tuple[Session, CogMatrix]:
-        session = make_session(id=UUID(SUBJECT))
-        session.state.session_id = number
-        session.start(self.root / "data")
+        session = make_session(
+            id=UUID(SUBJECT), number=number, data_root=self.root / "data"
+        )
+        session.start()
         cogmatrix = CogMatrix(session, CONFIG, self.steps, title=TITLE)
         self.addCleanup(self.die, cogmatrix)
         return session, cogmatrix

@@ -14,8 +14,6 @@ def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
     number, so ``<animal>/<date>/<number>/<stage>/<file>`` is ``<animal>/<stage>/<file>``,
     with ``/`` on every system.
     """
-    if session.data_root is None or session.data_path is None:
-        raise RuntimeError("Session is not started")
     run = session.data_path.parts
     files: dict[str, Path] = {}
     missing: list[str] = []

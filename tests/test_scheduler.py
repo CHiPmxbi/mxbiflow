@@ -2,15 +2,17 @@ import unittest
 from unittest.mock import Mock
 
 from pygame import Event, Surface
+from sessions import session_of
 from subjects import make_subject
 
 from mxbiflow.core.context import MXBIFlow
-from mxbiflow.driver import MXBI, MXBIModel
+from mxbiflow.driver import MXBI
 from mxbiflow.driver.detector.detector import DetectorEvent
 from mxbiflow.gameloop.detector_bridge import EVT_DETECTOR, DetectorMsg
 from mxbiflow.gameloop.scheduler import Scheduler
-from mxbiflow.models.animal import Animal, StageState
-from mxbiflow.models.session import Session, SessionConfig, SessionState
+from mxbiflow.models.animal import Animal
+from mxbiflow.models.session import Session
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
@@ -86,20 +88,8 @@ class UnknownAnimalTests(unittest.TestCase):
             make_subject(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
             make_subject(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
-        animals = {
-            config.name: Animal(
-                subject=config,
-                current_stage_name=config.config.stage,
-                stages={
-                    config.config.stage: StageState(stage_name=config.config.stage)
-                },
-            )
-            for config in configs
-        }
-        self.session = Session(
-            config=SessionConfig(unknown_animal_as="fallback", subjects=configs),
-            mxbi_config=MXBIModel(),
-            state=SessionState(animals=animals),
+        self.session = session_of(
+            SessionConfig(unknown_animal_as="fallback", subjects=configs)
         )
         self.manager = SceneManager()
         self.manager.register([StageA, StageB])
@@ -143,11 +133,7 @@ class UnknownAnimalTests(unittest.TestCase):
                 self.send(DetectorEvent.ANIMAL_LEFT)
 
     def test_a_session_without_animals_stays_idle(self) -> None:
-        session = Session(
-            config=SessionConfig(),
-            mxbi_config=MXBIModel(),
-            state=SessionState(),
-        )
+        session = session_of(SessionConfig())
         manager = SceneManager()
         manager.register({"idle": HeadlessIdle})
         scheduler = Scheduler(MXBIFlow(session, Mock(spec=MXBI)), manager)
@@ -179,20 +165,14 @@ class ManualControlTests(unittest.TestCase):
             stage=stage,
             level=level,
         )
-        animal = Animal(
-            subject=animal_config,
-            current_stage_name=stage,
-            stages={stage: StageState(stage_name=stage, level=level)},
-        )
-        session = Session(
-            config=SessionConfig(
+        session = session_of(
+            SessionConfig(
                 unknown_animal_as=animal_config.name,
                 subjects=(animal_config,),
                 stage_order=stage_order,
-            ),
-            mxbi_config=MXBIModel(),
-            state=SessionState(animals={animal.name: animal}),
+            )
         )
+        animal = session.animals[animal_config.name]
         return session, animal
 
     @staticmethod
@@ -312,20 +292,8 @@ class IdentityUpdateTests(unittest.TestCase):
             make_subject(rfid_tag="fallback-tag", name="fallback", stage="stage_a"),
             make_subject(rfid_tag="identified-tag", name="identified", stage="stage_b"),
         )
-        animals = {
-            config.name: Animal(
-                subject=config,
-                current_stage_name=config.config.stage,
-                stages={
-                    config.config.stage: StageState(stage_name=config.config.stage)
-                },
-            )
-            for config in configs
-        }
-        self.session = Session(
-            config=SessionConfig(unknown_animal_as="fallback", subjects=configs),
-            mxbi_config=MXBIModel(),
-            state=SessionState(animals=animals),
+        self.session = session_of(
+            SessionConfig(unknown_animal_as="fallback", subjects=configs)
         )
         self.manager = SceneManager()
         self.manager.register([StageA, StageB, StageC])

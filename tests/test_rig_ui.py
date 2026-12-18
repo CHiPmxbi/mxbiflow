@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.ui.components.animal import AnimalCard
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
