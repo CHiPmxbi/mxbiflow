@@ -4,7 +4,12 @@ English | [简体中文](README.zh-CN.md)
 
 <!-- --8<-- [start:introduction] -->
 
-A framework for touchscreen experiments with several animals and several stages.
+mxbiflow is a framework for experiments on in-cage training devices such as MXBI and
+cagelab-2.
+
+In the cage, several animals share one device, and each goes through its own training over
+many runs. mxbiflow is built around this: it identifies the animal at the device, continues
+with that animal's stage and progress, and keeps them for the next run.
 
 You write the stages. mxbiflow does the rest of a run: the configuration panels, the
 window and the hardware (rewarders, RFID and beam detectors, eye trackers), which animal

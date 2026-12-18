@@ -1,7 +1,7 @@
 # scripts/build_docs.py puts the pages of docs/zh over those of docs/en into build/docs-zh.
 [project]
 site_name = "mxbiflow"
-site_description = "触摸屏行为实验的框架，适合有多只动物、多个阶段的实验。"
+site_description = "为 MXBI、cagelab-2 等笼内训练设备设计的实验框架。"
 site_url = "https://mxbiflow-docs.cogsoma.org/zh/"
 repo_url = "https://github.com/CHiPmxbi/mxbiflow"
 repo_name = "CHiPmxbi/mxbiflow"

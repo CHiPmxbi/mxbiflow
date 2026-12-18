@@ -1,7 +1,7 @@
 [project]
 name = "mxbiflow"
 version = "0.3.27"
-description = "Framework and hardware drivers for MXBI behavioral experiments"
+description = "A framework for experiments on in-cage training devices such as MXBI and cagelab-2"
 readme = "README.md"
 authors = [{ name = "HuYang", email = "huyangcommit@gmail.com" }]
 requires-python = ">=3.14"
