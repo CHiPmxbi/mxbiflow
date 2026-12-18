@@ -6,7 +6,7 @@ from pygame import MOUSEBUTTONDOWN, QUIT, Event, Rect, Surface, event, image, tr
 from pygame.sprite import Group
 
 from ...assets import APPLE_IMAGES, Corner, CornerButton, create_background
-from ...core.context import get_mxbiflow
+from ...core.context import MXBIFlow
 from ..scene import Scene
 
 _BORDER_WIDTH = 40
@@ -22,10 +22,8 @@ class Asset:
 class IDLE(Scene):
     level_table: ClassVar[dict[str, list[int]]] = {}
 
-    def __init__(self) -> None:
-        super().__init__()
-
-        self._mxbiflow = get_mxbiflow()
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        super().__init__(mxbiflow)
 
         self._screen_size = self._mxbiflow.mxbi.screen_size
         self._background = create_background(

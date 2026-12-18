@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import Mock
 
 from pygame import Event, Surface
 from subjects import make_subject
 
-from mxbiflow.driver import MXBIModel
+from mxbiflow.core.context import MXBIFlow
+from mxbiflow.driver import MXBI, MXBIModel
 from mxbiflow.driver.detector.detector import DetectorEvent
 from mxbiflow.gameloop.detector_bridge import EVT_DETECTOR, DetectorMsg
 from mxbiflow.gameloop.scheduler import Scheduler
@@ -53,10 +55,10 @@ class StageB(StageA):
 
 
 class HeadlessIdle(IDLE):
-    """IDLE without assets, so scheduler tests need no display or MXBIFlow."""
+    """IDLE without assets, so scheduler tests need no display."""
 
-    def __init__(self) -> None:
-        Scene.__init__(self)
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        Scene.__init__(self, mxbiflow)
 
     def start(self) -> None:
         self._running = True
@@ -102,7 +104,9 @@ class UnknownAnimalTests(unittest.TestCase):
         self.manager = SceneManager()
         self.manager.register([StageA, StageB])
         self.manager.register({"idle": HeadlessIdle})
-        self.scheduler = Scheduler(self.session, self.manager)
+        self.scheduler = Scheduler(
+            MXBIFlow(self.session, Mock(spec=MXBI)), self.manager
+        )
 
     def send(self, kind: DetectorEvent, animal: str | None = None) -> None:
         self.scheduler.handle_event(
@@ -146,7 +150,7 @@ class UnknownAnimalTests(unittest.TestCase):
         )
         manager = SceneManager()
         manager.register({"idle": HeadlessIdle})
-        scheduler = Scheduler(session, manager)
+        scheduler = Scheduler(MXBIFlow(session, Mock(spec=MXBI)), manager)
 
         scheduler.handle_event(
             Event(
@@ -195,7 +199,9 @@ class ManualControlTests(unittest.TestCase):
     def _make_scheduler(session: Session) -> tuple[Scheduler, SceneManager]:
         scene_manager = SceneManager()
         scene_manager.register([StageA, StageB, StageC])
-        return Scheduler(session, scene_manager), scene_manager
+        return Scheduler(
+            MXBIFlow(session, Mock(spec=MXBI)), scene_manager
+        ), scene_manager
 
     def test_manual_level_up_increases_level_and_refreshes_scene(self) -> None:
         session, animal = self._make_session(level=2)
@@ -325,7 +331,9 @@ class IdentityUpdateTests(unittest.TestCase):
         self.manager.register([StageA, StageB, StageC])
         self.manager.register({"idle": StageC})
         self.manager.fault_fallback = "stage_c"
-        self.scheduler = Scheduler(self.session, self.manager)
+        self.scheduler = Scheduler(
+            MXBIFlow(self.session, Mock(spec=MXBI)), self.manager
+        )
         self.send(DetectorEvent.ANIMAL_ENTERED, "fallback")
         self.scheduler.update()
         self.manager.apply_pending()

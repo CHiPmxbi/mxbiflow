@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any, ClassVar
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from pydantic import Field, ValidationError
 
@@ -127,28 +127,22 @@ class StageConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Touch.config_template = Path(tmp) / "config.json"
             Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
-            context = Mock()
-            context.session.config = SessionConfig()
-            context.session.stage_config_document.return_value = {}
-            with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
-                self.assertEqual(Touch.config_document(), STAGE_TEMPLATE)
-                cogmote = {**TEMPLATE["default"], "reward_ms": 5}
-                context.session.config = SessionConfig(stage_configs={"touch": cogmote})
-                self.assertEqual(Touch.config_document(), {"default": cogmote})
+            session = Mock(config=SessionConfig())
+            session.stage_config_document.return_value = {}
+            self.assertEqual(Touch.config_document(session), STAGE_TEMPLATE)
+            cogmote = {**TEMPLATE["default"], "reward_ms": 5}
+            session.config = SessionConfig(stage_configs={"touch": cogmote})
+            self.assertEqual(Touch.config_document(session), {"default": cogmote})
 
     def test_config_document_takes_the_animals_own_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Touch.config_template = Path(tmp) / "config.json"
             Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
-            context = Mock()
-            context.session.config = SessionConfig()
-            context.session.stage_config_document.return_value = {
-                "alice": {"reward_ms": 9}
-            }
-            with patch("mxbiflow.core.context.get_mxbiflow", return_value=context):
-                document = Touch.config_document()
+            session = Mock(config=SessionConfig())
+            session.stage_config_document.return_value = {"alice": {"reward_ms": 9}}
+            document = Touch.config_document(session)
 
-        context.session.stage_config_document.assert_called_once_with("touch")
+        session.stage_config_document.assert_called_once_with("touch")
         self.assertEqual(document, {**STAGE_TEMPLATE, "alice": {"reward_ms": 9}})
 
     def test_per_animal_entries_in_a_template_are_refused(self) -> None:

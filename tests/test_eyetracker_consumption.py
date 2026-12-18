@@ -1,11 +1,10 @@
 # pyright: reportPrivateUsage=false
 
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from pygame import Event, Surface
 
-from mxbiflow.core import context as context_module
 from mxbiflow.core.context import MXBIFlow
 from mxbiflow.driver.eyetracker import EyeSample, MockEyetracker
 from mxbiflow.driver.eyetracker.eyetracker import Eyetracker
@@ -28,9 +27,8 @@ def _context(eyetracker: Eyetracker | None = None) -> MXBIFlow:
 class _RecordingScene(Scene):
     """Scene that records the gaze it sees in each frame."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._mxbiflow = context_module.get_mxbiflow()
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        super().__init__(mxbiflow)
         self.samples: list[EyeSample | None] = []
 
     def start(self) -> None:
@@ -83,14 +81,12 @@ class SceneGazeConsumptionTests(unittest.TestCase):
         context = _context(eyetracker)
         manager = SceneManager()
 
-        with patch.object(context_module, "_current_mxbiflow", context):
-            manager.switch(_RecordingScene, defer=False)
-            scene = manager.current
-            assert isinstance(scene, _RecordingScene)
+        scene = _RecordingScene(context)
+        manager.switch(scene, defer=False)
 
-            manager.update(1 / 60)
-            eyetracker.clear()
-            manager.update(1 / 60)
+        manager.update(1 / 60)
+        eyetracker.clear()
+        manager.update(1 / 60)
 
         self.assertEqual(len(scene.samples), 2)
         first = scene.samples[0]

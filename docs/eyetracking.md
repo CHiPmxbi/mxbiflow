@@ -76,17 +76,16 @@ whenever there is no usable gaze for that frame:
 | Sample stream stopped or tracker unreachable | `None` |
 | Pupil not detected in the frame (NaN coordinates) | `None` |
 
-A scene that needs gaze should cache the context once and reset its own
+A scene that needs gaze reads it from its `MXBIFlow` and resets its own
 accumulators whenever the sample is missing:
 
 ```python
-from mxbiflow import Scene, get_mxbiflow
+from mxbiflow import MXBIFlow, Scene
 
 
 class GazeDwell(Scene):
-    def __init__(self) -> None:
-        super().__init__()
-        self._mxbiflow = get_mxbiflow()
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        super().__init__(mxbiflow)
         self._dwell_s = 0.0
 
     def update(self, dt_s: float) -> None:
@@ -100,9 +99,7 @@ class GazeDwell(Scene):
             self._on_gaze_held()
 ```
 
-Code outside a scene (for example a helper invoked from `update`) can reach the
-same data through `get_mxbiflow().mxbi.eyetracker.sample()`, which returns
-`None` when no eyetracker is configured.
+Give a helper called from `update` the sample as an argument.
 
 ## Coordinates
 

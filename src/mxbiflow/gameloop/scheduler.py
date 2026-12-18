@@ -2,25 +2,31 @@ from pygame import Event
 
 from mxbiflow.driver.detector.detector import DetectorEvent
 
-from ..models.session import Session
-from ..scene import SceneManager
+from ..core.context import MXBIFlow
+from ..scene import Scene, SceneManager
 from ..scene.idle.idle import IDLE
 from ..utils.logger import logger, rfid_logger
 from .detector_bridge import EVT_DETECTOR, DetectorMsg
 
 
 class Scheduler:
+    """Decides which scene runs next, and creates it."""
+
     def __init__(
         self,
-        session: Session,
+        mxbiflow: MXBIFlow,
         scene_manager: SceneManager,
     ) -> None:
-        self._session = session
+        self._mxbiflow = mxbiflow
+        self._session = mxbiflow.session
         self._scene_manager = scene_manager
         self._scenes = self._scene_manager.scenes
 
         self._need_refresh = False
         self._pending_animal: str | None = None
+
+    def _switch(self, scene: type[Scene], defer: bool = True) -> None:
+        self._scene_manager.switch(scene(self._mxbiflow), defer=defer)
 
     def _mark_refresh(self) -> None:
         self._need_refresh = True
@@ -37,7 +43,7 @@ class Scheduler:
         # settles and publishes the trial in quit().
         scene = self._scene_manager.current
         if scene is not None and not isinstance(scene, IDLE) and scene.running:
-            self._scene_manager.switch(self._scenes[IDLE.name()], defer=False)
+            self._switch(self._scenes[IDLE.name()], defer=False)
 
         self._session.clear_current_animal()
         self._mark_refresh()
@@ -94,7 +100,7 @@ class Scheduler:
         if isinstance(self._scene_manager.current, fallback):
             return
 
-        self._scene_manager.switch(fallback)
+        self._switch(fallback)
 
     def _handle_unknown_animal(self, tag: str | None) -> None:
         # A failed read and a tag outside the configured animals alike: every animal at
@@ -181,8 +187,8 @@ class Scheduler:
 
         if animal is None:
             if not isinstance(self._scene_manager.current, IDLE):
-                self._scene_manager.switch(self._scenes[IDLE.name()])
+                self._switch(self._scenes[IDLE.name()])
             return
 
         stage = animal.current_stage.stage_name
-        self._scene_manager.switch(self._scenes[stage])
+        self._switch(self._scenes[stage])

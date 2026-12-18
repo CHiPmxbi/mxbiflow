@@ -5,7 +5,7 @@ import unittest
 import mxbiflow
 from mxbiflow.bootstrap import init_gameloop
 from mxbiflow.commands import CommandRegistry, NoParams, RemoteCommand, Reply
-from mxbiflow.core.context import MXBIFlow, get_mxbiflow
+from mxbiflow.core.context import MXBIFlow
 from mxbiflow.core.path import get_base_path, set_base_path
 from mxbiflow.scene import Scene, SceneManager
 
@@ -21,7 +21,6 @@ class PublicApiTests(unittest.TestCase):
             "Scene",
             "SceneManager",
             "get_base_path",
-            "get_mxbiflow",
             "init_gameloop",
             "set_base_path",
         }
@@ -35,7 +34,6 @@ class PublicApiTests(unittest.TestCase):
         self.assertIs(mxbiflow.Scene, Scene)
         self.assertIs(mxbiflow.SceneManager, SceneManager)
         self.assertIs(mxbiflow.get_base_path, get_base_path)
-        self.assertIs(mxbiflow.get_mxbiflow, get_mxbiflow)
         self.assertIs(mxbiflow.init_gameloop, init_gameloop)
         self.assertIs(mxbiflow.set_base_path, set_base_path)
 
@@ -47,7 +45,6 @@ from mxbiflow import (
     Scene,
     SceneManager,
     get_base_path,
-    get_mxbiflow,
     init_gameloop,
     set_base_path,
 )

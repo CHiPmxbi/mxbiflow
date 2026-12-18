@@ -9,7 +9,7 @@ from mxbiflow.driver import MXBI
 
 from ..commands import CommandRegistry
 from ..core.configuration import Configuration
-from ..core.context import MXBIFlow, set_mxbiflow
+from ..core.context import MXBIFlow
 from ..core.path import get_data_dir_path, get_run_config_path
 from ..models.session import Session
 from ..scene import SceneManager
@@ -53,7 +53,8 @@ class Game:
         self._detector_bridge = detector_bridge
         self._detector_bridge.start()
 
-        self._scheduler = Scheduler(self._session, self._scene_manager)
+        self._mxbiflow = MXBIFlow(self._session, self._mxbi)
+        self._scheduler = Scheduler(self._mxbiflow, self._scene_manager)
 
         self._shortcuts = ShortcutRegistry()
         register_default_shortcuts(
@@ -71,12 +72,8 @@ class Game:
             on_quit=self.request_quit,
             stages=[name for name in scene_manager.scenes if name != IDLE.name()],
         )
-        self._commands = CommandRegistry([*builtins, *scene_manager.commands.commands])
+        self._commands = CommandRegistry(builtins)
         self._remote_control: RemoteControl | None = None
-
-        self._mxbiflow = MXBIFlow(self._session, self._mxbi)
-
-        set_mxbiflow(self._mxbiflow)
 
         flags = 0
         if session.fullscreen:
@@ -94,7 +91,7 @@ class Game:
         self._running = True
 
         self._mxbi.begin()
-        self._scene_manager.init()
+        scene_manager.switch(scene_manager.default_scene(self._mxbiflow), defer=False)
 
         if self._scene_manager.current is not None:
             self._session.set_current_scene(type(self._scene_manager.current).name())
@@ -111,7 +108,8 @@ class Game:
 
     @property
     def commands(self) -> CommandRegistry:
-        """mxbiflow's commands and the experiment's, for a :class:`RemoteControl`."""
+        """mxbiflow's commands, for a :class:`RemoteControl`; an experiment registers its
+        own here, before :meth:`play`."""
         return self._commands
 
     def set_remote_control(self, remote_control: RemoteControl) -> None:

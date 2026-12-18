@@ -92,7 +92,7 @@ refused. Right before the game loop starts, `cogmote.started()` tells systemd `R
 a refused start tells it `STATUS=<reason>` and exits with 1, which cogmote shows as the
 reason.
 
-**Each trial.** A scene calls `get_mxbiflow().publish_trial(record, correct=...)`, which
+**Each trial.** A scene calls `self._mxbiflow.publish_trial(record, correct=...)`, which
 patches the status with `subject` and `task` (`<stage>@<level>`) and publishes one event
 to `trials`:
 

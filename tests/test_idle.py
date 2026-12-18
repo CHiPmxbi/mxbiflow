@@ -1,9 +1,11 @@
 import unittest
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import Mock, patch
 
 from pygame import MOUSEBUTTONDOWN, QUIT, Event, Surface
 
+from mxbiflow.core.context import MXBIFlow
 from mxbiflow.scene.idle.idle import IDLE
 
 
@@ -19,10 +21,9 @@ class IDLEControlButtonTests(unittest.TestCase):
         loaded_image.convert_alpha.return_value = Surface((10, 10))
 
         with (
-            patch("mxbiflow.scene.idle.idle.get_mxbiflow", return_value=context),
             patch("mxbiflow.scene.idle.idle.image.load", return_value=loaded_image),
         ):
-            self.scene = IDLE()
+            self.scene = IDLE(cast("MXBIFlow", context))
 
         self.screen = Surface((200, 100))
         self.scene.draw(self.screen)

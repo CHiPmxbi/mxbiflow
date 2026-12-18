@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from pygame.event import Event
 from pygame.surface import Surface
 
+from ..core.context import MXBIFlow
+from ..models.session import Session
 from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY
 
 
@@ -65,17 +67,14 @@ class Scene(ABC):
         return dict(config)
 
     @classmethod
-    def config_document(cls) -> dict[str, Any]:
-        """Return this run's stage configuration document.
+    def config_document(cls, session: Session) -> dict[str, Any]:
+        """Return the stage's configuration document in the run of ``session``.
 
         It maps ``"default"`` to :meth:`config_default` and each animal with own
         defaults for this stage to them, as they are now:
         :meth:`~mxbiflow.models.session.Session.set_stage_config` changes them. Pass it
         to :func:`~mxbiflow.models.stage_config.for_animal`.
         """
-        from ..core.context import get_mxbiflow
-
-        session = get_mxbiflow().session
         return {
             DEFAULT_KEY: cls.config_default(session.config.stage_configs),
             **session.stage_config_document(cls.name()),
@@ -86,7 +85,8 @@ class Scene(ABC):
         """Return the canonical snake-case scene name."""
         return underscore(cls.__name__)
 
-    def __init__(self) -> None:
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        self._mxbiflow = mxbiflow
         self._running: bool = False
 
     @abstractmethod
