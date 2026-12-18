@@ -88,7 +88,7 @@ uv run main.py
 
 ## 从 cogmote 启动
 
-上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[docs/main.md](docs/en/main.md) 里有完整的 `main`，它同样可以在本地运行。
+上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[编写 `main`](docs/zh/main.md) 里有完整的 `main`，它同样可以在本地运行。
 
 ## 文档
 
@@ -96,8 +96,8 @@ uv run main.py
 
 编写实验：
 
-- [编写阶段](docs/en/stages.md)：配置、等级和上报 trial 结果
-- [编写 `main`](docs/en/main.md)：配置从哪里来、使用哪些服务、实验结束时做什么
+- [编写阶段](docs/zh/stages.md)：配置、等级和上报 trial 结果
+- [编写 `main`](docs/zh/main.md)：配置从哪里来、使用哪些服务、实验结束时做什么
 - [眼动追踪](docs/en/eyetracking.md)
 - [日志](docs/en/logging.md)
 
@@ -105,7 +105,7 @@ uv run main.py
 
 - [本地运行](docs/en/local-run.md)：设备上的各个文件
 - [配置](docs/en/configuration.md)：session、动物和硬件
-- [键盘快捷键](docs/en/shortcuts.md)
+- [键盘快捷键](docs/zh/shortcuts.md)
 
 配合 cogmote 和 CogMatrix：
 

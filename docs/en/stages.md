@@ -22,6 +22,10 @@ class MyScene(Scene):
 A stage describes itself with class attributes:
 
 ```python
+class TouchLevel(StageLevel):
+    target_size: float
+
+
 class TouchConfig(StageConfig[TouchLevel]):
     reward_duration_ms: int = Field(
         gt=0, title="Reward duration", json_schema_extra={"unit": "ms"}
@@ -89,7 +93,7 @@ experiment changes a stage's configuration for an animal with a typed object:
 
 ```python
 config = for_animal(TouchConfig, TouchscreenTraining.config_document(session), name)
-session.set_stage_config(config.model_copy(update={"reward_ms": 80}))
+session.set_stage_config(config.model_copy(update={"reward_duration_ms": 80}))
 ```
 
 `set_stage_config(new_config, *, animal=None, stage=None)` takes the current
@@ -134,8 +138,7 @@ A plain mapping is still accepted and published as is, without a record
 hint. Pass
 `correct=None` for trials that should not count toward accuracy. Requests
 run on a background thread; when cogmoteGO is unreachable they are logged
-and dropped, and the game loop carries on. The device goes back to `idle`
-when the game loop quits.
+and dropped, and the game loop carries on.
 
 [cogmote.md](cogmote.md) lists everything an experiment and cogmote send
 each other, and the rules both sides keep.
