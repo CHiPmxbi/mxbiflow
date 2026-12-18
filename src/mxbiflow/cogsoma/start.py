@@ -17,7 +17,6 @@ from ..core.config_store import read_json_file, validate_config
 from ..core.configuration import Configuration
 from ..core.path import get_base_path, get_run_config_path
 from ..scene import SceneManager
-from .active_run import active_run
 from .dto.remote import RemoteSessionConfig
 from .manifest import experiment_manifest
 from .rig import SavedLocally, SavedToCogmote, run_rig_wizard
@@ -85,32 +84,16 @@ def load_config(
 
     It comes from ``config_file``, else from the panels. A local run
     has a :class:`~mxbiflow.core.configuration.Configuration`, a run from cogmote a
-    :class:`~mxbiflow.cogsoma.RemoteSessionConfig`. With the latter ``main`` has to open
-    :class:`~mxbiflow.cogsoma.Cogmote`: the game loop refuses to play without it. Raises
+    :class:`~mxbiflow.cogsoma.RemoteSessionConfig`, which ``main`` runs with
+    :class:`~mxbiflow.cogsoma.Cogmote`. Raises
     :class:`~mxbiflow.core.config_store.InvalidConfigError`.
     """
-    run = active_run()
     if config_file is not None:
-        # Until it is read, a file is taken to be from cogmote.
-        run.remote = True
-        configuration = read_config(config_file)
-    else:
-        match run_rig_wizard(scene_manager):
-            case None:
-                return None
-            case SavedLocally():
-                configuration = Configuration.read(get_run_config_path())
-            case SavedToCogmote() as saved_to_cogmote:
-                configuration = saved_to_cogmote.configuration
-    run.remote = isinstance(configuration, RemoteSessionConfig)
-    if run.remote:
-        scene_manager.add_start_check(_check_cogmote)
-    return configuration
-
-
-def _check_cogmote() -> None:
-    if active_run().cogmote is None:
-        raise RuntimeError(
-            "the configuration is from cogmote, but main does not open "
-            "mxbiflow.cogsoma.Cogmote"
-        )
+        return read_config(config_file)
+    match run_rig_wizard(scene_manager):
+        case None:
+            return None
+        case SavedLocally():
+            return Configuration.read(get_run_config_path())
+        case SavedToCogmote() as saved_to_cogmote:
+            return saved_to_cogmote.configuration

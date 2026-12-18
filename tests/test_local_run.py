@@ -3,7 +3,6 @@ import os
 import socket
 import tempfile
 import unittest
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
 from unittest.mock import Mock, patch
@@ -177,7 +176,7 @@ class Promote(Train):
 class SavedConfigurationTests(TemporaryHome):
     """``play`` leaves the run's configuration for a next start by hand."""
 
-    def play(self, on_end: Callable[[], None] = lambda: None) -> None:
+    def play(self) -> None:
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Promote})
         manager.default_scene = "idle"
@@ -186,7 +185,6 @@ class SavedConfigurationTests(TemporaryHome):
             game = init_gameloop(manager, configuration.session, configuration.hardware)
             self.addCleanup(pygame.display.quit)
             self.assertFalse(get_run_config_path().exists())
-            game.on_end(on_end)
             game.play()
 
     def saved_level(self) -> int:
@@ -203,14 +201,11 @@ class SavedConfigurationTests(TemporaryHome):
 
         self.assertEqual(self.saved_level(), 1)
 
-    def test_what_waits_for_the_end_sees_a_closed_window_and_the_progress(self) -> None:
-        seen: list[tuple[bool, int]] = []
+    def test_after_play_the_window_is_closed_and_the_progress_saved(self) -> None:
+        self.play()
 
-        self.play(
-            on_end=lambda: seen.append((pygame.display.get_init(), self.saved_level()))
-        )
-
-        self.assertEqual(seen, [(False, 1)])
+        self.assertFalse(pygame.display.get_init())
+        self.assertEqual(self.saved_level(), 1)
 
     def test_the_frame_rate_comes_from_the_configuration(self) -> None:
         session = {**CONFIGURATION["session"], "max_fps": 45}

@@ -1,15 +1,16 @@
 """CogMatrix, as an experiment's ``main`` uses it.
 
-Opening :class:`CogMatrix` creates the run's session there; :meth:`CogMatrix.finish`
-ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
+``main`` opens :class:`CogMatrix` in a ``with`` statement. Opening it creates the run's
+session there; :meth:`CogMatrix.finish` ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
 start, the session is created at the end.
 
 :mod:`cogmatrix.pending_session` does the requests and keeps the session's record on
 the rig. What still fails after a few attempts is told to the device's subscribers, and
 the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`).
 
-An aborted run uploads nothing, and its list of files stays open: CogMatrix starts the
-analysis when the list is closed.
+When the ``with`` block ends with an error the session ends as aborted: nothing is
+uploaded, and its list of files stays open, since CogMatrix starts the analysis when the
+list is closed.
 """
 
 import json
@@ -18,6 +19,8 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 from cogmatrix import DeclaredOperatorInput, ExperimentSessionStatus
 from cogmatrix.git import code_version
@@ -26,12 +29,11 @@ from cogmatrix.pending_session import PendingSession, SessionRecord
 from ...core.path import get_base_path
 from ...models.session import Session
 from ...utils.logger import logger
-from ..active_run import active_run
 from ..camera.mediamtx import CameraVideo
 from ..camera.service import EXPORT_VIDEO
 from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
-from ..finish_steps import finish_steps
+from ..finish_steps import FinishSteps
 from ..notify import notify
 from ..subject_ids import subject_ids
 from .assets import files_by_asset
@@ -51,7 +53,7 @@ SUBJECT_CONFIGS_ASSET = "subject-configs.json"
 
 
 class CogMatrix:
-    """Records the run of ``session`` in CogMatrix.
+    """Records the run of ``session`` in CogMatrix, with ``steps`` after the run.
 
     A run that crashed uploads nothing: its session ends as aborted and its data stays
     on the rig.
@@ -65,16 +67,17 @@ class CogMatrix:
         session: Session,
         config: CogMatrixConfig,
         *,
+        steps: FinishSteps,
         title: str,
     ) -> None:
         self._session = session
+        self._progress = steps.progress
         self._finished = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
         self._cogmatrix_session, self._session_data = _create_pending_session(
             session, target=target, title=title
         )
-        active_run().cogmatrix = self
         # The requests are logged by cogmatrix-python: into the same log, as far as ours.
         logging.getLogger("cogmatrix").setLevel(logger.getEffectiveLevel())
         try:
@@ -83,9 +86,25 @@ class CogMatrix:
         except Exception as error:  # noqa: BLE001 - the end of the run creates it
             logger.warning("CogMatrix session not created yet: %s", error)
 
-    @property
-    def finished(self) -> bool:
-        return self._finished
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """End the session as aborted when the block ends with an error or without
+        :meth:`finish`; the latter raises."""
+        if self._finished:
+            return
+        self._abort()
+        if error is None:
+            raise RuntimeError(
+                "main opened CogMatrix but did not call cogmatrix.finish() after the "
+                "run: nothing was uploaded"
+            )
 
     def finish(self, files: Sequence[Path], video: CameraVideo | None = None) -> None:
         """End the session and upload ``files``, then ``video``.
@@ -112,7 +131,7 @@ class CogMatrix:
             assets,
         )
 
-        progress = finish_steps().progress
+        progress = self._progress
         uploads = [END_SESSION, UPLOAD_RESULTS]
         if video is not None:
             # The export needs no network, and MediaMTX deletes the segments after a
@@ -126,9 +145,9 @@ class CogMatrix:
             complete(self._cogmatrix_session, self._session_data, progress)
         self._finished = True
 
-    def abort(self) -> None:
-        """End the session as aborted and upload nothing, for :mod:`..failures`."""
-        progress = finish_steps().progress
+    def _abort(self) -> None:
+        """End the session as aborted and upload nothing."""
+        progress = self._progress
         with progress.step(END_SESSION), self._kept_if_it_fails():
             self._cogmatrix_session.save_end(
                 self._session.end_at or datetime.now(UTC),

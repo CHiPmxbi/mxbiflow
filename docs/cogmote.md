@@ -12,16 +12,18 @@ exchange:
 
 | Call in `main` | What cogmote gets |
 |:--|:--|
-| `@report_failures` | the start's acceptance or refusal, a crash report, the failed state |
+| `@report_failures` | a refused start, as a notification |
 | `print_manifest(scene_manager)` | the manifest, when the deploy runs `main.py --manifest` |
 | `load_config(scene_manager, flags.config)` | reads the run configuration; without a file, the rig panels can edit the configuration in cogmote |
-| `Cogmote(game, config.cogsoma_config.cogmote)` | the device status while the run plays, each trial, the commands |
+| `with Cogmote(game, config.cogsoma_config.cogmote) as cogmote` | the device status while the run plays, each trial, the commands; when the block ends, idle or failed, and a crash report after a crash |
+| `cogmote.started()` | nothing: it tells systemd that the run started |
+| `cogmote.finishing()` | the run summary and, from then on, the steps after the run |
 | `cogmote.finish()` | the run's updated session, the session report |
-| `show_finish_progress(game)` | nothing: it shows the same steps on the rig's own screen |
+| `show_finish_progress(game, cogmote.steps)` | nothing: it shows the same steps on the rig's own screen |
 
-A configuration from cogmote needs `Cogmote`: a `main` that does not open it has its run
-refused when the game starts, since cogmote would never see it. The other services (`CogMatrix`, `Camera`) are opened and finished in `main` the
-same way, and are not part of this page.
+A configuration from cogmote is run with `Cogmote`. The other services (`CogMatrix`,
+`Camera`) are opened in the same `with` statement, take `cogmote.steps` and are finished
+in `main` the same way; they are not part of this page.
 
 ## How does data travel?
 
@@ -86,8 +88,9 @@ cogmoteGO): those with a name and exactly one identifier of the scheme `rfid`.
 **Start.** Opening `Cogmote` clears the last run's trials and summary and patches the
 status to `running` with `pid`, `session_id` (mxbiflow's session number, as a string),
 `started_at` and no steps. When cogmoteGO refuses or cannot be reached, the run is
-refused. Once the game loop starts, the experiment tells systemd `READY=1`; a refused
-start tells it `STATUS=<reason>` and exits with 1, which cogmote shows as the reason.
+refused. Right before the game loop starts, `cogmote.started()` tells systemd `READY=1`;
+a refused start tells it `STATUS=<reason>` and exits with 1, which cogmote shows as the
+reason.
 
 **Each trial.** A scene calls `get_mxbiflow().publish_trial(record, correct=...)`, which
 patches the status with `subject` and `task` (`<stage>@<level>`) and publishes one event
@@ -128,14 +131,15 @@ reply is `{ok, message, data}`. See [remote-control.md](remote-control.md).
 
 ## After a run
 
-**Run summary.** When the game loop quits, `run-summary` gets one `SessionSummary`: the
+**Run summary.** At `cogmote.finishing()`, after the game loop quit, `run-summary` gets
+one `SessionSummary`: the
 session number, duration, and per animal its trials, accuracy and stage levels.
 
 **Steps.** The status shows `state: finishing` with the steps after the run, each
 `{name, label, state, done, total, unit, reason, url}`; `state` is `waiting`, `running`,
 `done` or `failed`, and `unit` is `bytes` for uploads. Steps come from every service
-`main` finishes, in its order. When `main` returns, the state becomes `failed` if a step
-failed, else `idle`. The steps stay until the next run starts.
+`main` finishes, in its order. When the `with` block of `Cogmote` ends, the state becomes
+`failed` if a step failed, else `idle`. The steps stay until the next run starts.
 
 **Updated session.** `cogmote.finish()` sends the run's whole `session` back, with each
 subject's `config` where its next run starts:
@@ -150,10 +154,11 @@ not change the device's preset. Only a run that ended normally writes back.
 session's figures, a table of the animals and the session details. cogmote answers with
 a link, shown in the report step.
 
-**Failures.** `@report_failures` handles a refused or crashed run: a notification says
-the run did not start, or a crash report (plain text with the log tail, cut to 10 KB)
-goes to `POST /notifications`; the status shows `failed` with a failed `run` step.
-Nothing is written back.
+**Failures.** When the `with` block of `Cogmote` ends with an error, a crash report
+(plain text with the log tail, cut to 10 KB) goes to `POST /notifications`, unless the
+run was refused, and the status shows `failed` with a failed `run` step. Nothing is
+written back. `@report_failures` sends a notification that a run cogmote started was
+refused.
 
 ## Rules both sides keep
 

@@ -4,12 +4,11 @@ import json
 import os
 import unittest
 from collections.abc import Callable
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 from unittest.mock import ANY, MagicMock, Mock, patch
 from uuid import UUID
 
@@ -131,11 +130,6 @@ class MainTests(unittest.TestCase):
         self.game = Mock(session=self.session)
         self.game.mxbiflow.session = self.session
         self.game.mxbiflow.trials = []
-        self.started: list[Any] = []
-        self.ended: list[Any] = []
-        self.game.on_start.side_effect = self.started.append
-        self.game.on_end.side_effect = self.ended.append
-        self.game.play.side_effect = self.play
         self.mocks = {
             name: Mock(**kwargs)
             for name, kwargs in {
@@ -194,16 +188,6 @@ class MainTests(unittest.TestCase):
     def write_config(self, config: Configuration | RemoteSessionConfig) -> None:
         self.config_file.write_text(config.model_dump_json())
 
-    def play(self) -> None:
-        self.begin()
-        for callback in self.ended:
-            callback()
-
-    def begin(self) -> None:
-        self.scenes.check_start()
-        for callback in self.started:
-            callback()
-
     def run_main(
         self,
         *,
@@ -237,29 +221,44 @@ class MainTests(unittest.TestCase):
             game = self.init_gameloop(
                 self.scenes, experiment_config.session, experiment_config.hardware
             )
-            cogmote = Cogmote(game, cogsoma_config.cogmote)
-            cogmatrix = None
-            if records:
-                cogmatrix = CogMatrix(
-                    game.session, cogsoma_config.cogmatrix, title="rig-3 session 7"
+            with ExitStack() as services:
+                cogmote = services.enter_context(Cogmote(game, cogsoma_config.cogmote))
+                cogmatrix = None
+                if records:
+                    cogmatrix = services.enter_context(
+                        CogMatrix(
+                            game.session,
+                            cogsoma_config.cogmatrix,
+                            steps=cogmote.steps,
+                            title="rig-3 session 7",
+                        )
+                    )
+                camera = services.enter_context(
+                    Camera(game, cogsoma_config.camera, steps=cogmote.steps)
                 )
-            camera = Camera(game, cogsoma_config.camera)
 
-            game.play()
+                cogmote.started()
+                game.play()
 
-            if shows_progress:
-                show_finish_progress(game)
-            video = camera.stop()
-            if not finishes:
-                return
-            cogmote.finish()
-            if cogmatrix is None:
-                camera.export(video)
-            elif finishes_cogmatrix:
-                cogmatrix.finish([SNAPSHOT], video)
-            after()
+                cogmote.finishing()
+                if shows_progress:
+                    show_finish_progress(game, cogmote.steps)
+                video = camera.stop()
+                if not finishes:
+                    return
+                cogmote.finish()
+                if cogmatrix is None:
+                    camera.export(video)
+                elif finishes_cogmatrix:
+                    cogmatrix.finish([SNAPSHOT], video)
+                after()
 
-        main()
+        # cogmoteGO starts a run with --config.
+        argv = (
+            ["main.py"] if by_hand else ["main.py", "--config", str(self.config_file)]
+        )
+        with patch("sys.argv", argv):
+            main()
 
     @property
     def progress(self) -> Progress:
@@ -409,14 +408,6 @@ class RemoteRunTests(MainTests):
 
         self.camera.stop.assert_called_once()
 
-    def test_a_service_cannot_finish_before_the_game_ended(self) -> None:
-        self.game.play.side_effect = self.begin
-
-        with self.assertRaisesRegex(RuntimeError, r"only finish after .*play"):
-            self.run_main()
-
-        self.mocks["send_crash_report"].assert_called_once()
-
     def test_the_animals_and_experimenter_go_to_the_rigs_database(self) -> None:
         self.run_main()
 
@@ -434,18 +425,6 @@ class RemoteRunTests(MainTests):
 
         self.camera.start.assert_called_once_with()
         self.mocks["notify_ready"].assert_called_once_with()
-
-    def test_a_main_that_does_not_open_cogmote_is_refused(self) -> None:
-        @report_failures
-        def main() -> None:
-            assert load_config(self.scenes, self.config_file) is not None
-            self.scenes.check_start()
-
-        with self.assertRaisesRegex(RuntimeError, "main does not open"):
-            main()
-
-        self.mocks["notify_failed"].assert_called_once()
-        self.mocks["notify"].assert_called_once()
 
     def test_a_run_signed_in_at_the_rig_is_a_run_from_cogmote(self) -> None:
         self.mocks["run_rig_wizard"].return_value = SavedToCogmote(FROM_COGMOTE)
@@ -624,11 +603,7 @@ class RefusedRunTests(MainTests):
 
 class CrashedRunTests(MainTests):
     def crash(self, error: BaseException) -> None:
-        def play() -> None:
-            self.begin()
-            raise error
-
-        self.game.play.side_effect = play
+        self.game.play.side_effect = error
         with self.assertRaises(type(error)):
             self.run_main()
 
@@ -650,15 +625,14 @@ class CrashedRunTests(MainTests):
         self.assert_failed("run", "the run crashed; see the crash report")
         self.reporter.close.assert_called_once_with()
         self.write_back.assert_not_called()
-        # The run was already reported as started.
-        self.mocks["notify_failed"].assert_not_called()
+        self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
 
     def test_a_main_that_does_not_finish_cogmote_is_a_crash(self) -> None:
         with self.assertRaisesRegex(RuntimeError, r"did not call cogmote\.finish"):
-            self.run_main(finishes=False)
+            self.run_main(records=False, finishes=False)
 
         self.mocks["send_crash_report"].assert_called_once()
-        self.assert_ended(ExperimentSessionStatus.aborted)
+        self.session.end.assert_called_once_with()
         self.write_back.assert_not_called()
 
     def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:
@@ -671,8 +645,8 @@ class CrashedRunTests(MainTests):
             [
                 "write_back",
                 "send_report",
-                "run",
                 "end_session",
+                "run",
             ],
         )
         self.screen.close.assert_called_once_with()
@@ -700,7 +674,7 @@ class CrashedRunTests(MainTests):
 
         self.reporter.close.assert_called_once_with()
 
-    def test_a_crash_before_cogmote_is_open_is_told_too(self) -> None:
+    def test_a_crash_before_cogmote_is_open_is_told_to_systemd(self) -> None:
         with (
             patch.object(start, "read_config", side_effect=RuntimeError("boom")),
             self.assertRaises(RuntimeError),
@@ -708,9 +682,7 @@ class CrashedRunTests(MainTests):
             self.run_main()
 
         self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
-        self.mocks["notify"].assert_called_once_with(
-            "mxbiflow run not started", "RuntimeError: boom", severity="critical"
-        )
+        self.mocks["notify"].assert_not_called()
         self.mocks["send_crash_report"].assert_not_called()
 
 

@@ -1,5 +1,3 @@
-from collections.abc import Callable
-
 from pygame import Event, Surface
 
 from ..commands import CommandRegistry
@@ -21,17 +19,7 @@ class SceneManager:
         #: The experiment's own remote commands, registered next to its stages.
         self.commands = CommandRegistry()
 
-        self._start_checks: list[Callable[[], None]] = []
-
         self.register([IDLE])
-
-    def add_start_check(self, check: Callable[[], None]) -> None:
-        """Call ``check`` before the game loop plays; it raises to stop the run."""
-        self._start_checks.append(check)
-
-    def check_start(self) -> None:
-        for check in self._start_checks:
-            check()
 
     def init(self) -> None:
         self.switch(self._default_scene, defer=False)
