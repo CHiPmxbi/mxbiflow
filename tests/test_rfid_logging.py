@@ -57,14 +57,14 @@ class RFIDLoggingTests(unittest.TestCase):
             "shorter than protocol minimum", captured.records[-1].getMessage()
         )
 
-    def test_serial_initialization_failure_is_logged_and_raised(self) -> None:
+    def test_a_port_that_does_not_open_is_logged_and_raised(self) -> None:
+        reader = DorsetLID665v42("test-port", 57600)
         with (
-            patch(
-                "mxbiflow.driver.peripheral.rfid.dorset_lid665v42.Serial",
-                side_effect=SerialException("unavailable"),
+            patch.object(
+                reader._serial, "open", side_effect=SerialException("unavailable")
             ),
             self.assertLogs("mxbiflow.rfid", level="ERROR") as captured,
             self.assertRaises(SerialException),
         ):
-            DorsetLID665v42("test-port", 57600)
+            reader.open()
         self.assertEqual(captured.records[0].__dict__["port"], "test-port")

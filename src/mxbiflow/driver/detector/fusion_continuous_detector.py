@@ -169,6 +169,7 @@ class FusionContinuousDetector:
         if self._thread is not None and self._thread.is_alive():
             return
         self._rfid_reader.open()
+        self._beam_break_sensor.open()
         self._rfid_reader.begin()
         self._stop_event.clear()
         self._thread = Thread(target=self._worker, daemon=True)

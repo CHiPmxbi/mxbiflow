@@ -221,7 +221,7 @@ class DorsetLID665v42:
         unit: str = "01",
         host: str = "FE",
     ) -> None:
-        """Initialize the reader bound to a serial port.
+        """Describe the reader on a serial port, without opening it.
 
         Parameters
         ----------
@@ -233,26 +233,17 @@ class DorsetLID665v42:
             Unit identifier used by the protocol (currently stored only).
         host : str, default="FE"
             Host identifier used by the protocol (currently stored only).
-
-        Raises
-        ------
-        SerialException
-            If the serial port cannot be configured.
         """
-        try:
-            self._serial = Serial(
-                port,
-                baudrate,
-                parity=PARITY_NONE,
-                stopbits=STOPBITS_ONE,
-                bytesize=EIGHTBITS,
-                timeout=1,
-            )
-        except SerialException, OSError:
-            rfid_logger.exception(
-                "RFID serial initialization failed", extra={"port": port}
-            )
-            raise
+        # A Serial created with its port opens it; :meth:`open` does that.
+        self._serial = Serial(
+            None,
+            baudrate,
+            parity=PARITY_NONE,
+            stopbits=STOPBITS_ONE,
+            bytesize=EIGHTBITS,
+            timeout=1,
+        )
+        self._serial.port = port
         self._unit = unit
         self._host = host
 
