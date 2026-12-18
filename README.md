@@ -1,5 +1,7 @@
 # mxbiflow
 
+English | [简体中文](README.zh-CN.md)
+
 A framework for touchscreen experiments with several animals and several stages.
 
 You write the stages. mxbiflow does the rest of a run: the configuration panels, the
