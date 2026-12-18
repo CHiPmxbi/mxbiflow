@@ -16,7 +16,7 @@ from mxbiflow.cogsoma.subject_ids import subject_ids
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 
 PROTOCOL, REPOSITORY, MIRA = (str(UUID(int=n)) for n in (1, 2, 3))
 EXPERIMENT_CONFIG: dict[str, Any] = {

@@ -6,19 +6,16 @@ from unittest.mock import Mock, patch
 
 from loguru import logger as loguru_logger
 from pymotego import MAX_NOTIFICATION_BODY_BYTES
+from sessions import session_of
 
 from mxbiflow.cogsoma.cogmote.crash_report import build_crash_report, send_crash_report
 from mxbiflow.core.path import set_base_path
-from mxbiflow.driver import MXBIModel
-from mxbiflow.models.session import Session, SessionConfig, SessionState
+from mxbiflow.models.session import Session
+from mxbiflow.models.session_config import SessionConfig
 
 
 def _make_session() -> Session:
-    return Session(
-        config=SessionConfig(),
-        mxbi_config=MXBIModel(),
-        state=SessionState(),
-    )
+    return session_of(SessionConfig())
 
 
 class BuildCrashReportTests(unittest.TestCase):
@@ -36,6 +33,7 @@ class BuildCrashReportTests(unittest.TestCase):
         self.assertIn("ValueError: boom", report.body)
         self.assertIn("test_contains_exception_info_and_traceback", report.body)
         self.assertIn("no animals configured", report.body)
+        self.assertIn("the session did not start", report.body)
         self.assertIn("Python:", report.body)
         self.assertIn("mxbiflow:", report.body)
 

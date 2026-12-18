@@ -18,7 +18,7 @@ from mxbiflow.core.path import (
 )
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.panel import MXBIPanelConfig
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.ui.components.countdown import AutoAcceptCountdown
 from mxbiflow.ui.experiment_panel import ExperimentPanel

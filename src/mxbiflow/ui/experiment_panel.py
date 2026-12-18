@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from ..core.config_store import ConfigStore
 from ..core.path import get_mxbi_panel_config_path
 from ..models.panel import MXBIPanelConfig
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY, rows_of
 from ..models.subject import Subject
 from ..scene import SceneManager

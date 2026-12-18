@@ -88,6 +88,15 @@ def _log_tail(log_file: Path, max_bytes: int) -> str | None:
     return "\n".join(reversed(entries))
 
 
+def _data_places(session: Session) -> str:
+    if session.start_at is None:
+        return "(none, the session did not start)"
+    return (
+        f"{session.absolute_data_path}\n"
+        f"{session.data_root}/<animal>/{session.data_path}"
+    )
+
+
 def build_crash_report(
     exc: BaseException,
     session: Session,
@@ -112,8 +121,7 @@ def build_crash_report(
         f"{str(exc) or '(no message)'}\n"
         f"\nTraceback:\n{traceback_text.rstrip()}\n"
         f"\nSession:\n{_session_context(session)}\n"
-        f"\nData, kept on the device and not uploaded:\n{session.absolute_data_path}\n"
-        f"{session.data_root}/<animal>/{session.data_path}\n"
+        f"\nData, kept on the device and not uploaded:\n{_data_places(session)}\n"
         f"\nEnvironment:\n{_environment_summary()}\n"
     )
 

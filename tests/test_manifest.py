@@ -13,7 +13,7 @@ from mxbiflow.cogsoma import print_manifest
 from mxbiflow.cogsoma.dto.remote import CogsomaConfig
 from mxbiflow.core.path import set_base_path
 from mxbiflow.driver import MXBIModel
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import (
     StageConfig,
     StageLevel,

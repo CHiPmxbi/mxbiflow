@@ -11,11 +11,10 @@ class FilesByAssetTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.session = make_session()
-        self.session.start(Path(directory.name) / "data")
+        self.session = make_session(data_root=Path(directory.name) / "data")
+        self.session.start()
 
     def write(self, path: Path) -> Path:
-        assert self.session.data_root is not None
         file = self.session.data_root / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b"x")
@@ -34,7 +33,6 @@ class FilesByAssetTests(unittest.TestCase):
             [self.session.snapshot_path, stage / "result.jsonl", photos],
         )
 
-        assert self.session.data_root is not None
         self.assertEqual(
             files,
             {

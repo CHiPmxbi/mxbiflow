@@ -16,7 +16,7 @@ from ..core.path import get_database_path, get_run_config_path
 from ..driver import MXBIModel
 from ..driver.audioplayer.frequency_response_table import FrequencyResponseTable
 from ..models.database import MXBIDatabase
-from ..models.session import SessionConfig
+from ..models.session_config import SessionConfig
 from .components.animal import AnimalOption
 
 

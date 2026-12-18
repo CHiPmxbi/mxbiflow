@@ -17,6 +17,7 @@ from mxbiflow.infra.post_processing import (
     accuracy,
     summarize,
 )
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.trial import TrialMark
 
 
@@ -31,9 +32,7 @@ def _summary(animals: list[AnimalSummary]) -> SessionSummary:
 
 
 def _session() -> Mock:
-    session = Mock(experimenter="Alice", note="Calibration complete")
-    session.reward_type.value = "agum_one_fifth"
-    return session
+    return Mock(config=SessionConfig(experimenter="Alice", note="Calibration complete"))
 
 
 class SummarizeTests(unittest.TestCase):

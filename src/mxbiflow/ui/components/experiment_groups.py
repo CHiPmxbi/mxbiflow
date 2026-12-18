@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...models.session import MAX_FPS_LIMIT, RewardEnum, SessionConfig
+from ...models.session_config import MAX_FPS_LIMIT, RewardEnum, SessionConfig
 from ...models.subject import Subject
 from .animal import AnimalCard, AnimalOption
 

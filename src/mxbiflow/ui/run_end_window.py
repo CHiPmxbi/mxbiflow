@@ -162,7 +162,7 @@ def open_run_end_window(
         summary,
         steps=steps,
         size=(screen.width, screen.height),
-        fullscreen=game.session.fullscreen,
+        fullscreen=game.session.config.fullscreen,
     )
 
 

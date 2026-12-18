@@ -100,6 +100,4 @@ class Camera:
         progress = self._progress
         with progress.step(EXPORT_VIDEO):
             directory = self._game.session.absolute_data_path
-            if directory is None:
-                raise RuntimeError("the session was never started")
             export_with_progress(video, directory / "camera", progress)

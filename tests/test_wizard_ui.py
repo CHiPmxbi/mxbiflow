@@ -16,7 +16,7 @@ from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel
 from mxbiflow.models.database import MXBIDatabase
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
 from mxbiflow.ui.application import require_application
 from mxbiflow.ui.experiment_panel import ExperimentPanel

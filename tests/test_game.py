@@ -7,14 +7,15 @@ from unittest.mock import Mock
 
 import pygame
 from pygame import Event, Surface
+from sessions import session_of
 
-from mxbiflow.bootstrap import init_session
-from mxbiflow.core.path import get_run_config_path, set_base_path
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_data_dir_path, get_run_config_path, set_base_path
 from mxbiflow.driver import MXBI, MXBIModel
 from mxbiflow.driver.screen import Screen
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.gameloop.game import Game
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import Scene, SceneManager
 
 
@@ -45,7 +46,12 @@ class GameTests(unittest.TestCase):
         set_base_path(Path(directory.name))
         self.rewarder = Mock()
         self.detector = Mock()
-        self.session = init_session(SessionConfig(), MXBIModel())
+        self.configuration = Configuration(
+            session=SessionConfig(), hardware=MXBIModel()
+        )
+        self.session = session_of(
+            self.configuration.session, data_root=get_data_dir_path()
+        )
 
     def game(self, scene: type[Scene] = Waiting) -> Game:
         scenes = SceneManager()
@@ -57,7 +63,13 @@ class GameTests(unittest.TestCase):
             detectors={0: self.detector},
             eyetrackers={},
         )
-        return Game(self.session, scenes, DetectorBridge(self.detector, {}), mxbi)
+        return Game(
+            self.configuration,
+            self.session,
+            scenes,
+            DetectorBridge(self.detector, {}),
+            mxbi,
+        )
 
     def assert_closed(self) -> None:
         self.rewarder.close.assert_called_once_with()

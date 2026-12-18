@@ -23,7 +23,7 @@ from mxbiflow.driver.detector import (
     RFIDContinuousDetectorModel,
 )
 from mxbiflow.driver.screen import Screen
-from mxbiflow.models.session import SessionConfig
+from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.ui import mxbi_panel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
