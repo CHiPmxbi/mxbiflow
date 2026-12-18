@@ -8,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread, current_thread, main_thread
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -32,11 +31,11 @@ from mxbiflow.cogsoma.dto.remote import (
     OperatorIdentity,
     RecordRef,
 )
+from mxbiflow.cogsoma.finish_steps import FinishSteps
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
     DataLogger,
 )
-from mxbiflow.infra.progress import Progress
 from mxbiflow.models.session import Session
 from mxbiflow.utils.logger import logger
 
@@ -151,14 +150,14 @@ class CogMatrixTests(unittest.TestCase):
         set_base_path(self.root)
         self.state = get_cogmatrix_state_path()
         self.fake = FakeCogMatrix()
-        self.steps = Progress()
+        self.finish_steps = FinishSteps()
+        self.steps = self.finish_steps.progress
         self.patch("code_version", return_value=CODE)
         requests = patch(
             "httpx.HTTPTransport.handle_request", side_effect=self.fake.handle
         )
         requests.start()
         self.addCleanup(requests.stop)
-        self.patch("finish_steps", return_value=SimpleNamespace(progress=self.steps))
         self.notify = self.patch("notify")
         waits = stamina.set_testing(True, attempts=10, cap=True)
         waits.__enter__()
@@ -184,7 +183,7 @@ class CogMatrixTests(unittest.TestCase):
         session = make_session(id=UUID(SUBJECT))
         session.state.session_id = number
         session.start(self.root / "data")
-        cogmatrix = CogMatrix(session, CONFIG, title=TITLE)
+        cogmatrix = CogMatrix(session, CONFIG, steps=self.finish_steps, title=TITLE)
         self.addCleanup(self.die, cogmatrix)
         return session, cogmatrix
 
@@ -505,7 +504,8 @@ class CogMatrixTests(unittest.TestCase):
         session, cogmatrix = self.start()
         DataLogger(session, animal="animal-1", stage="s", name="result").save({"t": 1})
         session.end()
-        cogmatrix.abort()
+        with self.assertRaises(RuntimeError), cogmatrix:
+            raise RuntimeError("crash")
 
         # Its list stays open, so CogMatrix does not take the data as complete.
         self.assertEqual(self.names(), ["create", "files", "end"])
@@ -518,7 +518,8 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.offline = True
         session, cogmatrix = self.start()
         session.end()
-        cogmatrix.abort()
+        with self.assertRaises(RuntimeError), cogmatrix:
+            raise RuntimeError("crash")
         self.fake.offline = False
 
         self.upload()

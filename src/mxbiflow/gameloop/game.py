@@ -1,5 +1,4 @@
 import signal
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -74,8 +73,6 @@ class Game:
         )
         self._commands = CommandRegistry([*builtins, *scene_manager.commands.commands])
         self._remote_control: RemoteControl | None = None
-        self._on_start: list[Callable[[], None]] = []
-        self._on_end: list[Callable[[], None]] = []
 
         self._mxbiflow = MXBIFlow(self._session, self._mxbi)
 
@@ -121,14 +118,6 @@ class Game:
         """Poll ``remote_control`` once per frame, and close it when the run quits."""
         self._remote_control = remote_control
 
-    def on_start(self, callback: Callable[[], None]) -> None:
-        """Call ``callback`` when :meth:`play` starts, before the first frame."""
-        self._on_start.append(callback)
-
-    def on_end(self, callback: Callable[[], None]) -> None:
-        """Call ``callback`` when :meth:`play` has closed its window; not after a crash."""
-        self._on_end.append(callback)
-
     def play(self) -> None:
         """Run the experiment until it quits.
 
@@ -138,11 +127,8 @@ class Game:
         after the run with the subjects' progress: a next start by hand begins there. A
         crashed run leaves the first.
         """
-        self._scene_manager.check_start()
         signal.signal(signal.SIGTERM, lambda *_: self.request_quit())
         self._save_configuration()
-        for callback in self._on_start:
-            callback()
         while self._running:
             dt = self._clock.tick(self._session.max_fps) / 1000.0
 
@@ -175,8 +161,6 @@ class Game:
 
         self.quit()
         self._save_configuration()
-        for callback in self._on_end:
-            callback()
 
     def _save_configuration(self) -> None:
         configuration = Configuration(

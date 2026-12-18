@@ -103,22 +103,26 @@ def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
 
     # Prepare
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
-    cogmote = Cogmote(game, cogsoma_config.cogmote)
-    cogmatrix = CogMatrix(
-        game.session,
-        cogsoma_config.cogmatrix,
-        title=f"{cogmote.device_name} session {game.session.session_id}",
-    )
-    camera = Camera(game, cogsoma_config.camera)
+    with (
+        Cogmote(game, cogsoma_config.cogmote) as cogmote,
+        CogMatrix(
+            game.session,
+            cogsoma_config.cogmatrix,
+            steps=cogmote.steps,
+            title=f"{cogmote.device_name} session {game.session.session_id}",
+        ) as cogmatrix,
+        Camera(game, cogsoma_config.camera, steps=cogmote.steps) as camera,
+    ):
+        # Run
+        cogmote.started()  # systemd: the run started
+        game.play()
 
-    # Run
-    game.play()
-
-    # Finish
-    show_finish_progress(game)  # optional: cogmote shows it too
-    video = camera.stop()
-    cogmote.finish()
-    cogmatrix.finish(files_to_upload(game.session), video)
+        # Finish
+        cogmote.finishing()  # cogmote: the summary and the steps after the run
+        show_finish_progress(game, cogmote.steps)  # optional: cogmote shows it too
+        video = camera.stop()
+        cogmote.finish()
+        cogmatrix.finish(files_to_upload(game.session), video)
 
 
 if __name__ == "__main__":
@@ -158,17 +162,20 @@ this machine alone, and `python -m mxbiflow.cogsoma` is the same with cogmote.
 
 `init_gameloop` checks the configuration against the hardware and the registered
 stages (`mxbiflow.validation`) before it opens anything, then starts the session.
-A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`. When
-`main` does not open `Cogmote` in the latter, the game loop refuses to play rather than
-run unseen.
+A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`, which
+`main` runs with `Cogmote`.
 
-`@report_failures` handles a run that does not start
-(`mxbiflow.errors.RunRefused`, exit status 1) and a crash, which it raises again. A
-`main` that opened `Cogmote` or `CogMatrix` and returns without its `finish()` is a
-crash too. It
-tells systemd and cogmote the reason, ends the CogMatrix session as `aborted` and
-shows the device as failed. Nothing is uploaded or written back: the data stays on
-the rig, where a person decides whether it is worth keeping.
+`main` opens the services in one `with` statement. When its block ends with an error,
+each service cleans up after itself, the last opened first: `Camera` stops and exports
+the recording, `CogMatrix` ends the session as `aborted`, and `Cogmote` ends the session,
+shows the device as failed and sends a crash report. A block that ends without the
+service's `finish()` is a crash too. Nothing is uploaded or written back: the data stays
+on the rig, where a person decides whether it is worth keeping.
+
+`@report_failures` then tells the outside: a run that does not start
+(`mxbiflow.errors.RunRefused`) is logged, its reason goes to systemd and, for a run
+cogmote started (with `--config`), to the device's subscribers, and it exits with
+status 1; a crash is logged, its reason goes to systemd, and it is raised again.
 
 ### Local run
 
@@ -593,7 +600,7 @@ timespan that would exceed 3 GiB is split, because MediaMTX corrupts MP4 files o
 animal, `stage@level`, result). They upload to the session after its results as
 `camera-<start>.mp4` and `.vtt`, and the segments are deleted once CogMatrix has them.
 An experiment that does not record in CogMatrix calls `camera.export(video)`
-instead, and a crashed run does the same: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
+instead, and a crashed run's `Camera` does the same when its `with` block ends: the exports stay on the rig in `<data root>/<date>/<session>/camera/`, for a quick look over
 SSH, and MediaMTX's retention removes the segments.
 A cue's time is the trial time minus the capture of the file's first frame: its
 start minus `capture_latency_ms`, the delay from the camera to MediaMTX,
@@ -606,6 +613,7 @@ off, shows in the run end steps and keeps the segments; the upload command expor
 
 ## Run end
 
+`cogmote.finishing()`, right after `game.play()`, shows the run ending in cogmote. Then
 `main` finishes each service it opened, in the order it wants; what that takes is the
 service's own business:
 
@@ -616,17 +624,19 @@ service's own business:
 
 Finish cogmote first: the subjects' progress is then safe before a long upload. Each
 call returns once its steps are done, without a confirm step (cagelab/cogmote#424), and
-a failed step does not stop the next ones. Both show as one run end, which `Cogmote`
-opens when the game ends and which closes when `main` returns:
+a failed step does not stop the next ones. Both show as one run end, `cogmote.steps`,
+which `main` gives to the other services when it opens them; it opens with
+`cogmote.finishing()` and closes when the `with` block of `Cogmote` ends:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
 - the steps of every service go to the device status as `steps`, with
   `state: finishing`, then `failed` when a step failed, else `idle`;
 
-cogmote shows both. `show_finish_progress(game)`, called before the first `finish`, also
-shows them on the rig's own screen until `main` returns, and 15 seconds longer. Without
-it the rig shows nothing after the game, and `main` returns as soon as the steps are done.
+cogmote shows both. `show_finish_progress(game, cogmote.steps)`, called before the first
+`finish`, also shows them on the rig's own screen until the `with` block ends, and 15
+seconds longer. Without it the rig shows nothing after the game, and the block ends as
+soon as the steps are done.
 
 After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
 to close it and one to stop the countdown. The screen of `show_finish_progress` has

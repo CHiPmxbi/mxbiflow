@@ -84,14 +84,16 @@ def _run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
     experiment_config = config.experiment_config
     cogsoma_config = config.cogsoma_config
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
-    cogmote = Cogmote(game, cogsoma_config.cogmote)
-    camera = Camera(game, cogsoma_config.camera)
-
-    game.play()
-
-    video = camera.stop()
-    cogmote.finish()
-    camera.export(video)
+    with (
+        Cogmote(game, cogsoma_config.cogmote) as cogmote,
+        Camera(game, cogsoma_config.camera, steps=cogmote.steps) as camera,
+    ):
+        cogmote.started()
+        game.play()
+        cogmote.finishing()
+        video = camera.stop()
+        cogmote.finish()
+        camera.export(video)
 
 
 def main(argv: list[str] | None = None) -> None:

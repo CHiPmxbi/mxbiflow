@@ -1,15 +1,17 @@
-"""The rig camera, as an experiment's ``main`` uses it."""
+"""The rig camera, as an experiment's ``main`` uses it, in a ``with`` statement."""
 
 from datetime import timedelta
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 from ...errors import RunRefused
 from ...gameloop.game import Game
 from ...infra.progress import Progress, Step
 from ...models.trial import TrialMark
-from ..active_run import active_run
+from ...utils.logger import logger
 from ..dto.remote import CameraConfig
-from ..finish_steps import finish_steps
+from ..finish_steps import FinishSteps
 from .captions import Caption
 from .export import export_video
 from .mediamtx import CameraRecording, CameraStartError, CameraVideo
@@ -41,12 +43,18 @@ def trial_caption(trial: TrialMark) -> Caption:
 class Camera:
     """Records the run ``game`` is about to play; without a ``config`` it does nothing.
 
-    Raises :class:`~mxbiflow.errors.RunRefused` when MediaMTX cannot record.
+    The export is one of ``steps`` after the run. When the ``with`` block ends while it
+    still records, as after an error, the recording is stopped and exported into the
+    run's data directory. Raises :class:`~mxbiflow.errors.RunRefused` when MediaMTX cannot
+    record.
     """
 
-    def __init__(self, game: Game, config: CameraConfig | None) -> None:
+    def __init__(
+        self, game: Game, config: CameraConfig | None, *, steps: FinishSteps
+    ) -> None:
         self._game = game
         self._config = config
+        self._progress = steps.progress
         self._recording: CameraRecording | None = None
         if config is not None:
             recording = CameraRecording()
@@ -55,7 +63,22 @@ class Camera:
             except CameraStartError as error:
                 raise RunRefused(str(error)) from error
             self._recording = recording
-        active_run().camera = self
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        if self._recording is None:
+            return
+        try:
+            self.export(self.stop())
+        except Exception:  # noqa: BLE001 - never mask the error that ended the block
+            logger.exception("cannot keep the camera recording")
 
     def stop(self) -> CameraVideo | None:
         """Stop recording and return the video, ``None`` when there is none."""
@@ -75,7 +98,7 @@ class Camera:
         """
         if video is None:
             return
-        progress = finish_steps().progress
+        progress = self._progress
         with progress.step(EXPORT_VIDEO):
             directory = self._game.session.absolute_data_path
             if directory is None:
