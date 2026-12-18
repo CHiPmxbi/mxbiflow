@@ -33,7 +33,7 @@ check is noted below.
 |:--|:--|:--|:--|:--|
 | Manifest | rig → cogmote | written by the deploy, pushed by `POST /api/sync` | `ExperimentManifest` | `experiments/framework.ts` |
 | Run configuration | cogmote → rig | file named by `--config` | `RemoteSessionConfig` | `mxbi/run-configuration.ts` |
-| Rig configuration | both | `GET`/`PUT /rig` | `RemoteSessionConfig` | `http/rig.ts` |
+| Operator configuration | both | `GET`/`PUT /operator/config` | `RemoteSessionConfig` | `http/operator-config.ts` |
 | Operator | both | `POST /operator/sign-in`, `GET`/`DELETE /operator` | pymoteGO `Operator` | |
 | Device status | rig → cogmote | `PATCH /status` | pymoteGO `StatusPatch`, `Step` | `lib/devices.ts` `TaskStatus` |
 | Trials | rig → cogmote | broadcast `trials` | `TrialEvent` | `lib/trial-overlay.ts` |
@@ -74,7 +74,7 @@ cogmote saves it: the experiment is the only place that decides.
 
 **Rig panels.** Started by hand, without `--config`, `main` shows the panels. When the
 operator signs in with CogID through cogmoteGO, the panels load the device's
-configuration with `GET /rig` and save it with `PUT /rig {revision, session, hardware}`;
+configuration with `GET /operator/config` and save it with `PUT /operator/config {revision, session, hardware}`;
 signed out, they edit the experiment's own files. A save with an old `revision` is refused with
 `revision_stale`; one while a run is active with `run_active`. The panels offer the
 configuration's subjects and, when the configuration names CogMatrix, the subjects

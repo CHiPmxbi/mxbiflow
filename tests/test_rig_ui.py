@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
 from cogmatrix import DeviceAPIError, DeviceSubject, DeviceSubjectIdentifier
-from pymotego import OperatorAuth, RigConfig
+from pymotego import OperatorAuth, OperatorConfig
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
@@ -50,7 +50,7 @@ def subject(id: str, name: str, tag: str, stage: str, level: int) -> dict[str, A
     }
 
 
-def rig_answer() -> dict[str, Any]:
+def operator_config_answer() -> dict[str, Any]:
     return {
         "revision": "r1",
         "experiment": "task",
@@ -133,7 +133,7 @@ class FakeCogmoteGO:
 
     def __init__(self) -> None:
         self.operator: dict[str, Any] = {"state": "signed_out"}
-        self.config = rig_answer()
+        self.config = operator_config_answer()
         self.save_refusal: httpx.Response | None = None
         self.saved: list[dict[str, Any]] = []
         self.signed_out = 0
@@ -153,9 +153,9 @@ class FakeCogmoteGO:
                 self.signed_out += 1
                 self.operator = {"state": "signed_out"}
                 return httpx.Response(204)
-            case "GET", "/rig":
+            case "GET", "/operator/config":
                 return httpx.Response(200, json=self.config)
-            case "PUT", "/rig":
+            case "PUT", "/operator/config":
                 if self.save_refusal is not None:
                     return self.save_refusal
                 return self._save(json.loads(request.content))
@@ -202,11 +202,11 @@ class Panels(unittest.TestCase):
         self.fake = FakeCogmoteGO()
         cogmotego = httpx.MockTransport(self.fake.handle)
         self.auth = OperatorAuth(transport=cogmotego)
-        self.rig_config = RigConfig(transport=cogmotego)
+        self.operator_config = OperatorConfig(transport=cogmotego)
         self.scene_manager = Mock(stage_level_tables=TABLES)
 
     def rig(self) -> CogmoteRig:
-        return CogmoteRig(self.auth, self.rig_config)
+        return CogmoteRig(self.auth, self.operator_config)
 
     def experiment_panel(self, rig: CogmoteRig) -> ExperimentPanel:
         panel = ExperimentPanel(self.scene_manager, rig)
@@ -250,7 +250,7 @@ class SignInTests(Panels):
 
         cogmotego = httpx.MockTransport(refuse)
         rig = CogmoteRig(
-            OperatorAuth(transport=cogmotego), RigConfig(transport=cogmotego)
+            OperatorAuth(transport=cogmotego), OperatorConfig(transport=cogmotego)
         )
 
         self.assertFalse(rig.signed_in)
@@ -350,7 +350,9 @@ class ConnectedPanelTests(Panels):
             body["session"],
             SessionConfig.model_validate(
                 {
-                    **rig_answer()["configuration"]["experiment_config"]["session"],
+                    **operator_config_answer()["configuration"]["experiment_config"][
+                        "session"
+                    ],
                     "experimenter": "Ada",
                     "default_scene": "idle",
                     "fault_fallback": "idle",
