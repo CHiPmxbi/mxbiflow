@@ -40,7 +40,7 @@ check is noted below.
 | Table hint | rig → cogmote | broadcast `trials.schema` | `SchemaHint` | `lib/record-columns.ts` |
 | Run summary | rig → cogmote | broadcast `run-summary` | `SessionSummary` | `lib/run-end.ts` |
 | Commands | cogmote → rig | command proxy `mxbiflow` | `RemoteCommand` | rendered from the schema |
-| Updated session | rig → cogmote | `PUT /run/session` | `SessionConfig`, sent with pymoteGO `Run` | `http/run-session.ts` |
+| Updated session | rig → cogmote | `PUT /run/config` | `SessionConfig`, sent with pymoteGO `Run` | `http/run-session.ts` |
 | Session report | rig → cogmote | `POST /reports` | pymoteGO report blocks | report page |
 | Notifications | rig → cogmote | `POST /notifications` | plain text | |
 
@@ -137,7 +137,7 @@ failed, else `idle`. The steps stay until the next run starts.
 
 **Updated session.** `cogmote.finish()` sends the run's whole `session` back, with each
 subject's `config` where its next run starts:
-`PUT /run/session {configuration_id, revision, session}`, both IDs from
+`PUT /run/config {configuration_id, revision, session}`, the first two from
 `cogsoma_config.cogmote` of the run file. cogmoteGO passes `session` on unread; only
 cogmote reads it. cogmote refuses with 409 when the configuration is no longer the
 device's current one, or (`revision_stale`) when it changed since the run started, which
