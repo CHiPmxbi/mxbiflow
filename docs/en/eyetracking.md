@@ -15,7 +15,7 @@ tracker is the private `mxbiflow-mx-eye` package: an experiment that uses it dep
 ## Data flow
 
 ```
-Backend reader thread (mx-eye plugin)     Game.play() frame (60 Hz)
+Backend reader thread (mx-eye plugin)     Game.play() frame
   MxEye.read(timeout=poll_timeout)   ┌─ pygame events  → scene_manager.handle_event
   → keep the latest fresh sample     ├─ scene_manager.update(dt) → Scene.update(dt_s)
                                      ├─ aplayer.update / scheduler.update

@@ -92,24 +92,24 @@ uv run main.py
 
 ## 文档
 
-以下页面和 API 参考都在 <https://mxbiflow-docs.cogsoma.org/zh/>，目前大多只有英文版。运行 `uv run --only-group docs python scripts/build_docs.py` 会把站点构建到 `site/`。
+以下页面和 API 参考都在 <https://mxbiflow-docs.cogsoma.org/zh/>。运行 `uv run --only-group docs python scripts/build_docs.py` 会把站点构建到 `site/`。
 
 编写实验：
 
 - [编写阶段](docs/zh/stages.md)：配置、等级和上报 trial 结果
 - [编写 `main`](docs/zh/main.md)：配置从哪里来、使用哪些服务、实验结束时做什么
-- [眼动追踪](docs/en/eyetracking.md)
-- [日志](docs/en/logging.md)
+- [眼动追踪](docs/zh/eyetracking.md)
+- [日志](docs/zh/logging.md)
 
 运行实验：
 
-- [本地运行](docs/en/local-run.md)：设备上的各个文件
-- [配置](docs/en/configuration.md)：session、动物和硬件
+- [本地运行](docs/zh/local-run.md)：设备上的各个文件
+- [配置](docs/zh/configuration.md)：session、动物和硬件
 - [键盘快捷键](docs/zh/shortcuts.md)
 
 配合 cogmote 和 CogMatrix：
 
-- [部署](docs/en/deploy.md)：默认命令、manifest 和 systemd 服务
-- [远程控制](docs/en/remote-control.md)：内置命令，以及添加自己的命令
-- [CogMatrix session](docs/en/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
-- [与 cogmote 交换的数据](docs/en/cogmote.md)
+- [部署](docs/zh/deploy.md)：默认命令、manifest 和 systemd 服务
+- [远程控制](docs/zh/remote-control.md)：内置命令，以及添加自己的命令
+- [CogMatrix session](docs/zh/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
+- [与 cogmote 交换的数据](docs/zh/cogmote.md)
