@@ -5,6 +5,13 @@ backends come from plugins (below); mxbiflow ships only the mock tracker. A
 real backend owns a background reader thread; the game loop never blocks on
 the tracker.
 
+## Configuration
+
+The optional `eyetrackers` list of the hardware configuration names the trackers, for
+example `{"type": "mock", "id": 0, "enabled": true}`. A scene reads the tracker through
+`self._mxbiflow.mxbi.eyetracker`, which is `None` when none is configured. The mx-eye
+tracker is the private `mxbiflow-mx-eye` package: an experiment that uses it depends on it.
+
 ## Data flow
 
 ```
