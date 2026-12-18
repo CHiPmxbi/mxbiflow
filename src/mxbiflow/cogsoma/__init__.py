@@ -8,7 +8,6 @@ from .cogmatrix.service import CogMatrix
 from .cogmote.service import Cogmote
 from .dto.remote import RemoteSessionConfig
 from .failures import report_failures
-from .finish_steps import show_finish_progress
 from .start import load_config, parse_flags, print_manifest
 
 __all__ = [
@@ -20,5 +19,4 @@ __all__ = [
     "parse_flags",
     "print_manifest",
     "report_failures",
-    "show_finish_progress",
 ]

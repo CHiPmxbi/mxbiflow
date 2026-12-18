@@ -20,11 +20,10 @@ from ...core.path import get_base_path
 from ...errors import RunRefused
 from ...gameloop.game import Game
 from ...infra.post_processing import summarize
-from ...infra.progress import Step
+from ...infra.progress import Progress, Step
 from ...models.session import Session
 from ...utils.logger import logger
 from ..dto.remote import CogmoteConfig
-from ..finish_steps import FinishSteps
 from ..local_database import update_local_database
 from ..manifest import experiment_name
 from ..systemd import notify_ready
@@ -46,15 +45,15 @@ class Cogmote:
     Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the run
     start. The run's animals and experimenter go to the rig's ``db.json``.
 
-    :attr:`steps` are the steps after the run, which ``main`` gives to the other
-    services it opens.
+    ``progress`` holds the steps after the run, of every service ``main`` gives it to;
+    cogmote shows them from :meth:`finishing` on.
     """
 
-    def __init__(self, game: Game, config: CogmoteConfig) -> None:
+    def __init__(self, game: Game, config: CogmoteConfig, progress: Progress) -> None:
         self._game = game
         self._config = config
+        self._progress = progress
         self._finished = False
-        self.steps = FinishSteps()
         self._reporter: StatusReporter | None = None
         # pymoteGO logs the connection of the command proxy: into the same log, as far
         # as ours.
@@ -104,7 +103,6 @@ class Cogmote:
         if error is not None:
             self._fail(error)
             return
-        self.steps.close_window(count_down=True)
         self._report_steps().close()
 
     def started(self) -> None:
@@ -113,14 +111,14 @@ class Cogmote:
 
     def finishing(self) -> None:
         """Show the device finishing, with the run's summary and, from now on, every
-        change of :attr:`steps`; call it right after ``game.play()``."""
+        change of the steps after the run; call it right after ``game.play()``."""
         mxbiflow = self._game.mxbiflow
         self._status.publish_summary(summarize(mxbiflow.session, mxbiflow.trials))
         self._report_steps()
 
     def _report_steps(self) -> StatusReporter:
         if self._reporter is None:
-            self._reporter = StatusReporter(self.steps.progress)
+            self._reporter = StatusReporter(self._progress)
         return self._reporter
 
     def _fail(self, error: BaseException) -> None:
@@ -130,8 +128,7 @@ class Cogmote:
         else:
             send_crash_report(error, self.session, device_name=self.device_name)
             reason = "the run crashed; see the crash report"
-        self.steps.close_window(count_down=False)
-        progress = self.steps.progress
+        progress = self._progress
         progress.add([RUN])
         progress.fail([RUN], reason)
         try:
@@ -150,7 +147,7 @@ class Cogmote:
         """
         if self._reporter is None:
             raise RuntimeError("call cogmote.finishing() before cogmote.finish()")
-        progress = self.steps.progress
+        progress = self._progress
         with progress.step(WRITE_BACK):
             self._write_back()
         if self._config.send_report:

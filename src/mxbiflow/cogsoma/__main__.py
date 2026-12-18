@@ -6,6 +6,7 @@ from cyclopts import App, Parameter
 
 from .. import init_gameloop, set_base_path
 from ..core.configuration import Configuration
+from ..infra.progress import Progress
 from ..scene import SceneManager
 from ..ui.run_end_window import show_summary
 from ..utils.logger import setup_logging
@@ -84,9 +85,10 @@ def _run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
     experiment_config = config.experiment_config
     cogsoma_config = config.cogsoma_config
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
+    progress = Progress()
     with (
-        Cogmote(game, cogsoma_config.cogmote) as cogmote,
-        Camera(game, cogsoma_config.camera, steps=cogmote.steps) as camera,
+        Cogmote(game, cogsoma_config.cogmote, progress) as cogmote,
+        Camera(game, cogsoma_config.camera, progress) as camera,
     ):
         cogmote.started()
         game.play()

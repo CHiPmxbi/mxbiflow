@@ -31,11 +31,11 @@ from mxbiflow.cogsoma.dto.remote import (
     OperatorIdentity,
     RecordRef,
 )
-from mxbiflow.cogsoma.finish_steps import FinishSteps
 from mxbiflow.core.path import set_base_path
 from mxbiflow.infra.data_logger import (
     DataLogger,
 )
+from mxbiflow.infra.progress import Progress
 from mxbiflow.models.session import Session
 from mxbiflow.utils.logger import logger
 
@@ -150,8 +150,7 @@ class CogMatrixTests(unittest.TestCase):
         set_base_path(self.root)
         self.state = get_cogmatrix_state_path()
         self.fake = FakeCogMatrix()
-        self.finish_steps = FinishSteps()
-        self.steps = self.finish_steps.progress
+        self.steps = Progress()
         self.patch("code_version", return_value=CODE)
         requests = patch(
             "httpx.HTTPTransport.handle_request", side_effect=self.fake.handle
@@ -183,7 +182,7 @@ class CogMatrixTests(unittest.TestCase):
         session = make_session(id=UUID(SUBJECT))
         session.state.session_id = number
         session.start(self.root / "data")
-        cogmatrix = CogMatrix(session, CONFIG, steps=self.finish_steps, title=TITLE)
+        cogmatrix = CogMatrix(session, CONFIG, self.steps, title=TITLE)
         self.addCleanup(self.die, cogmatrix)
         return session, cogmatrix
 

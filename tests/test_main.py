@@ -22,11 +22,9 @@ from mxbiflow.cogsoma import (
     CogMatrix,
     Cogmote,
     failures,
-    finish_steps,
     load_config,
     parse_flags,
     report_failures,
-    show_finish_progress,
     start,
 )
 from mxbiflow.cogsoma import (
@@ -60,6 +58,8 @@ from mxbiflow.infra.progress import Progress, StepProgress
 from mxbiflow.models.session import SessionConfig
 from mxbiflow.models.trial import TrialMark
 from mxbiflow.scene import SceneManager
+from mxbiflow.ui import run_end_window
+from mxbiflow.ui.run_end_window import FinishWindow
 from mxbiflow.validation import UnfitConfigError
 
 PROTOCOL = UUID(int=1)
@@ -163,7 +163,7 @@ class MainTests(unittest.TestCase):
             cogmatrix_service,
             cogmote_service,
             failures,
-            finish_steps,
+            run_end_window,
             start,
         ):
             for name, mock in self.mocks.items():
@@ -221,37 +221,41 @@ class MainTests(unittest.TestCase):
             game = self.init_gameloop(
                 self.scenes, experiment_config.session, experiment_config.hardware
             )
+            progress = Progress()
             with ExitStack() as services:
-                cogmote = services.enter_context(Cogmote(game, cogsoma_config.cogmote))
+                cogmote = services.enter_context(
+                    Cogmote(game, cogsoma_config.cogmote, progress)
+                )
                 cogmatrix = None
                 if records:
                     cogmatrix = services.enter_context(
                         CogMatrix(
                             game.session,
                             cogsoma_config.cogmatrix,
-                            steps=cogmote.steps,
+                            progress,
                             title="rig-3 session 7",
                         )
                     )
                 camera = services.enter_context(
-                    Camera(game, cogsoma_config.camera, steps=cogmote.steps)
+                    Camera(game, cogsoma_config.camera, progress)
                 )
 
                 cogmote.started()
                 game.play()
 
                 cogmote.finishing()
-                if shows_progress:
-                    show_finish_progress(game, cogmote.steps)
-                video = camera.stop()
-                if not finishes:
-                    return
-                cogmote.finish()
-                if cogmatrix is None:
-                    camera.export(video)
-                elif finishes_cogmatrix:
-                    cogmatrix.finish([SNAPSHOT], video)
-                after()
+                with ExitStack() as window:
+                    if shows_progress:
+                        window.enter_context(FinishWindow(game, progress))
+                    video = camera.stop()
+                    if not finishes:
+                        return
+                    cogmote.finish()
+                    if cogmatrix is None:
+                        camera.export(video)
+                    elif finishes_cogmatrix:
+                        cogmatrix.finish([SNAPSHOT], video)
+                    after()
 
         # cogmoteGO starts a run with --config.
         argv = (
@@ -659,6 +663,9 @@ class CrashedRunTests(MainTests):
         self.assert_ended(ExperimentSessionStatus.completed)
         self.assertEqual(self.step_names()[-1], "run")
         self.reporter.close.assert_called_once_with()
+        # The window closes at once, without the countdown.
+        self.window.count_down.assert_not_called()
+        self.window.close.assert_called_once_with()
 
     def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
         self.crash(KeyboardInterrupt())

@@ -27,13 +27,13 @@ from cogmatrix.git import code_version
 from cogmatrix.pending_session import PendingSession, SessionRecord
 
 from ...core.path import get_base_path
+from ...infra.progress import Progress
 from ...models.session import Session
 from ...utils.logger import logger
 from ..camera.mediamtx import CameraVideo
 from ..camera.service import EXPORT_VIDEO
 from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
-from ..finish_steps import FinishSteps
 from ..notify import notify
 from ..subject_ids import subject_ids
 from .assets import files_by_asset
@@ -53,7 +53,8 @@ SUBJECT_CONFIGS_ASSET = "subject-configs.json"
 
 
 class CogMatrix:
-    """Records the run of ``session`` in CogMatrix, with ``steps`` after the run.
+    """Records the run of ``session`` in CogMatrix; its steps after the run go into
+    ``progress``.
 
     A run that crashed uploads nothing: its session ends as aborted and its data stays
     on the rig.
@@ -66,12 +67,12 @@ class CogMatrix:
         self,
         session: Session,
         config: CogMatrixConfig,
+        progress: Progress,
         *,
-        steps: FinishSteps,
         title: str,
     ) -> None:
         self._session = session
-        self._progress = steps.progress
+        self._progress = progress
         self._finished = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)

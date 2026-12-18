@@ -1,8 +1,10 @@
 """The window shown on the rig after a run: the summary and the steps.
 
 It replaces the game loop's window, is drawn again when a step changes and stays a
-little longer once they are done. It ignores input, since an animal may touch it; only
-:func:`show_summary` has buttons, to close it and to stop the countdown.
+little longer once they are done. :class:`FinishWindow` shows it while the steps after
+a run started by cogmote are done, and ignores input, since an animal may touch it;
+:func:`show_summary` shows it after a local run, with buttons to close it and to stop the
+countdown.
 
 The layout is made for a 1024x600 screen and scales to others. Its font is the bundled
 DejaVu Sans (``fonts/``, its licence alongside).
@@ -14,12 +16,14 @@ from datetime import datetime
 from enum import Enum
 from functools import cache
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 import pygame
 
 from ..gameloop.game import Game
 from ..infra.post_processing import AnimalSummary, SessionSummary, summarize
-from ..infra.progress import StepProgress
+from ..infra.progress import Progress, StepProgress
 from ..utils.logger import logger
 
 _FPS = 10
@@ -160,6 +164,44 @@ def open_run_end_window(
         size=(screen.width, screen.height),
         fullscreen=game.session.fullscreen,
     )
+
+
+class FinishWindow:
+    """Shows the run's summary and ``progress`` on the rig's own screen in its ``with``
+    block, which does the steps after the run.
+
+    When the block ends without an error the window shows the outcome 15 seconds longer,
+    else it closes at once. cogmote shows the same steps without it.
+    """
+
+    def __init__(self, game: Game, progress: Progress) -> None:
+        self._game = game
+        self._progress = progress
+        self._window: RunEndWindow | None = None
+
+    def __enter__(self) -> Self:
+        mxbiflow = self._game.mxbiflow
+        progress = self._progress
+        self._window = open_run_end_window(
+            self._game,
+            summarize(mxbiflow.session, mxbiflow.trials),
+            steps=lambda: progress.steps,
+        )
+        self._window.show()
+        progress.on_change(self._window.show)
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        if self._window is None:
+            return
+        if error is None:
+            self._window.count_down()
+        self._window.close()
 
 
 def show_summary(game: Game) -> None:
