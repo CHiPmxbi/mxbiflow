@@ -23,9 +23,9 @@ from pymotego import (
     CogmoteError,
     Operator,
     OperatorAuth,
+    OperatorConfig,
+    OperatorConfigRevision,
     ProblemError,
-    RigConfig,
-    RigConfigRevision,
 )
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
@@ -73,14 +73,14 @@ def operator_name(operator: Operator) -> str:
 
 
 @dataclass(frozen=True)
-class RigConfiguration:
+class OperatorConfiguration:
     """The device's configuration in cogmote, and the revision a save has to name."""
 
     revision: str
     configuration: RemoteSessionConfig
 
     @classmethod
-    def of(cls, answer: RigConfigRevision) -> RigConfiguration:
+    def of(cls, answer: OperatorConfigRevision) -> OperatorConfiguration:
         """Read cogmote's ``answer``; raises :class:`PanelError` when it is invalid."""
         if answer.configuration is None:
             raise PanelError("the device has no configuration in cogmote")
@@ -98,17 +98,17 @@ class RigConfiguration:
 class CogmotePanelSource:
     """The device configuration in cogmote, saved as the signed-in operator.
 
-    The panels load the current configuration (``GET /rig``) and save it whole
-    with one request (``PUT /rig``): the hardware preset, the run settings and
+    The panels load the current configuration (``GET /operator/config``) and save it whole
+    with one request (``PUT /operator/config``): the hardware preset, the run settings and
     the subjects, or nothing. The experimenter is the operator. Animals that
     may take part are the configuration's subjects and CogMatrix's, which the rig
     lists with its own identity.
     """
 
-    def __init__(self, rig_config: RigConfig, operator: Operator) -> None:
-        self._rig_config = rig_config
+    def __init__(self, operator_config: OperatorConfig, operator: Operator) -> None:
+        self._operator_config = operator_config
         self._operator = operator
-        self._rig_configuration: RigConfiguration | None = None
+        self._operator_configuration: OperatorConfiguration | None = None
         self._run_configuration: RemoteSessionConfig | None = None
         self._animal_options: tuple[AnimalOption, ...] | None = None
         self._notice = ""
@@ -144,16 +144,16 @@ class CogmotePanelSource:
         )
         return self._run_configuration
 
-    def _load(self) -> RigConfiguration:
-        if self._rig_configuration is None:
+    def _load(self) -> OperatorConfiguration:
+        if self._operator_configuration is None:
             try:
-                answer = self._rig_config.load()
+                answer = self._operator_config.load()
             except CogmoteError as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
                 ) from error
-            self._rig_configuration = RigConfiguration.of(answer)
-        return self._rig_configuration
+            self._operator_configuration = OperatorConfiguration.of(answer)
+        return self._operator_configuration
 
     def hardware(self) -> MXBIModel:
         return self._load().configuration.experiment_config.hardware
@@ -206,20 +206,20 @@ class CogmotePanelSource:
                 f"not saved: {', '.join(missing)} not in {self.animals_origin}"
             )
         try:
-            answer = self._rig_config.save(
+            answer = self._operator_config.save(
                 revision=self._load().revision,
                 session=session.model_dump(mode="json"),
                 hardware=None if hardware is None else hardware.model_dump(mode="json"),
             )
         except ProblemError as error:
             if error.code == "revision_stale":
-                self._rig_configuration = None
+                self._operator_configuration = None
                 self._animal_options = None
             raise _not_saved(error) from error
         except CogmoteError as error:
             raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
-        self._rig_configuration = RigConfiguration.of(answer)
-        self._run_configuration = self._rig_configuration.configuration
+        self._operator_configuration = OperatorConfiguration.of(answer)
+        self._run_configuration = self._operator_configuration.configuration
         self._animal_options = None
 
 
@@ -307,9 +307,9 @@ class CogmoteRig:
     offline and say why.
     """
 
-    def __init__(self, auth: OperatorAuth, rig_config: RigConfig) -> None:
+    def __init__(self, auth: OperatorAuth, operator_config: OperatorConfig) -> None:
         self._auth = auth
-        self._rig_config = rig_config
+        self._operator_config = operator_config
         self._local_source = LocalPanelSource()
         self._cogmote_source: CogmotePanelSource | None = None
         self._note = ""
@@ -322,7 +322,7 @@ class CogmoteRig:
 
     def _take(self, operator: Operator) -> None:
         if operator.state == "signed_in":
-            self._cogmote_source = CogmotePanelSource(self._rig_config, operator)
+            self._cogmote_source = CogmotePanelSource(self._operator_config, operator)
             self._note = ""
         else:
             self._cogmote_source = None
@@ -479,8 +479,8 @@ def run_rig_wizard(
     The panels save to cogmote when the operator is signed in at the end, else
     to the experiment's own files.
     """
-    with OperatorAuth() as auth, RigConfig() as rig_config:
-        rig = CogmoteRig(auth, rig_config)
+    with OperatorAuth() as auth, OperatorConfig() as operator_config:
+        rig = CogmoteRig(auth, operator_config)
         if not run_wizard(scene_manager, rig):
             return None
         return rig.saved
