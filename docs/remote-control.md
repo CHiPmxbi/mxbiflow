@@ -23,7 +23,8 @@ tries to connect every second.
 `{"command": <name>, "params": {...}}`. cogmoteGO rejects unknown commands
 and params that fail the schema with a 400 before they reach the game loop.
 The reply is `{"ok": bool, "message"?: string, "data"?: any}`: `ok: false`
-means the params were invalid or the handler failed, and `message` says why.
+means the params were invalid, the command could not be done or the handler failed, and
+`message` says why.
 
 On the rig, through the loopback listener:
 
@@ -36,8 +37,8 @@ curl -X POST http://127.0.0.1:9011/api/proxies/mxbiflow/requests \
 
 | Command | Params | Action |
 | --- | --- | --- |
-| `level_up` | | Level up the current animal's stage. |
-| `level_down` | | Level down; no-op at level 0. |
+| `level_up` | | Level up in the current animal's stage, to its last level. |
+| `level_down` | | Level down in the current animal's stage, to its first level. |
 | `next_stage` | | Next stage in the session's `stage_order`. |
 | `prev_stage` | | Previous stage in the session's `stage_order`. |
 | `switch_stage` | `stage`: one of the registered stages | Move the current animal to any registered stage. |
@@ -45,9 +46,10 @@ curl -X POST http://127.0.0.1:9011/api/proxies/mxbiflow/requests \
 | `screenshot` | | Save a screenshot to the session screenshot directory. |
 | `quit` | | End the run, as `Esc` does; cogmote asks to confirm. It is marked `stop`, so cogmoteGO sends it when asked to stop the experiment. |
 
-Level and stage commands act on the animal currently at the device and are
-no-ops when none is present. The keyboard [shortcuts](shortcuts.md) run the
-same actions.
+Level and stage commands act on the animal currently at the device. A command that
+cannot be done changes nothing and replies `ok: false` with the reason: no animal is
+present, the stage has no such level, or the stage order has no further stage. The
+keyboard [shortcuts](shortcuts.md) run the same actions.
 
 ## Experiment commands
 

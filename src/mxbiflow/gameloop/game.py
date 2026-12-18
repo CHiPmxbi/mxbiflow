@@ -1,6 +1,5 @@
 import signal
 from contextlib import ExitStack
-from datetime import UTC, datetime
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -18,9 +17,10 @@ from ..scene import SceneManager
 from ..scene.idle.idle import IDLE
 from ..utils.logger import logger
 from .builtin_commands import builtin_commands
+from .controls import Controls
 from .detector_bridge import DetectorBridge
 from .scheduler import Scheduler
-from .shortcuts import ShortcutRegistry, register_default_shortcuts
+from .shortcuts import handle_key
 
 
 class RemoteControl(Protocol):
@@ -61,28 +61,13 @@ class Game:
         self._mxbiflow = MXBIFlow(self._session, self._mxbi)
         self._scheduler = Scheduler(self._mxbiflow, self._scene_manager)
 
-        self._shortcuts = ShortcutRegistry()
-        register_default_shortcuts(
-            self._shortcuts,
-            on_quit=self.request_quit,
-            on_capture=self._capture_screen,
-            detector_bridge=self._detector_bridge,
-            manual_control=self._scheduler,
-        )
-
-        builtins = builtin_commands(
-            scheduler=self._scheduler,
-            rewarder=self._mxbi.rewarder,
-            on_capture=self._capture_screen,
-            on_quit=self.request_quit,
-            stages=[name for name in scene_manager.scenes if name != IDLE.name()],
-        )
-        self._commands = CommandRegistry(builtins)
+        self._controls = Controls(self._mxbiflow, self._scheduler, self._scene_manager)
+        stages = [name for name in scene_manager.scenes if name != IDLE.name()]
+        self._commands = CommandRegistry(builtin_commands(self._controls, stages))
         self._remote_control: RemoteControl | None = None
 
         self._clock = pygame.time.Clock()
         self._open = False
-        self._running = True
 
     def __enter__(self) -> Self:
         """Open the window and the hardware, then start the session.
@@ -139,6 +124,11 @@ class Game:
         return self._session
 
     @property
+    def controls(self) -> Controls:
+        """What the rig's operator can do to the run, such as ending it."""
+        return self._controls
+
+    @property
     def commands(self) -> CommandRegistry:
         """mxbiflow's commands, for a :class:`RemoteControl`; an experiment registers its
         own here, before :meth:`play`."""
@@ -159,10 +149,10 @@ class Game:
         """
         if not self._open:
             raise RuntimeError("open the game first: with game: game.play()")
-        signal.signal(signal.SIGTERM, lambda *_: self.request_quit())
+        signal.signal(signal.SIGTERM, lambda *_: self._controls.quit())
         self._save_configuration()
         try:
-            while self._running:
+            while not self._controls.quit_requested:
                 self._run_frame()
             # The trial that is still running is saved here.
             if self._scene_manager.current is not None:
@@ -209,28 +199,11 @@ class Game:
     def _handle_event(self, event: Event) -> None:
         match event.type:
             case pygame.QUIT:
-                self._running = False
+                self._controls.quit()
             case pygame.KEYDOWN:
-                self._handle_keyboard_event(event)
+                handle_key(event.key, self._controls, self._detector_bridge)
             case _:
                 pass
-
-    def _handle_keyboard_event(self, event: Event) -> None:
-        self._shortcuts.handle_event(event)
-
-    def request_quit(self) -> None:
-        """End :meth:`play` after the current frame."""
-        self._running = False
-
-    def _capture_screen(self) -> None:
-        screenshot_dir = self._session.absolute_screenshot_data_path
-        screenshot_dir.mkdir(parents=True, exist_ok=True)
-
-        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
-        screenshot_path = screenshot_dir / f"screen_{timestamp}.png"
-
-        pygame.image.save(self._screen, screenshot_path)
-        logger.info("screen captured: %s", screenshot_path)
 
     def _close(self) -> None:
         """End the session and close the rig; does nothing when it is closed."""

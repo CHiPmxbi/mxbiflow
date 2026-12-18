@@ -1,3 +1,4 @@
+from .controls import Controls
 from .detector_bridge import EVT_DETECTOR, DetectorBridge, DetectorMsg
 from .game import Game
 from .scheduler import Scheduler
@@ -10,10 +11,10 @@ from .settlement import (
     settle_by_count,
     settle_by_rate,
 )
-from .shortcuts import ShortcutRegistry, register_default_shortcuts
 
 __all__ = [
     "EVT_DETECTOR",
+    "Controls",
     "CountSettlementConfig",
     "CountSettlementResult",
     "DetectorBridge",
@@ -23,8 +24,6 @@ __all__ = [
     "RateSettlementResult",
     "Scheduler",
     "SettlementAction",
-    "ShortcutRegistry",
-    "register_default_shortcuts",
     "settle_by_count",
     "settle_by_rate",
 ]

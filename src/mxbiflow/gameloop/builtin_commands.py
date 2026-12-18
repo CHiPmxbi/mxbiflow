@@ -1,29 +1,15 @@
-"""mxbiflow's own remote commands: the keyboard shortcuts' actions, and a reward.
+"""mxbiflow's own remote commands: the operator's actions as cogmote offers them.
 
 See ``docs/remote-control.md``.
 """
 
 from collections.abc import Callable, Sequence
-from typing import Literal, Protocol
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, create_model
 
 from ..commands import NoParams, RemoteCommand, Reply
-from ..driver.rewarder.rewarder import Rewarder
-
-
-class RemoteScheduler(Protocol):
-    """Scheduler actions reachable from remote commands."""
-
-    def level_up(self) -> None: ...
-
-    def level_down(self) -> None: ...
-
-    def next_stage(self) -> None: ...
-
-    def prev_stage(self) -> None: ...
-
-    def switch_stage(self, stage: str) -> None: ...
+from .controls import Controls
 
 
 class RewardParams(BaseModel):
@@ -31,66 +17,56 @@ class RewardParams(BaseModel):
 
 
 def builtin_commands(
-    *,
-    scheduler: RemoteScheduler,
-    rewarder: Rewarder,
-    on_capture: Callable[[], None],
-    on_quit: Callable[[], None],
-    stages: Sequence[str],
-) -> list[RemoteCommand]:
+    controls: Controls, stages: Sequence[str]
+) -> list[RemoteCommand[Any]]:
     """mxbiflow's own commands; ``switch_stage`` offers the registered ``stages``."""
-
-    def simple(
-        name: str, title: str, action: Callable[[], None], **kwargs: bool | str
-    ) -> RemoteCommand:
-        return RemoteCommand(
-            name=name,
-            title=title,
-            handler=lambda _params: action(),
-            params=NoParams,
-            **kwargs,  # pyright: ignore[reportArgumentType]
-        )
-
-    def reward(params: RewardParams) -> Reply:
-        rewarder.give_reward(params.duration_ms)
-        return Reply(message=f"gave a {params.duration_ms} ms reward")
-
-    commands = [
-        simple("level_up", "Level up", scheduler.level_up),
-        simple("level_down", "Level down", scheduler.level_down),
-        simple("next_stage", "Next stage", scheduler.next_stage),
-        simple("prev_stage", "Previous stage", scheduler.prev_stage),
+    commands: list[RemoteCommand[Any]] = [
+        _without_params("level_up", "Level up", controls.level_up),
+        _without_params("level_down", "Level down", controls.level_down),
+        _without_params("next_stage", "Next stage", controls.next_stage),
+        _without_params("prev_stage", "Previous stage", controls.prev_stage),
     ]
     if stages:
-        switch_params = create_model(
-            "SwitchStageParams",
-            stage=(Literal[tuple(stages)], Field(title="Stage")),  # pyright: ignore[reportInvalidTypeForm, reportArgumentType]
-        )
-        commands.append(
-            RemoteCommand(
-                name="switch_stage",
-                title="Switch stage",
-                description="Move the current animal to a registered stage.",
-                handler=lambda params: scheduler.switch_stage(params.stage),  # pyright: ignore[reportAttributeAccessIssue]
-                params=switch_params,
-            )
-        )
+        commands.append(_switch_stage(controls, stages))
     commands += [
         RemoteCommand(
             name="reward",
             title="Give reward",
             description="Manual reward on rewarder 0.",
-            handler=reward,
+            handler=lambda params: controls.reward(params.duration_ms),
             params=RewardParams,
         ),
-        simple("screenshot", "Screenshot", on_capture),
-        simple(
-            "quit",
-            "Quit",
-            on_quit,
+        _without_params("screenshot", "Screenshot", controls.screenshot),
+        RemoteCommand(
+            name="quit",
+            title="Quit",
             description="End the run, as Esc does.",
+            handler=lambda _params: controls.quit(),
+            params=NoParams,
             confirm=True,
             stop=True,
         ),
     ]
     return commands
+
+
+def _without_params(
+    name: str, title: str, action: Callable[[], Reply]
+) -> RemoteCommand[NoParams]:
+    return RemoteCommand(
+        name=name, title=title, handler=lambda _params: action(), params=NoParams
+    )
+
+
+def _switch_stage(controls: Controls, stages: Sequence[str]) -> RemoteCommand[Any]:
+    params = create_model(
+        "SwitchStageParams",
+        stage=(Literal[tuple(stages)], Field(title="Stage")),  # pyright: ignore[reportInvalidTypeForm, reportArgumentType]
+    )
+    return RemoteCommand(
+        name="switch_stage",
+        title="Switch stage",
+        description="Move the current animal to a registered stage.",
+        handler=lambda params: controls.switch_stage(params.stage),  # pyright: ignore[reportAttributeAccessIssue]
+        params=params,
+    )
