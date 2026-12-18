@@ -151,8 +151,10 @@ the lock on a configuration in use should prevent. `hardware` is not sent: a run
 not change the device's preset. Only a run that ended normally writes back.
 
 **Session report.** With `send_report`, `cogmote.finish()` sends the report: the
-session's figures, a table of the animals and the session details. cogmote answers with
-a link, shown in the report step.
+session's figures, a table of the animals and the session details, the same for every
+experiment. cogmote answers with a link, shown in the report step, and emails the report
+to the device's subscribers. Analysis belongs in the CogMatrix analysis pipelines, not in
+the report.
 
 **Failures.** When the `with` block of `Cogmote` ends with an error, a crash report
 (plain text with the log tail, cut to 10 KB) goes to `POST /notifications`, unless the
