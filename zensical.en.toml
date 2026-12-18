@@ -1,6 +1,6 @@
 [project]
 site_name = "mxbiflow"
-site_description = "A framework for touchscreen experiments with several animals and several stages."
+site_description = "A framework for experiments on in-cage training devices such as MXBI and cagelab-2."
 site_url = "https://mxbiflow-docs.cogsoma.org/"
 repo_url = "https://github.com/CHiPmxbi/mxbiflow"
 repo_name = "CHiPmxbi/mxbiflow"
