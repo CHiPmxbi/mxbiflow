@@ -118,7 +118,10 @@ def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
     ):
         # Run
         cogmote.started()  # systemd: the run started
-        game.play()
+        game.play(
+            trial_publisher=cogmote.trial_publisher,  # each trial goes to cogmote
+            remote_control=cogmote.remote_control,  # cogmote's commands
+        )
 
         # Finish
         cogmote.finishing()  # cogmote: the summary and the steps after the run
@@ -170,7 +173,9 @@ closes and the session ends as soon as `game.play()` returns or fails, or when t
 ends before it, such as when a service refuses the run.
 
 A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`, which
-`main` runs with `Cogmote`.
+`main` runs with `Cogmote`. `game.play()` gets what connects the run to cogmote:
+without `trial_publisher` cogmote shows no trials, without `remote_control` it can send
+no commands.
 
 `main` opens the services in the same `with` statement, after `game`: they need the
 session's number. When its block ends with an error,

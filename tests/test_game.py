@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pygame
 from pygame import Event, Surface
 from sessions import session_of
+from subjects import make_subject
 
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_data_dir_path, get_run_config_path, set_base_path
@@ -101,6 +102,29 @@ class GameTests(unittest.TestCase):
             self.assertIsNotNone(self.session.end_at)
 
         self.assert_closed()
+
+    def test_play_gives_trials_and_takes_commands(self) -> None:
+        config = SessionConfig(
+            unknown_animal_as="Mira", subjects=(make_subject("Mira", "t1"),)
+        )
+        self.session = session_of(config, data_root=get_data_dir_path())
+        game = self.game()
+        publisher, remote_control = Mock(), Mock()
+
+        def poll() -> None:
+            game.mxbiflow.publish_trial({"n": 1}, correct=True)
+            game.controls.quit()
+
+        remote_control.poll.side_effect = poll
+        with game:
+            self.session.set_current_animal("Mira")
+            game.play(trial_publisher=publisher, remote_control=remote_control)
+
+        publisher.publish.assert_called_once_with({"n": 1}, correct=True)
+        remote_control.poll.assert_called_once_with()
+        # Their owner closes them.
+        publisher.close.assert_not_called()
+        remote_control.close.assert_not_called()
 
     def test_play_needs_the_with_block(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "with game"):

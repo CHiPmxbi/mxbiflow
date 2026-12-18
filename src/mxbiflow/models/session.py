@@ -314,14 +314,6 @@ class Session:
         """Return the previous stage name for the current animal, if any."""
         return self._adjacent_stage(-1)
 
-    def go_next_stage(self) -> str | None:
-        """Move the current animal to the next configured stage, if any."""
-        return self._go_to_adjacent_stage(1)
-
-    def go_prev_stage(self) -> str | None:
-        """Move the current animal to the previous configured stage, if any."""
-        return self._go_to_adjacent_stage(-1)
-
     def _adjacent_stage(self, delta: int) -> str | None:
         animal = self.current_animal
         if animal is None:
@@ -339,13 +331,6 @@ class Session:
         if target_index < 0 or target_index >= len(stage_order):
             return None
         return stage_order[target_index]
-
-    def _go_to_adjacent_stage(self, delta: int) -> str | None:
-        target = self._adjacent_stage(delta)
-        if target is None:
-            return None
-        self.set_current_stage(target)
-        return target
 
     def add_trial(self) -> None:
         animal = self.require_current_animal()
