@@ -28,7 +28,8 @@ class Scheduler:
     def _switch(self, scene: type[Scene], defer: bool = True) -> None:
         self._scene_manager.switch(scene(self._mxbiflow), defer=defer)
 
-    def _mark_refresh(self) -> None:
+    def refresh(self) -> None:
+        """Create the current animal's scene again, for its stage and level now."""
         self._need_refresh = True
 
     def _set_current_animal(self, animal: str) -> None:
@@ -46,54 +47,7 @@ class Scheduler:
             self._switch(self._scenes[IDLE.name()], defer=False)
 
         self._session.clear_current_animal()
-        self._mark_refresh()
-
-    def level_up(self) -> None:
-        """Manually increase the current animal's current stage level."""
-        if self._session.current_animal is None:
-            return
-        self._session.level_up()
-        self._mark_refresh()
-
-    def level_down(self) -> None:
-        """Manually decrease the current animal's current stage level."""
-        animal = self._session.current_animal
-        if animal is None or animal.current_stage.level == 0:
-            return
-        self._session.level_down()
-        self._mark_refresh()
-
-    def next_stage(self) -> None:
-        """Manually move the current animal to the next configured stage."""
-        target = self._session.next_stage
-        if target is None:
-            return
-        if target not in self._scenes:
-            logger.debug("manual stage target not registered: %s", target)
-            return
-        self._session.go_next_stage()
-        self._mark_refresh()
-
-    def prev_stage(self) -> None:
-        """Manually move the current animal to the previous configured stage."""
-        target = self._session.prev_stage
-        if target is None:
-            return
-        if target not in self._scenes:
-            logger.debug("manual stage target not registered: %s", target)
-            return
-        self._session.go_prev_stage()
-        self._mark_refresh()
-
-    def switch_stage(self, stage: str) -> None:
-        """Manually move the current animal to a registered stage."""
-        if self._session.current_animal is None:
-            return
-        if stage not in self._scenes:
-            logger.warning("manual stage target not registered: %s", stage)
-            return
-        self._session.set_current_stage(stage)
-        self._mark_refresh()
+        self.refresh()
 
     def _handle_fault_event(self) -> None:
         fallback = self._scene_manager.fault_fallback
@@ -155,7 +109,7 @@ class Scheduler:
     def update(self) -> None:
         self._apply_pending_identity()
         if self._should_refresh():
-            self._mark_refresh()
+            self.refresh()
 
         if not self._need_refresh:
             return

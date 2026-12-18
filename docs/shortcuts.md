@@ -1,8 +1,8 @@
 # Keyboard Shortcuts
 
 This document lists the keyboard shortcuts supported by the MXBI game loop.
-All shortcuts are registered centrally in
-`src/mxbiflow/gameloop/shortcuts.py` via `register_default_shortcuts`.
+They are all in `handle_key` in `src/mxbiflow/gameloop/shortcuts.py`, which calls the
+operator's actions in `controls.py`.
 
 | Key | Action | Notes |
 | --- | --- | --- |
@@ -11,19 +11,19 @@ All shortcuts are registered centrally in
 | `c` | Capture a screenshot | Saved to the session screenshot directory. |
 | `0` – `5` | Simulate the RFID animal at the corresponding index entering | Index follows the configured animal map order; only effective with a mock detector. |
 | `l` | Simulate the current animal leaving | Only effective with a mock detector. |
-| `[` | Level down | Manually decreases the current animal's current stage level; requires a current animal. |
-| `]` | Level up | Manually increases the current animal's current stage level; requires a current animal. |
-| `,` | Previous stage | Moves to the previous stage in the session's `stage_order` list; no-op when unavailable. |
-| `.` | Next stage | Moves to the next stage in the session's `stage_order` list; no-op when unavailable. |
+| `[` | Level down | Lowers the current animal's level in its stage, down to the stage's first level. |
+| `]` | Level up | Raises the current animal's level in its stage, up to the stage's last level. |
+| `,` | Previous stage | Moves to the previous stage in the session's `stage_order` list. |
+| `.` | Next stage | Moves to the next stage in the session's `stage_order` list. |
+
+An action that cannot be done, for example without an animal at the device, changes
+nothing and logs why.
 
 The same actions are available remotely through cogmoteGO; see
 [remote-control.md](remote-control.md).
 
 ## Adding a new shortcut
 
-1. Add the binding in `register_default_shortcuts` with
-   `registry.register(key, description, handler)`.
+1. Add a `case` for the key in `handle_key`.
 2. Document the key in the table above.
-3. Add a matching dispatch test in `tests/test_shortcuts.py`.
-
-Duplicate keys are rejected with `ValueError` at registration time.
+3. Add the key to the test in `tests/test_shortcuts.py`.

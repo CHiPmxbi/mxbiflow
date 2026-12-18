@@ -94,7 +94,7 @@ class GameTests(unittest.TestCase):
     def test_play_closes_before_the_block_ends(self) -> None:
         game = self.game()
         with game:
-            game.request_quit()
+            game.controls.quit()
             game.play()
 
             self.assert_closed()

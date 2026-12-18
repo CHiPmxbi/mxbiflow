@@ -1,6 +1,7 @@
 import unittest
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock, call
 
 from pydantic import BaseModel, Field, JsonValue
 from pymotego import Command, CommandDescription
@@ -8,49 +9,18 @@ from pymotego import Command, CommandDescription
 from mxbiflow.cogsoma.cogmote.remote_control import RemoteControl, describe
 from mxbiflow.commands import CommandRegistry, Reply
 from mxbiflow.gameloop.builtin_commands import builtin_commands
+from mxbiflow.gameloop.controls import Controls
 
-
-class FakeScheduler:
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    def level_up(self) -> None:
-        self.calls.append("level_up")
-
-    def level_down(self) -> None:
-        self.calls.append("level_down")
-
-    def next_stage(self) -> None:
-        self.calls.append("next_stage")
-
-    def prev_stage(self) -> None:
-        self.calls.append("prev_stage")
-
-    def switch_stage(self, stage: str) -> None:
-        self.calls.append(f"switch_stage:{stage}")
-
-
-class FakeRewarder:
-    def __init__(self) -> None:
-        self.rewards: list[int] = []
-
-    def open(self) -> None:
-        pass
-
-    def give_reward(self, duration_ms: int) -> None:
-        self.rewards.append(duration_ms)
-
-    def give_reward_by_volume(self, volume_ul: int) -> None:
-        pass
-
-    def give_reward_by_count(self, count: int) -> None:
-        pass
-
-    def stop_reward(self) -> None:
-        pass
-
-    def close(self) -> None:
-        pass
+ACTIONS = (
+    "level_up",
+    "level_down",
+    "next_stage",
+    "prev_stage",
+    "switch_stage",
+    "reward",
+    "screenshot",
+    "quit",
+)
 
 
 class FakeProxy:
@@ -163,9 +133,9 @@ class RegistryTests(unittest.TestCase):
 
 class RemoteControlTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.scheduler = FakeScheduler()
-        self.rewarder = FakeRewarder()
-        self.events: list[str] = []
+        self.controls = Mock(spec=Controls)
+        for name in ACTIONS:
+            getattr(self.controls, name).return_value = Reply()
         self.proxy = FakeProxy()
         self.opened = 0
 
@@ -175,15 +145,7 @@ class RemoteControlTests(unittest.TestCase):
         return self.proxy
 
     def _registry(self) -> CommandRegistry:
-        return CommandRegistry(
-            builtin_commands(
-                scheduler=self.scheduler,
-                rewarder=self.rewarder,  # type: ignore[arg-type]
-                on_capture=lambda: self.events.append("screenshot"),
-                on_quit=lambda: self.events.append("quit"),
-                stages=["detect", "train"],
-            )
-        )
+        return CommandRegistry(builtin_commands(self.controls, ["detect", "train"]))
 
     def _remote(self) -> RemoteControl:
         return RemoteControl(
@@ -221,26 +183,33 @@ class RemoteControlTests(unittest.TestCase):
         self.proxy.push("reward", duration_ms=300)
         self.proxy.push("screenshot")
         self.proxy.push("quit")
+        self.controls.reward.return_value = Reply(message="gave it")
         remote = self._remote()
 
         remote.poll()
 
         self.assertEqual(
-            self.scheduler.calls,
+            self.controls.mock_calls,
             [
-                "level_up",
-                "level_down",
-                "next_stage",
-                "prev_stage",
-                "switch_stage:detect",
+                call.level_up(),
+                call.level_down(),
+                call.next_stage(),
+                call.prev_stage(),
+                call.switch_stage("detect"),
+                call.reward(300),
+                call.screenshot(),
+                call.quit(),
             ],
         )
-        self.assertEqual(self.rewarder.rewards, [300])
-        self.assertEqual(self.events, ["screenshot", "quit"])
         self.assertTrue(all(ok for _, ok, _, _ in self.proxy.replies))
-        self.assertIn(
-            ("reward", True, "gave a 300 ms reward", None), self.proxy.replies
-        )
+        self.assertIn(("reward", True, "gave it", None), self.proxy.replies)
+
+    def test_an_action_that_is_not_done_says_why(self) -> None:
+        self.controls.level_up.return_value = Reply(ok=False, message="no animal")
+        self.proxy.push("level_up")
+        self._remote().poll()
+
+        self.assertEqual(self.proxy.replies, [("level_up", False, "no animal", None)])
 
     def test_invalid_commands_reply_not_ok(self) -> None:
         self.proxy.push("explode")
@@ -252,19 +221,15 @@ class RemoteControlTests(unittest.TestCase):
 
         self.assertEqual(len(self.proxy.replies), 5)
         self.assertFalse(any(ok for _, ok, _, _ in self.proxy.replies))
-        self.assertEqual(self.scheduler.calls, [])
-        self.assertEqual(self.rewarder.rewards, [])
+        self.assertEqual(self.controls.mock_calls, [])
 
     def test_failing_command_does_not_raise(self) -> None:
-        def broken() -> None:
-            raise RuntimeError("boom")
-
-        self.scheduler.level_up = broken  # type: ignore[method-assign]
+        self.controls.level_up.side_effect = RuntimeError("boom")
         self.proxy.push("level_up")
         self.proxy.push("level_down")
         self._remote().poll()
 
-        self.assertEqual(self.scheduler.calls, ["level_down"])
+        self.controls.level_down.assert_called_once_with()
         self.assertEqual(self.proxy.replies[0], ("level_up", False, "boom", None))
 
     def test_poll_handles_a_bounded_burst(self) -> None:
@@ -272,7 +237,7 @@ class RemoteControlTests(unittest.TestCase):
             self.proxy.push("level_up")
         self._remote().poll()
 
-        self.assertEqual(len(self.scheduler.calls), 10)
+        self.assertEqual(self.controls.level_up.call_count, 10)
 
     def test_close_closes_the_proxy(self) -> None:
         remote = self._remote()
