@@ -2,6 +2,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
+<!-- --8<-- [start:introduction] -->
+
 A framework for touchscreen experiments with several animals and several stages.
 
 You write the stages. mxbiflow does the rest of a run: the configuration panels, the
@@ -89,30 +91,35 @@ first:
 With the mock detector, `0` brings the first animal to the device, `l` takes it away and
 `q` ends the run.
 
+<!-- --8<-- [end:introduction] -->
+
 ## Running from cogmote
 
 This experiment runs on one machine alone. To start it from cogmote and record it in
-CogMatrix, `main` also uses `mxbiflow.cogsoma`. [docs/main.md](docs/main.md) has the
+CogMatrix, `main` also uses `mxbiflow.cogsoma`. [docs/main.md](docs/en/main.md) has the
 complete `main`, which also runs locally.
 
 ## Documentation
 
+The pages below, with the API reference, are at <https://mxbiflow-docs.cogsoma.org>.
+`uv run --only-group docs python scripts/build_docs.py` builds the site into `site/`.
+
 Writing an experiment:
 
-- [Writing a stage](docs/stages.md): configuration, levels and reporting a trial
-- [Writing `main`](docs/main.md): where the configuration comes from, the services, the run end
-- [Eye tracking](docs/eyetracking.md)
-- [Logging](docs/logging.md)
+- [Writing a stage](docs/en/stages.md): configuration, levels and reporting a trial
+- [Writing `main`](docs/en/main.md): where the configuration comes from, the services, the run end
+- [Eye tracking](docs/en/eyetracking.md)
+- [Logging](docs/en/logging.md)
 
 Running it:
 
-- [Local run](docs/local-run.md): the files on the rig
-- [Configuration](docs/configuration.md): the session, the subjects and the hardware
-- [Keyboard shortcuts](docs/shortcuts.md)
+- [Local run](docs/en/local-run.md): the files on the rig
+- [Configuration](docs/en/configuration.md): the session, the subjects and the hardware
+- [Keyboard shortcuts](docs/en/shortcuts.md)
 
 With cogmote and CogMatrix:
 
-- [Deploying](docs/deploy.md): the default commands, the manifest and the systemd service
-- [Remote control](docs/remote-control.md): the commands, and adding your own
-- [CogMatrix sessions](docs/cogmatrix.md): what uploads, failed uploads, camera recording
-- [Data exchanged with cogmote](docs/cogmote.md)
+- [Deploying](docs/en/deploy.md): the default commands, the manifest and the systemd service
+- [Remote control](docs/en/remote-control.md): the commands, and adding your own
+- [CogMatrix sessions](docs/en/cogmatrix.md): what uploads, failed uploads, camera recording
+- [Data exchanged with cogmote](docs/en/cogmote.md)

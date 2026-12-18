@@ -1,7 +1,7 @@
 """Raspberry Pi GPIO-backed pump implementation.
 
-This module provides :class:`~mxbiflow.driver.peripheral.pumps.rpi_gpio_pump.RPIGpioPump`,
-an implementation of the :class:`~mxbiflow.driver.peripheral.pumps.pump.Pump` protocol
+This module provides ``RPIGpioPump``,
+an implementation of the ``Pump`` protocol
 using ``gpiozero.DigitalOutputDevice`` to switch a GPIO pin on and off.
 """
 
@@ -23,15 +23,15 @@ class RPIGpioPump:
     _pin : int
         GPIO pin used to control the pump.
     _pump : gpiozero.DigitalOutputDevice
-        Underlying GPIO output device (initialized in :meth:`open`).
+        Underlying GPIO output device (initialized in ``open``).
 
     Notes
     -----
-    Call :meth:`open` before calling :meth:`start`, :meth:`stop`, or
-    :meth:`close`.
+    Call ``open`` before calling ``start``, ``stop``, or
+    ``close``.
 
-    Direction control is not supported; :meth:`set_direction` and
-    :meth:`toggle_direction` raise :class:`NotImplementedError`.
+    Direction control is not supported; ``set_direction`` and
+    ``toggle_direction`` raise ``NotImplementedError``.
     """
 
     def __init__(self, pin: int) -> None:

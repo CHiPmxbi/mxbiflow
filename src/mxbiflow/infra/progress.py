@@ -33,8 +33,8 @@ class StepProgress:
 class Progress:
     """The steps in order, each with its state.
 
-    Whoever shows them is told of every change (:meth:`on_change`) and reads
-    :attr:`steps`. Only the main thread may change them, because the rig's screen can
+    Whoever shows them is told of every change (``on_change``) and reads
+    ``steps``. Only the main thread may change them, because the rig's screen can
     only be drawn from there.
     """
 

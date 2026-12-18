@@ -1,6 +1,6 @@
 """mxbiflow's own remote commands: the operator's actions as cogmote offers them.
 
-See ``docs/remote-control.md``.
+See ``docs/en/remote-control.md``.
 """
 
 from collections.abc import Callable, Sequence

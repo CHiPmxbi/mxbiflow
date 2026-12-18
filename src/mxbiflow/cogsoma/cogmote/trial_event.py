@@ -4,9 +4,9 @@ An event has the trial's context from mxbiflow at the top level and the experime
 record, without its ``AnimalBaseInfo`` field, under ``record``.
 
 The hint describes the columns of cogmote's live data table. It comes from
-:class:`TrialEvent` and the record model: field ``title``, and ``unit``, ``decimals``
-and :data:`~mxbiflow.models.schema.COLUMN_MARKER` in ``json_schema_extra``
-(:mod:`mxbiflow.models.trial`).
+``TrialEvent`` and the record model: field ``title``, and ``unit``, ``decimals``
+and ``COLUMN_MARKER`` in ``json_schema_extra``
+(``mxbiflow.models.trial``).
 """
 
 from collections.abc import Iterator

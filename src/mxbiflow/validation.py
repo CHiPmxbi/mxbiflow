@@ -18,7 +18,7 @@ class UnfitConfigError(RunRefused):
 
 
 def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> None:
-    """Raise :class:`UnfitConfigError` unless ``config`` fits the experiment's stages.
+    """Raise ``UnfitConfigError`` unless ``config`` fits the experiment's stages.
 
     Every named stage must be registered, every stage's default and every
     subject's own defaults merged over it must be valid with no unknown field,
@@ -56,7 +56,7 @@ def check_session_config(config: SessionConfig, scene_manager: SceneManager) -> 
 
 
 def check_hardware(hardware: MXBIModel) -> None:
-    """Raise :class:`UnfitConfigError` unless a rewarder and a detector are enabled.
+    """Raise ``UnfitConfigError`` unless a rewarder and a detector are enabled.
 
     Enabled devices of one kind need different IDs: only one of two would work.
     """

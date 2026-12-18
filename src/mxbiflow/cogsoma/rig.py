@@ -1,10 +1,10 @@
 """A run started by hand at the rig: offline, or connected once the operator signs in.
 
 The wizard's device and experiment panels open offline, on the experiment's own file.
-The device panel's Sign in opens :class:`SignInDialog`: cogmoteGO runs the operator's
+The device panel's Sign in opens ``SignInDialog``: cogmoteGO runs the operator's
 CogID sign-in and keeps the tokens, and the dialog shows its code and URL, as text and
 as a QR code. Signed in, both panels read the device's configuration from cogmote and
-save it there as the operator (:class:`CogmotePanelSource`), and the run is a run from
+save it there as the operator (``CogmotePanelSource``), and the run is a run from
 cogmote. A sign-in cogmoteGO already holds when the panels open counts.
 
 cogmote creates the run's CogMatrix session for the operator of the last save.
@@ -80,7 +80,7 @@ class OperatorConfiguration:
 
     @classmethod
     def of(cls, answer: OperatorConfigRevision) -> OperatorConfiguration:
-        """Read cogmote's ``answer``; raises :class:`PanelError` when it is invalid."""
+        """Read cogmote's ``answer``; raises ``PanelError`` when it is invalid."""
         if answer.configuration is None:
             raise PanelError("the device has no configuration in cogmote")
         try:
@@ -301,7 +301,7 @@ def _not_saved(error: ProblemError) -> PanelError:
 class CogmoteRig:
     """The operator's sign-in at the rig, through cogmoteGO.
 
-    Signed in, the panels use :class:`CogmotePanelSource`; otherwise the
+    Signed in, the panels use ``CogmotePanelSource``; otherwise the
     experiment's own files. When cogmoteGO cannot be reached the panels are
     offline and say why.
     """
@@ -373,7 +373,7 @@ class CogmoteRig:
 class SignInDialog(QDialog):
     """Start the operator's sign-in and wait until it is approved.
 
-    Accepted means cogmoteGO holds a sign-in (:attr:`operator`). Cancel while
+    Accepted means cogmoteGO holds a sign-in (``operator``). Cancel while
     waiting cancels the sign-in in cogmoteGO.
     """
 

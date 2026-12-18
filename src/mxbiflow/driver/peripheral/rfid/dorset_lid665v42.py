@@ -234,7 +234,7 @@ class DorsetLID665v42:
         host : str, default="FE"
             Host identifier used by the protocol (currently stored only).
         """
-        # A Serial created with its port opens it; :meth:`open` does that.
+        # A Serial created with its port opens it; ``open`` does that.
         self._serial = Serial(
             None,
             baudrate,

@@ -2,7 +2,7 @@
 
 It describes what cogmote needs of an installed experiment: its framework, the JSON
 Schemas of a configuration's ``session``, ``hardware`` and ``cogsoma_config``
-(:class:`~mxbiflow.cogsoma.dto.remote.RemoteSessionConfig`), and its stages in
+(``RemoteSessionConfig``), and its stages in
 registration order with titles, levels, configuration schema and template, the default
 in ``config.json``. Building it touches no window, hardware or run.
 """

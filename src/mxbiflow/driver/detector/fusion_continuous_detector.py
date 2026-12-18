@@ -68,7 +68,7 @@ _POLL_INTERVAL_S: float = 0.05
 class FusionContinuousDetector:
     """Fuses a through-beam sensor with an RFID reader.
 
-    Implements the :class:`Detector` protocol.
+    Implements the ``Detector`` protocol.
 
     Detection logic
     ---------------
@@ -159,7 +159,7 @@ class FusionContinuousDetector:
         event: DetectorEvent,
         callback: Callable[[DetectionResult], None],
     ) -> None:
-        """Subscribe *callback* to a specific :class:`DetectorEvent`."""
+        """Subscribe *callback* to a specific ``DetectorEvent``."""
         self._callbacks[event].append(callback)
 
     # ---- Detector protocol: lifecycle ------------------------------------

@@ -1,6 +1,6 @@
 """Live trial status and trial broadcasts through cogmoteGO.
 
-Scenes call :meth:`mxbiflow.core.MXBIFlow.publish_trial` once per finished
+Scenes call ``mxbiflow.core.MXBIFlow.publish_trial`` once per finished
 trial. Requests run on a background thread, so a slow or missing cogmoteGO
 never stalls the game loop; failures are logged and dropped.
 """
@@ -137,7 +137,7 @@ class TrialPublisher:
         second call does nothing.
 
         The state stays as it is:
-        :class:`~mxbiflow.cogsoma.cogmote.device_status.StatusReporter` reports the end
+        ``StatusReporter`` reports the end
         of the run.
         """
         if self._closed:

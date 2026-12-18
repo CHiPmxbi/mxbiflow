@@ -72,10 +72,10 @@ class Scene(ABC):
     def config_document(cls, session: Session) -> dict[str, Any]:
         """Return the stage's configuration document in the run of ``session``.
 
-        It maps ``"default"`` to :meth:`config_default` and each animal with own
+        It maps ``"default"`` to ``config_default`` and each animal with own
         defaults for this stage to them, as they are now:
-        :meth:`~mxbiflow.models.session.Session.set_stage_config` changes them. Pass it
-        to :func:`~mxbiflow.models.stage_config.for_animal`.
+        ``set_stage_config`` changes them. Pass it
+        to ``for_animal``.
         """
         return {
             DEFAULT_KEY: cls.config_default(session.config.stage_configs),

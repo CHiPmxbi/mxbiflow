@@ -34,9 +34,9 @@ class ExperimentManifest(BaseModel):
     name: str
     version: str
     session: dict[str, JsonValue]
-    """The JSON Schema of :class:`~mxbiflow.models.session.SessionConfig`."""
+    """The JSON Schema of ``SessionConfig``."""
     hardware: dict[str, JsonValue]
-    """The JSON Schema of :class:`~mxbiflow.driver.MXBIModel`."""
+    """The JSON Schema of ``MXBIModel``."""
     cogsoma_config: dict[str, JsonValue]
-    """The JSON Schema of :class:`~mxbiflow.cogsoma.dto.remote.CogsomaConfig`."""
+    """The JSON Schema of ``CogsomaConfig``."""
     stages: tuple[StageManifest, ...]

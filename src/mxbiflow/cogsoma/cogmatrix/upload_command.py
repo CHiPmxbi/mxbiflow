@@ -1,7 +1,7 @@
 """``python -m mxbiflow.cogsoma upload``: what a person runs after an upload to CogMatrix failed.
 
-It does the :mod:`.steps` again from what is on the rig
-(:mod:`cogmatrix.pending_session`, :mod:`.session_data`). It also ends the session of a
+It does the ``.steps`` again from what is on the rig
+(``cogmatrix.pending_session``, ``.session_data``). It also ends the session of a
 run that never ended, because the rig lost power or the process was killed, as
 ``aborted``.
 """

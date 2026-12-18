@@ -88,7 +88,7 @@ def merge_overrides(
 def overrides_of(
     value: Mapping[str, Any], default: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The fields of ``value`` that differ from ``default``, the inverse of :func:`merge_overrides`.
+    """The fields of ``value`` that differ from ``default``, the inverse of ``merge_overrides``.
 
     Objects are compared field by field, the level table row by row. A field or a
     level that ``default`` lacks is kept whole.

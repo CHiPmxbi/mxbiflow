@@ -77,7 +77,7 @@ class MXBI:
             self._open_eyetrackers.append(eyetracker)
 
     def quit(self) -> None:
-        """Stop the detectors, and the eyetrackers and rewarders that :meth:`begin` opened.
+        """Stop the detectors, and the eyetrackers and rewarders that ``begin`` opened.
 
         Every device is closed, even when another one fails to.
         """

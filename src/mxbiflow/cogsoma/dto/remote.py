@@ -1,6 +1,6 @@
 """The configuration of a run from cogmote: the experiment's and that of CogSoma.
 
-:class:`CogsomaConfig` says whom the run reports to and where its data goes. The
+``CogsomaConfig`` says whom the run reports to and where its data goes. The
 experiment's ``main`` hands each section to the object that uses it. A field with
 ``readOnly`` in its JSON Schema is filled in by cogmote, the others by the operator.
 """
@@ -35,7 +35,7 @@ class OperatorIdentity(BaseModel):
 
 
 class CogmoteConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.Cogmote` uses."""
+    """What ``Cogmote`` uses."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -54,7 +54,7 @@ class CogmoteConfig(BaseModel):
 
 
 class CogMatrixConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.CogMatrix` uses."""
+    """What ``CogMatrix`` uses."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -78,7 +78,7 @@ class CogMatrixConfig(BaseModel):
 
 
 class CameraConfig(BaseModel):
-    """What :class:`~mxbiflow.cogsoma.Camera` uses."""
+    """What ``Camera`` uses."""
 
     model_config = ConfigDict(frozen=True)
 

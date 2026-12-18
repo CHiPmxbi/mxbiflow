@@ -1,9 +1,9 @@
 """The window shown on the rig after a run: the summary and the steps.
 
 It replaces the game loop's window, is drawn again when a step changes and stays a
-little longer once they are done. :class:`FinishWindow` shows it while the steps after
+little longer once they are done. ``FinishWindow`` shows it while the steps after
 a run started by cogmote are done, and ignores input, since an animal may touch it;
-:func:`show_summary` shows it after a local run, with buttons to close it and to stop the
+``show_summary`` shows it after a local run, with buttons to close it and to stop the
 countdown.
 
 The layout is made for a 1024x600 screen and scales to others. Its font is the bundled
@@ -52,7 +52,7 @@ class _Button(Enum):
 
 
 class RunEndWindow:
-    """Shows ``summary`` and the steps after the run until :meth:`close`.
+    """Shows ``summary`` and the steps after the run until ``close``.
 
     ``steps`` returns the steps as they are now; a run without any shows only the
     summary. Without a display, nothing is shown.
@@ -248,7 +248,7 @@ def _font(size: int, bold: bool) -> pygame.font.Font:
 
 
 class _Canvas:
-    """Draws on ``surface`` in the units of :data:`_DESIGN`."""
+    """Draws on ``surface`` in the units of ``_DESIGN``."""
 
     def __init__(self, surface: pygame.Surface) -> None:
         self._surface = surface

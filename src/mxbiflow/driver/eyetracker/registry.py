@@ -23,7 +23,7 @@ def discover_plugins(
     Raises
     ------
     TypeError
-        An entry point does not load an :class:`EyetrackerPlugin`.
+        An entry point does not load an ``EyetrackerPlugin``.
     ValueError
         Two plugins claim the same ``type``.
     """

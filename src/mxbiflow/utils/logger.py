@@ -4,7 +4,7 @@ mxbiflow is a library, so it never configures logging by itself: log
 records are emitted through the standard library ``logging`` framework
 and stay silent until the host application configures them.
 
-For a batteries-included setup, call :func:`setup_logging` once, then
+For a batteries-included setup, call ``setup_logging`` once, then
 use loguru directly::
 
     from loguru import logger
@@ -22,7 +22,7 @@ import logging
 import sys
 from pathlib import Path
 
-#: The logger used across mxbiflow. A :class:`logging.NullHandler` is
+#: The logger used across mxbiflow. A ``logging.NullHandler`` is
 #: attached so importing the library never emits "no handler" warnings;
 #: the host application remains free to add its own handlers.
 logger = logging.getLogger("mxbiflow")
@@ -45,7 +45,7 @@ _DEFAULT_LOG_FILE = _DefaultLogFile()
 class InterceptHandler(logging.Handler):
     """Bridge stdlib ``logging`` records into loguru (internal).
 
-    Attached to the root logger by :func:`setup_logging`. Also exported
+    Attached to the root logger by ``setup_logging``. Also exported
     for advanced users who want to wire the bridge into their own
     logging hierarchy, e.g.::
 
@@ -98,7 +98,7 @@ def setup_logging(
     This is a convenience for host applications that want loguru's
     formatting, rotation and JSON serialization out of the box. It:
 
-    - attaches an :class:`InterceptHandler` to the root stdlib logger so
+    - attaches an ``InterceptHandler`` to the root stdlib logger so
       mxbiflow's records are re-emitted through loguru;
     - resets loguru's global configuration and adds a stderr sink;
     - adds a rotating file sink at mxbiflow's default log path unless

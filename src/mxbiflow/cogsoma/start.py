@@ -1,10 +1,10 @@
 """How a run starts: its flags and where its configuration comes from.
 
 ``main.py --config <path>`` takes the whole configuration from a file, as cogmote starts
-a run. Without it the wizard opens (:func:`~mxbiflow.cogsoma.rig.run_rig_wizard`):
+a run. Without it the wizard opens (``run_rig_wizard``):
 offline the panels use the experiment's own ``config/run.json``, and once the operator
 signs in, cogmote's configuration. Every run leaves its configuration in
-``config/run.json`` (:meth:`~mxbiflow.gameloop.game.Game.play`).
+``config/run.json`` (``play``).
 """
 
 from collections.abc import Sequence
@@ -69,7 +69,7 @@ def read_config(path: Path) -> Configuration | RemoteSessionConfig:
     """Return the configuration in the file ``path``.
 
     It is from cogmote when it has a ``cogsoma_config``, else the experiment's own.
-    Raises :class:`~mxbiflow.core.config_store.InvalidConfigError`.
+    Raises ``InvalidConfigError``.
     """
     data = read_json_file(path)
     if isinstance(data, dict) and "cogsoma_config" in data:
@@ -83,10 +83,10 @@ def load_config(
     """Return the run's configuration, or ``None`` when the panels are closed.
 
     It comes from ``config_file``, else from the panels. A local run
-    has a :class:`~mxbiflow.core.configuration.Configuration`, a run from cogmote a
-    :class:`~mxbiflow.cogsoma.RemoteSessionConfig`, which ``main`` runs with
-    :class:`~mxbiflow.cogsoma.Cogmote`. Raises
-    :class:`~mxbiflow.core.config_store.InvalidConfigError`.
+    has a ``Configuration``, a run from cogmote a
+    ``RemoteSessionConfig``, which ``main`` runs with
+    ``Cogmote``. Raises
+    ``InvalidConfigError``.
     """
     if config_file is not None:
         return read_config(config_file)

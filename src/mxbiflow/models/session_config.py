@@ -12,10 +12,10 @@ MAX_FPS_LIMIT = 1000
 
 
 class SessionConfig(BaseModel):
-    """What a run does, the ``session`` of a :class:`~mxbiflow.core.configuration.Configuration`.
+    """What a run does, the ``session`` of a ``Configuration``.
 
     It is all the game loop needs. An editor can offer a picker for the fields that
-    carry a marker of :mod:`mxbiflow.models.schema`.
+    carry a marker of ``mxbiflow.models.schema``.
     """
 
     model_config = ConfigDict(frozen=True)

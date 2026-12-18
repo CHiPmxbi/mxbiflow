@@ -1,7 +1,7 @@
 """Where the wizard's panels read and save their configuration.
 
-That is the experiment's own file (:class:`LocalPanelSource`), or the source a
-:class:`Rig` gives once the operator signed in.
+That is the experiment's own file (``LocalPanelSource``), or the source a
+``Rig`` gives once the operator signed in.
 """
 
 from collections.abc import Mapping
@@ -35,7 +35,7 @@ class PanelError(Exception):
 class PanelSource(Protocol):
     """The configuration the panels show and save.
 
-    Loading and saving raise :class:`PanelError`. A save keeps everything
+    Loading and saving raise ``PanelError``. A save keeps everything
     given or nothing.
     """
 
@@ -87,7 +87,7 @@ class Rig(Protocol):
         ...
 
     def sign_out(self) -> None:
-        """Sign the operator out; raises :class:`PanelError` when that fails."""
+        """Sign the operator out; raises ``PanelError`` when that fails."""
         ...
 
 
@@ -97,7 +97,7 @@ class LocalPanelSource:
     The frequency response table comes from its own file, shared by the
     experiments, when there is one.
 
-    Raises :class:`~mxbiflow.core.config_store.InvalidConfigError` for a file
+    Raises ``InvalidConfigError`` for a file
     that exists but cannot be read.
     """
 

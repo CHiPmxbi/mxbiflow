@@ -2,6 +2,8 @@
 
 [English](README.md) | 简体中文
 
+<!-- --8<-- [start:introduction] -->
+
 mxbiflow 是触摸屏行为实验的框架，适合有多只动物、多个阶段的实验。
 
 你只需要编写实验的各个阶段，其余的由 mxbiflow 负责：配置面板、窗口和硬件（奖励器、RFID 和光束检测器、眼动仪）、哪只动物进行哪个阶段，以及数据文件。
@@ -82,30 +84,32 @@ uv run main.py
 
 使用模拟检测器时，按 `0` 让第一只动物来到设备前，按 `l` 让它离开，按 `q` 结束实验。
 
+<!-- --8<-- [end:introduction] -->
+
 ## 从 cogmote 启动
 
-上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[docs/main.md](docs/main.md) 里有完整的 `main`，它同样可以在本地运行。
+上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[docs/main.md](docs/en/main.md) 里有完整的 `main`，它同样可以在本地运行。
 
 ## 文档
 
-以下文档目前只有英文版。
+以下页面和 API 参考都在 <https://mxbiflow-docs.cogsoma.org/zh/>，目前大多只有英文版。运行 `uv run --only-group docs python scripts/build_docs.py` 会把站点构建到 `site/`。
 
 编写实验：
 
-- [编写阶段](docs/stages.md)：配置、等级和上报 trial 结果
-- [编写 `main`](docs/main.md)：配置从哪里来、使用哪些服务、实验结束时做什么
-- [眼动追踪](docs/eyetracking.md)
-- [日志](docs/logging.md)
+- [编写阶段](docs/en/stages.md)：配置、等级和上报 trial 结果
+- [编写 `main`](docs/en/main.md)：配置从哪里来、使用哪些服务、实验结束时做什么
+- [眼动追踪](docs/en/eyetracking.md)
+- [日志](docs/en/logging.md)
 
 运行实验：
 
-- [本地运行](docs/local-run.md)：设备上的各个文件
-- [配置](docs/configuration.md)：session、动物和硬件
-- [键盘快捷键](docs/shortcuts.md)
+- [本地运行](docs/en/local-run.md)：设备上的各个文件
+- [配置](docs/en/configuration.md)：session、动物和硬件
+- [键盘快捷键](docs/en/shortcuts.md)
 
 配合 cogmote 和 CogMatrix：
 
-- [部署](docs/deploy.md)：默认命令、manifest 和 systemd 服务
-- [远程控制](docs/remote-control.md)：内置命令，以及添加自己的命令
-- [CogMatrix session](docs/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
-- [与 cogmote 交换的数据](docs/cogmote.md)
+- [部署](docs/en/deploy.md)：默认命令、manifest 和 systemd 服务
+- [远程控制](docs/en/remote-control.md)：内置命令，以及添加自己的命令
+- [CogMatrix session](docs/en/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
+- [与 cogmote 交换的数据](docs/en/cogmote.md)

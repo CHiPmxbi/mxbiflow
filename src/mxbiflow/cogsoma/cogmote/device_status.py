@@ -4,7 +4,7 @@ The device is ``running`` while the game loop plays. Once that quits, the run su
 goes to the ``run-summary`` broadcast and the steps after the run (ending the CogMatrix
 session, uploads, the report) to the device status: ``state`` is ``finishing`` while
 they run, then ``failed`` when one failed, else ``idle``. The steps stay in the status
-until the next run starts (:meth:`CogmoteStatus.show_running`). Only the start needs
+until the next run starts (``CogmoteStatus.show_running``). Only the start needs
 cogmoteGO; later requests are best effort.
 """
 
@@ -32,13 +32,13 @@ class CogmoteStatusError(RunRefused):
 class CogmoteStatus:
     """What cogmote shows of the run: the device status and the run summary.
 
-    The steps after the run reach the status through :class:`StatusReporter`.
+    The steps after the run reach the status through ``StatusReporter``.
     """
 
     def show_running(self, session: Session) -> None:
         """Show the device running this session, without the last run's steps.
 
-        Raises :class:`CogmoteStatusError` when cogmoteGO refuses the status or cannot
+        Raises ``CogmoteStatusError`` when cogmoteGO refuses the status or cannot
         be reached.
         """
         try:
@@ -77,7 +77,7 @@ class CogmoteStatus:
 
 
 class StatusReporter:
-    """Shows the device finishing, with the steps after the run, until :meth:`close`.
+    """Shows the device finishing, with the steps after the run, until ``close``.
 
     A change of a step's state is sent at once, progress within a step at most every
     ``interval_s``.

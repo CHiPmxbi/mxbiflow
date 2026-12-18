@@ -1,7 +1,7 @@
 """Export a camera recording to standard MP4 files.
 
-:func:`export_video` asks MediaMTX's playback server for one MP4 per recorded
-timespan, without re-encoding, and writes its WebVTT subtitles (:mod:`.subtitles`). A
+``export_video`` asks MediaMTX's playback server for one MP4 per recorded
+timespan, without re-encoding, and writes its WebVTT subtitles (``.subtitles``). A
 file is named by the time of its first frame, like a segment.
 
 MediaMTX writes MP4 sizes and offsets in 32 bits, so a file over 4 GiB would be corrupt.
@@ -58,7 +58,7 @@ def export_video(
     Yields the bytes written so far, after every chunk. The export only runs while the
     caller loops over it, and is complete when the loop ends.
 
-    Raises :class:`ExportError` or :class:`OSError` with the segments untouched; a
+    Raises ``ExportError`` or ``OSError`` with the segments untouched; a
     retry starts over, so what an earlier attempt left in ``directory`` is removed.
     """
     _empty(directory)

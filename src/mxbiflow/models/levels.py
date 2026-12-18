@@ -1,7 +1,7 @@
 """Levels, the progress of a stage that gets harder step by step.
 
 A stage uses them with ``progress = Levels`` and a
-:class:`~mxbiflow.models.stage_config.StageConfig`, whose level table has the parameters
+``StageConfig``, whose level table has the parameters
 of each level.
 """
 

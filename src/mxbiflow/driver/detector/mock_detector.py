@@ -49,7 +49,7 @@ class _Transition(NamedTuple):
 class MockDetector:
     """Detector stub that performs no I/O.
 
-    Implements the :class:`Detector` protocol.
+    Implements the ``Detector`` protocol.
 
     This class lets you drive the detector state machine manually to produce
     events such as animal entered/left and unknown animal entered.
@@ -104,7 +104,7 @@ class MockDetector:
         event: DetectorEvent,
         callback: Callable[[DetectionResult], None],
     ) -> None:
-        """Subscribe *callback* to a specific :class:`DetectorEvent`."""
+        """Subscribe *callback* to a specific ``DetectorEvent``."""
         self._callbacks[event].append(callback)
 
     # ---- Detector protocol: lifecycle ------------------------------------
@@ -149,7 +149,7 @@ class MockDetector:
             self._current_animal_id = None
 
     def unknown_animal_entered(self) -> None:
-        """Emit an :attr:`DetectorEvent.UNKNOWN_ANIMAL_ENTERED` event."""
+        """Emit an ``DetectorEvent.UNKNOWN_ANIMAL_ENTERED`` event."""
         with self._lock:
             self._emit(
                 DetectorEvent.UNKNOWN_ANIMAL_ENTERED,
@@ -157,7 +157,7 @@ class MockDetector:
             )
 
     def fault_detected(self) -> None:
-        """Emit a :attr:`DetectorEvent.FAULT_DETECTED` event."""
+        """Emit a ``DetectorEvent.FAULT_DETECTED`` event."""
         with self._lock:
             self._emit(
                 DetectorEvent.FAULT_DETECTED,
@@ -216,7 +216,7 @@ class MockDetector:
         animal_id: str | None = None,
         error: bool = False,
     ) -> DetectionResult:
-        """Create a :class:`DetectionResult` with current timestamp."""
+        """Create a ``DetectionResult`` with current timestamp."""
         return DetectionResult(
             timestamp=time(),
             animal_id=animal_id,

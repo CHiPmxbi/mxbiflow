@@ -1,6 +1,6 @@
 """Eye-tracker plugins: packages that add a tracker backend through an entry point.
 
-A plugin package exposes one :class:`EyetrackerPlugin` in the ``mxbiflow.eyetrackers``
+A plugin package exposes one ``EyetrackerPlugin`` in the ``mxbiflow.eyetrackers``
 entry point group, for example in its ``pyproject.toml``::
 
     [project.entry-points."mxbiflow.eyetrackers"]

@@ -37,7 +37,7 @@ class DetectorEvent(StrEnum):
 
 @dataclass
 class DetectionResult:
-    """Detection result emitted alongside a :class:`DetectorEvent`.
+    """Detection result emitted alongside a ``DetectorEvent``.
 
     Attributes
     ----------

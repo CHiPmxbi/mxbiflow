@@ -26,7 +26,7 @@ class SessionCounter:
     def next(self) -> int:
         """Take the day's next number.
 
-        Raises :class:`~mxbiflow.errors.RunRefused` for a file it cannot read.
+        Raises ``RunRefused`` for a file it cannot read.
         """
         state = self._load()
         today = datetime.now(UTC).date().isoformat()

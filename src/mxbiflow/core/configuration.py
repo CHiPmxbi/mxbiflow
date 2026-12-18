@@ -22,7 +22,7 @@ class Configuration(BaseModel):
     def read(cls, path: Path) -> Self:
         """Return the configuration in the file ``path``; unknown fields are refused.
 
-        Raises :class:`~mxbiflow.core.config_store.InvalidConfigError`.
+        Raises ``InvalidConfigError``.
         """
         return validate_config(cls, read_json_file(path), path)
 

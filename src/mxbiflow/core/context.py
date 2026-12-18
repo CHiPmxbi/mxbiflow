@@ -59,7 +59,7 @@ class MXBIFlow:
         available: none measured yet, aged out, or the sample stream stopped.
 
         Scenes read this from ``update(dt_s)``, so gaze is consumed once per
-        frame without blocking the game loop. See ``docs/eyetracking.md``.
+        frame without blocking the game loop. See ``docs/en/eyetracking.md``.
         """
         eyetracker = self._mxbi.eyetracker
         return None if eyetracker is None else eyetracker.sample()
@@ -78,7 +78,7 @@ class MXBIFlow:
     ) -> None:
         """Report a finished trial of the current animal.
 
-        Counts it in the run summary and gives it to :attr:`trial_publisher`, if the run
+        Counts it in the run summary and gives it to ``trial_publisher``, if the run
         has one. Call it once per trial; ``correct=None``
         leaves the trial out of accuracy. Pass the record model, not its dump: its
         ``AnimalBaseInfo`` has the level and the trial number the trial started with.

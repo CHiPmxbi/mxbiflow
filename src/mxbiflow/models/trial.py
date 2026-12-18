@@ -1,7 +1,7 @@
 """A trial's record and its mark.
 
 A record model's ``AnimalBaseInfo`` field is the animal's state when the trial started.
-:data:`COLUMN` in a field's ``json_schema_extra`` marks it as worth a column wherever the
+``COLUMN`` in a field's ``json_schema_extra`` marks it as worth a column wherever the
 trials are shown as a table, next to ``unit`` and ``decimals``::
 
     response_latency_ms: float | None = Field(

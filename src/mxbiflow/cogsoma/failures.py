@@ -1,7 +1,7 @@
 """What the outside is told when a run does not start or crashes.
 
-An experiment decorates its ``main`` with :func:`report_failures`. A refused run
-(:class:`~mxbiflow.errors.RunRefused`) is logged and exits with status 1; a crash,
+An experiment decorates its ``main`` with ``report_failures``. A refused run
+(``RunRefused``) is logged and exits with status 1; a crash,
 Ctrl+C among them, is logged and raised. Either way systemd gets the reason, which
 cogmoteGO shows. A refused run started by cogmote is also told to the device's
 subscribers.

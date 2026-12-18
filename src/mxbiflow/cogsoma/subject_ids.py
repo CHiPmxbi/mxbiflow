@@ -7,7 +7,7 @@ from .errors import CogmoteConfigError
 def subject_ids(config: SessionConfig) -> dict[str, UUID]:
     """Each subject's CogMatrix ID, by its name, the animal's name in the run.
 
-    Raises :class:`CogmoteConfigError` when there is no subject, or one without an ID.
+    Raises ``CogmoteConfigError`` when there is no subject, or one without an ID.
     """
     ids = {subject.name: subject.id for subject in config.subjects if subject.id}
     missing = [s.name for s in config.subjects if s.name not in ids]

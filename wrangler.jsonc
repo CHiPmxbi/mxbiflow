@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "mxbiflow-docs",
+  "compatibility_date": "2026-12-18",
+  "assets": { "directory": "./site", "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "mxbiflow-docs.cogsoma.org", "custom_domain": true }],
+  // A pull request's preview is at <branch>-mxbiflow-docs.<account>.workers.dev.
+  "workers_dev": false,
+  "preview_urls": true
+}

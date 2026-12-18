@@ -62,7 +62,7 @@ _MAX_TAG_AGE_S: float = 1.0
 class RFIDContinuousDetector:
     """Detect animals using only an RFID reader.
 
-    Implements the :class:`Detector` protocol.
+    Implements the ``Detector`` protocol.
 
     Detection logic
     ---------------
@@ -138,7 +138,7 @@ class RFIDContinuousDetector:
         event: DetectorEvent,
         callback: Callable[[DetectionResult], None],
     ) -> None:
-        """Subscribe *callback* to a specific :class:`DetectorEvent`."""
+        """Subscribe *callback* to a specific ``DetectorEvent``."""
         self._callbacks[event].append(callback)
 
     # ---- Detector protocol: lifecycle ------------------------------------
