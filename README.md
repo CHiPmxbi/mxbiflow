@@ -342,7 +342,7 @@ prints its JSON Schema. A file without `cogsoma_config` is a local run; there is
 {
   "experiment_config": {"session": {}, "hardware": {}},
   "cogsoma_config": {
-    "cogmote": {"configuration_id": "…", "device_name": "rig-3", "send_report": false},
+    "cogmote": {"configuration_id": "…", "revision": "…", "device_name": "rig-3", "send_report": false},
     "cogmatrix": {
       "url": "https://matrix.example/api/graphql",
       "operator": {"issuer": "…", "subject": "…"},
@@ -355,8 +355,7 @@ prints its JSON Schema. A file without `cogsoma_config` is a local run; there is
 ```
 
 Each part of `cogsoma_config` is for the object of the same name in `main`. `camera` is `null` to not
-record. `Cogmote` needs every subject's ID, to write back to; `CogMatrix` needs all
-four of its fields, and refuses the run otherwise. cogmote fills in the fields that
+record. `CogMatrix` needs every subject's ID and all four of its fields, and refuses the run otherwise. cogmote fills in the fields that
 are `readOnly` in the schema, the operator the others.
 
 mxbiflow checks all of it before the run starts, and a run that doesn't fit does not
@@ -387,9 +386,9 @@ session.set_stage_config(config.model_copy(update={"reward_ms": 80}))
 animal and stage by default, raises `TypeError` unless `new_config` is an
 instance of the stage's `config_model`, and keeps the fields that differ from
 the stage default as the animal's own defaults. A completed run writes every
-animal's configuration back: a run from cogmote to cogmote through cogmoteGO
-(`PUT /subjects`), the first step after the run, and every run to
-`config/run.json`. The last write wins. An aborted or crashed run writes
+animal's configuration back: a run from cogmote sends its whole session to cogmote
+through cogmoteGO (`PUT /run/session`), the first step after the run, and every run to
+`config/run.json`. An aborted or crashed run writes
 nothing back, so the next run starts where it did.
 
 A run never queries CogMatrix for animals: it takes the subjects of its

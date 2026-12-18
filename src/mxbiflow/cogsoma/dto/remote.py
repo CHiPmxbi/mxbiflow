@@ -41,7 +41,12 @@ class CogmoteConfig(BaseModel):
 
     configuration_id: str = Field(
         min_length=1,
-        description="The configuration a completed run writes its subjects back to",
+        description="The configuration a completed run writes its session back to",
+        json_schema_extra=_READ_ONLY,
+    )
+    revision: str = Field(
+        min_length=1,
+        description="The configuration's revision the run started with",
         json_schema_extra=_READ_ONLY,
     )
     device_name: str = Field(min_length=1, json_schema_extra=_READ_ONLY)

@@ -9,7 +9,6 @@ from uuid import UUID
 from subjects import make_subject
 
 from mxbiflow.cogsoma.cogmatrix.target import cogmatrix_target
-from mxbiflow.cogsoma.cogmote.subject_configs import SubjectWriteBack
 from mxbiflow.cogsoma.dto.remote import CogMatrixConfig, RemoteSessionConfig
 from mxbiflow.cogsoma.errors import CogmoteConfigError
 from mxbiflow.cogsoma.start import read_config
@@ -39,7 +38,7 @@ EXPERIMENT_CONFIG: dict[str, Any] = {
     },
 }
 COGSOMA_CONFIG: dict[str, Any] = {
-    "cogmote": {"configuration_id": "c1", "device_name": "Rig 3"},
+    "cogmote": {"configuration_id": "c1", "revision": "r1", "device_name": "Rig 3"},
     "cogmatrix": {
         "url": "https://matrix.example/api/graphql",
         "operator": {"issuer": "https://id.example", "subject": "u1"},
@@ -128,7 +127,7 @@ class ConfigurationFileTests(unittest.TestCase):
         for data, reason in (
             (cogsoma_with("cogmote", configuration_id=""), "configuration_id"),
             (cogsoma_with("cogmote", device_name=None), "device_name"),
-            (cogsoma_with("cogmote", revision="r1"), "revision"),
+            (cogsoma_with("cogmote", revision=""), "revision"),
             (cogsoma_with("cogmatrix", repository={"name": "R"}), "repository.id"),
             (cogsoma_with("camera", capture_latency_ms=-1), "capture_latency_ms"),
         ):
@@ -183,36 +182,6 @@ class CogMatrixTargetTests(unittest.TestCase):
         self.assertEqual(target.subject_ids, (UUID(MIRA),))
         self.assertEqual(str(target.protocol_id), PROTOCOL)
         self.assertEqual(str(target.repository_id), REPOSITORY)
-
-
-class SubjectWriteBackTests(unittest.TestCase):
-    def test_sends_each_animals_configuration_by_subject_id(self) -> None:
-        write_back = SubjectWriteBack(
-            configuration_id="c1", subject_ids={"Mira": UUID(MIRA)}
-        )
-        own = {"detect": {"reward_ms": 5}}
-        session = Mock()
-        session.subjects.return_value = (
-            make_subject("Mira", "t1", stage="detect", level=3, stages=own),
-        )
-
-        configs = write_back.configs(session)
-        self.assertEqual(
-            {id: c.model_dump() for id, c in configs.items()},
-            {MIRA: {"stage": "detect", "level": 3, "stages": own}},
-        )
-        with patch(
-            "mxbiflow.cogsoma.cogmote.subject_configs.SubjectConfigs"
-        ) as cogmote:
-            write_back.send(configs)
-        put = cogmote.return_value.__enter__.return_value.write_back
-        [(configuration, written)] = [call.args for call in put.call_args_list]
-        self.assertEqual(configuration, "c1")
-        self.assertEqual(written[MIRA].stages, own)
-
-        session.subjects.return_value = (make_subject("Kiwi", "t9"),)
-        with self.assertRaisesRegex(CogmoteConfigError, "Kiwi is not a subject"):
-            write_back.configs(session)
 
 
 class DetectorBridgeTagTests(unittest.TestCase):

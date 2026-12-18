@@ -226,7 +226,7 @@ class DescribeTests(unittest.TestCase):
 
         self.assertEqual(
             fields("CogmoteConfig", "readOnly"),
-            {"configuration_id": True, "device_name": True},
+            {"configuration_id": True, "revision": True, "device_name": True},
         )
         self.assertEqual(
             fields("CogMatrixConfig", "readOnly"), {"url": True, "operator": True}
