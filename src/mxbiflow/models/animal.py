@@ -11,6 +11,7 @@ from pydantic import (
     field_serializer,
 )
 
+from .levels import Levels
 from .subject import Subject
 
 type ContextMap = dict[str, SerializeAsAny[BaseModel]]
@@ -38,10 +39,12 @@ class ContextState(BaseModel):
 
 
 class AnimalBaseInfo(BaseModel):
+    """Where the animal is; the level fields are ``None`` in a stage without levels."""
+
     animal: str
     trial_id: int
-    level: int
-    level_trial_id: int
+    level: int | None
+    level_trial_id: int | None
     animal_session_id: int
     animal_session_trial_id: int
 
@@ -50,9 +53,15 @@ class StageState(ContextState):
     stage_name: str
     stage_trial_id: int = Field(default=0, ge=0)
 
-    initial_level: int = Field(default=0, ge=0)
-    level: int = Field(default=0, ge=0)
-    level_trial_id: int = Field(default=0, ge=0)
+    # None in a stage without progress.
+    initial_progress: Levels | None = None
+    progress: Levels | None = None
+
+    def require_levels(self) -> Levels:
+        """The animal's levels; raises ``ValueError`` in a stage without them."""
+        if self.progress is None:
+            raise ValueError(f"stage {self.stage_name} has no levels")
+        return self.progress
 
 
 class StageSnapshot(ContextState):
@@ -60,9 +69,8 @@ class StageSnapshot(ContextState):
 
     stage_name: str
     stage_trial_id: int = Field(ge=0)
-    initial_level: int = Field(ge=0)
-    level: int = Field(ge=0)
-    level_trial_id: int = Field(ge=0)
+    initial_progress: Levels | None
+    progress: Levels | None
 
     @classmethod
     def from_state(cls, state: StageState) -> StageSnapshot:
@@ -70,9 +78,8 @@ class StageSnapshot(ContextState):
             contexts=deepcopy(state.contexts),
             stage_name=state.stage_name,
             stage_trial_id=state.stage_trial_id,
-            initial_level=state.initial_level,
-            level=state.level,
-            level_trial_id=state.level_trial_id,
+            initial_progress=deepcopy(state.initial_progress),
+            progress=deepcopy(state.progress),
         )
 
 
@@ -125,11 +132,12 @@ class Animal(ContextState):
         if current_session is None:
             raise ValueError("Animal session is not started")
 
+        levels = self.current_stage.progress
         return AnimalBaseInfo(
             animal=self.subject.name,
             trial_id=self.trial_id,
-            level=self.current_stage.level,
-            level_trial_id=self.current_stage.level_trial_id,
+            level=None if levels is None else levels.level,
+            level_trial_id=None if levels is None else levels.trial_id,
             animal_session_id=current_session.session_id,
             animal_session_trial_id=current_session.trial_id,
         )

@@ -87,13 +87,14 @@ class MXBIFlow:
         animal = self._session.require_current_animal()
         stage = animal.current_stage
         base_info = split_record(record)[0] if isinstance(record, BaseModel) else None
+        base_info = base_info or animal.base_info
         self._trials.append(
             TrialMark(
                 at=datetime.now(UTC),
                 animal=animal.name,
                 stage=stage.stage_name,
-                level=base_info.level if base_info else stage.level,
-                trial_id=base_info.trial_id if base_info else animal.trial_id,
+                level=base_info.level,
+                trial_id=base_info.trial_id,
                 correct=correct,
             )
         )

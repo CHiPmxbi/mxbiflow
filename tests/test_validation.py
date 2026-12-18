@@ -2,12 +2,13 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from pydantic import Field
 from subjects import make_subject
 
 from mxbiflow.driver import MXBIModel
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageLevel
 from mxbiflow.scene import Scene, SceneManager
@@ -29,6 +30,7 @@ class TouchConfig(StageConfig[Level]):
 
 class Touch(Scene):
     config_model = TouchConfig
+    progress = Levels
 
     def start(self) -> None: ...
     def quit(self) -> None: ...
@@ -40,7 +42,7 @@ class Touch(Scene):
 class Plain(Touch):
     config_model = None
     config_template = None
-    level_table: ClassVar[dict[str, list[int]]] = {"default": [1, 2]}
+    progress = None
 
 
 class CheckSessionConfigTests(unittest.TestCase):
@@ -56,7 +58,7 @@ class CheckSessionConfigTests(unittest.TestCase):
     def check(
         self,
         stage: str = "touch",
-        level: int = 1,
+        level: int | None = 1,
         own: dict[str, dict[str, Any]] | None = None,
         **settings: Any,
     ) -> None:
@@ -75,8 +77,8 @@ class CheckSessionConfigTests(unittest.TestCase):
 
     def test_a_fitting_configuration_passes(self) -> None:
         self.check()
-        self.check("idle", 0)
-        self.check("plain", 2)
+        self.check("idle", None)
+        self.check("plain", None)
         self.check(own={"touch": {"levels": [{"id": 1, "size": 0.2}]}})
         self.check(stage_configs={"touch": {**DEFAULT, "gap_ms": 5}})
 
@@ -97,10 +99,11 @@ class CheckSessionConfigTests(unittest.TestCase):
         self.refused(
             "stage touch: .*gap_ms",
             stage="plain",
+            level=None,
             stage_configs={"touch": {**DEFAULT, "gap_ms": "long"}},
         )
         self.template.write_text(json.dumps({"default": {}}))
-        self.refused("stage touch: .*levels", stage="plain")
+        self.refused("stage touch: .*levels", stage="plain", level=None)
 
     def test_unknown_fields_are_refused(self) -> None:
         self.refused(
@@ -126,6 +129,7 @@ class CheckSessionConfigTests(unittest.TestCase):
         self.refused(
             "Mira, stage touch: .*size",
             stage="plain",
+            level=None,
             own={"touch": {"levels": [{"id": 1, "size": 2}]}},
         )
         self.refused("each with an id", own={"touch": {"levels": [{"size": 0.1}]}})
@@ -133,13 +137,30 @@ class CheckSessionConfigTests(unittest.TestCase):
 
     def test_the_level_exists_in_the_configuration_the_subject_gets(self) -> None:
         self.refused("Mira, stage touch: no level 3", level=3)
-        self.refused("Mira, stage plain: no level 3", stage="plain", level=3)
         third = {"id": 3, "size": 0.1}
         self.check(level=3, own={"touch": {"levels": [third]}})
         self.check(
             level=3,
             stage_configs={"touch": {**DEFAULT, "levels": [*DEFAULT["levels"], third]}},
         )
+
+    def test_progress_is_there_exactly_when_the_stage_has_levels(self) -> None:
+        self.refused("Mira, stage touch: the stage has levels", level=None)
+        for stage in ("plain", "idle"):
+            self.refused(
+                f"Mira, stage {stage}: the stage has no levels", stage=stage, level=1
+            )
+
+    def test_levels_need_a_level_table_and_a_table_needs_levels(self) -> None:
+        class NoTable(Plain):
+            progress = Levels
+
+        class NoLevels(Touch):
+            progress = None
+
+        for scene in (NoTable, NoLevels):
+            with self.subTest(scene), self.assertRaisesRegex(TypeError, "needs both"):
+                self.scenes.register([scene])
 
 
 class CheckHardwareTests(unittest.TestCase):

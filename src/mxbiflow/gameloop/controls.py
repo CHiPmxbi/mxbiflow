@@ -7,7 +7,7 @@ import pygame
 from ..commands import Reply
 from ..core.context import MXBIFlow
 from ..models.animal import Animal
-from ..models.stage_config import DEFAULT_KEY, LEVELS_KEY, merge_overrides, rows_of
+from ..models.stage_config import StageConfig, for_animal
 from ..scene import SceneManager
 from ..utils.logger import logger
 from .scheduler import Scheduler
@@ -41,10 +41,30 @@ class Controls:
         return Reply()
 
     def level_up(self) -> Reply:
-        return self._change_level(1)
+        animal = self._session.current_animal
+        if animal is None:
+            return _refused(_NO_ANIMAL)
+        levels = animal.current_stage.progress
+        if levels is None:
+            return _refused(f"{animal.current_stage_name} has no levels")
+        if not levels.level_up(last_level=self._last_level(animal)):
+            return _refused(
+                f"{animal.current_stage_name} has no level {levels.level + 1}"
+            )
+        self._scheduler.refresh()
+        return Reply()
 
     def level_down(self) -> Reply:
-        return self._change_level(-1)
+        animal = self._session.current_animal
+        if animal is None:
+            return _refused(_NO_ANIMAL)
+        levels = animal.current_stage.progress
+        if levels is None:
+            return _refused(f"{animal.current_stage_name} has no levels")
+        if not levels.level_down():
+            return _refused(f"{animal.current_stage_name} has no level 0")
+        self._scheduler.refresh()
+        return Reply()
 
     def next_stage(self) -> Reply:
         """Move the animal to the next stage of the session's ``stage_order``."""
@@ -91,29 +111,14 @@ class Controls:
         logger.info("screen captured: %s", path)
         return Reply()
 
-    def _change_level(self, change: int) -> Reply:
-        animal = self._session.current_animal
-        if animal is None:
-            return _refused(_NO_ANIMAL)
-        level = animal.current_stage.level + change
-        levels = self._levels(animal)
-        if level < 0 or (levels and level not in levels):
-            return _refused(f"{animal.current_stage_name} has no level {level}")
-        if change > 0:
-            self._session.level_up()
-        else:
-            self._session.level_down()
-        self._scheduler.refresh()
-        return Reply()
-
-    def _levels(self, animal: Animal) -> list[int]:
-        """The levels of the animal's stage, empty when the stage declares none."""
+    def _last_level(self, animal: Animal) -> int:
+        """The last level of the animal's stage, its own levels included."""
         scene = self._scenes[animal.current_stage_name]
-        if scene.config_model is None:
-            return scene.level_ids()
+        model = scene.config_model
+        if model is None or not issubclass(model, StageConfig):
+            raise TypeError(f"{scene.__name__} has no level table")
         document = scene.config_document(self._session)
-        config = merge_overrides(document[DEFAULT_KEY], document.get(animal.name, {}))
-        return [row["id"] for row in rows_of(config.get(LEVELS_KEY, []))]
+        return for_animal(model, document, animal.name).last_level
 
 
 def _refused(reason: str) -> Reply:

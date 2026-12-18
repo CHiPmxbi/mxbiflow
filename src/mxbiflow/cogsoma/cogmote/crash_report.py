@@ -14,6 +14,7 @@ from platform import platform, python_version
 from pymotego import MAX_NOTIFICATION_BODY_BYTES
 
 from ...core.path import get_default_log_file_path
+from ...models.animal import StageState
 from ...models.session import Session
 from ...utils.logger import logger
 from ..notify import notify
@@ -43,12 +44,17 @@ def _environment_summary() -> str:
     )
 
 
+def _stage(stage: StageState) -> str:
+    if stage.progress is None:
+        return stage.stage_name
+    return f"{stage.stage_name} level {stage.progress.level}"
+
+
 def _session_context(session: Session) -> str:
     """Summary of the session's animals."""
     try:
         animals = [
-            f"{animal.name} ({animal.current_stage.stage_name} level "
-            f"{animal.current_stage.level}, trial {animal.trial_id})"
+            f"{animal.name} ({_stage(animal.current_stage)}, trial {animal.trial_id})"
             for animal in session.animals.values()
         ]
         return "\n".join(animals) if animals else "no animals configured"

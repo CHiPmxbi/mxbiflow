@@ -18,7 +18,8 @@ class StageManifest(BaseModel):
     title: str
     description: str
     levels: tuple[StageLevel, ...]
-    """The level IDs; the parameters of each level are in the template."""
+    """The level IDs, none for a stage without levels; the parameters of each level are in
+    the template."""
     config_schema: dict[str, JsonValue] | None = Field(serialization_alias="schema")
     template: dict[str, JsonValue] | None
 

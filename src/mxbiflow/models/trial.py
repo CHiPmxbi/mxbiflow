@@ -60,6 +60,11 @@ def model_of(annotation: Any) -> type[BaseModel] | None:
     return None
 
 
+def stage_label(stage: str, level: int | None) -> str:
+    """``stage@level``, or only the stage when it has no levels."""
+    return stage if level is None else f"{stage}@{level}"
+
+
 @dataclass(frozen=True)
 class TrialMark:
     """A finished trial, stamped with the rig's clock."""
@@ -67,6 +72,6 @@ class TrialMark:
     at: datetime
     animal: str
     stage: str
-    level: int
+    level: int | None
     trial_id: int
     correct: bool | None

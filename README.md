@@ -206,8 +206,6 @@ Each stage is a `Scene`. mxbiflow creates one for every trial and gives it the r
 
 ```python
 class MyScene(Scene):
-    level_table = {"default": [1, 2, 3]}
-
     def __init__(self, mxbiflow: MXBIFlow) -> None:
         super().__init__(mxbiflow)
         self._animal = self._mxbiflow.session.require_current_animal()
@@ -268,7 +266,8 @@ After each trial, a scene reports the result once:
 self._mxbiflow.publish_trial(result, correct=is_correct)
 ```
 
-mxbiflow patches the device status in cogmoteGO (animal and `stage@level`)
+mxbiflow patches the device status in cogmoteGO (animal and `stage@level`, or only the
+stage when it has no levels)
 so the cogmote device page shows the run live, and publishes the record to the `trials` broadcast. An event
 holds the trial's context at the top level (`trial_id`, `animal`, `stage`,
 `level`, `correct`, the rest of `AnimalBaseInfo` and `session_id`) and the
@@ -311,7 +310,7 @@ mxbiflow takes one configuration, complete enough to run the experiment once
       {
         "name": "Mira",
         "rfid_tag": "0001",
-        "config": {"stage": "final", "level": 1, "stages": {"final": {"p1": 0.4}}}
+        "config": {"stage": "final", "progress": {"level": 1}, "stages": {"final": {"p1": 0.4}}}
       }
     ],
     "unknown_animal_as": "Mira",
@@ -356,7 +355,7 @@ are `readOnly` in the schema, the operator the others.
 
 mxbiflow checks all of it before the run starts, and a run that doesn't fit does not
 start: every registered stage's configuration, each subject's own defaults merged over
-it, that each subject's level exists in its stage, every stage name, and unknown
+it, that each subject's progress fits its stage, every stage name, and unknown
 fields, which are refused and not ignored.
 
 In cogmote, operators edit the same configuration. The fields with a marker get a
@@ -366,11 +365,12 @@ record.
 
 Each subject has its name, exactly one RFID tag and its configuration (#307):
 
-`stage` and `level` are where the subject's next run starts; `stages` maps a
+`stage` and `progress` are where the subject's next run starts: `progress` is
+`{"level": 2}` in a stage with levels and `null` in one without. `stages` maps a
 stage name to the fields of that stage's configuration that differ for this
 subject, its own defaults. CogMatrix keeps none of it.
 
-During a run the scheduler moves the stage and level as before, and the
+During a run the scheduler moves the stage, the stage moves the level, and the
 experiment changes a stage's configuration for an animal with a typed object:
 
 ```python
@@ -496,6 +496,32 @@ and are merged over the default before validation:
 Levels merge by `id`, so `{"levels": [{"id": 2, "target_size": 0.35}]}` changes one field of
 level 2; every other list is replaced as a whole.
 A stage without levels may use any pydantic model as `config_model`.
+
+A stage that moves animals from level to level also says `progress = Levels`
+(`mxbiflow.models.levels`); one without it has no levels. It needs the level table, and
+registering a stage with only one of the two is an error. The scene reads and changes the
+animal's level itself:
+
+```python
+class TouchscreenTraining(Scene):
+    config_model = TouchConfig
+    config_template = Path(__file__).parent / "config.json"
+    progress = Levels
+
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        super().__init__(mxbiflow)
+        animal = mxbiflow.session.require_current_animal()
+        self._levels = animal.current_stage.require_levels()  # self._levels.level
+
+    def quit(self) -> None:
+        if self._passed():
+            self._levels.level_up(last_level=self._config.last_level)
+```
+
+`level_up` and `level_down` return `False` and change nothing at the last and the first
+level. An animal starts at level 1 in a stage it was not in during the run; only the
+progress in its current stage is kept for the next run.
+
 `config_document(session)` returns under `"default"` the stage's configuration in the
 run's `stage_configs`, else the template's, with each animal's own defaults for the stage under its name, as
 `set_stage_config` last changed them.

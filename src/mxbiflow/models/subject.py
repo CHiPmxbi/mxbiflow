@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .levels import Levels
 from .schema import COGMATRIX_MARKER, STAGE_MARKER
 
 
@@ -14,7 +15,10 @@ class SubjectConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     stage: str = Field(default="idle", json_schema_extra={STAGE_MARKER: True})
-    level: int = Field(default=0, ge=0)
+    progress: Levels | None = Field(
+        default=None,
+        description="The subject's level in this stage; null in a stage without levels",
+    )
     stages: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
         description=(

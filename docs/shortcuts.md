@@ -11,8 +11,8 @@ operator's actions in `controls.py`.
 | `c` | Capture a screenshot | Saved to the session screenshot directory. |
 | `0` – `5` | Simulate the RFID animal at the corresponding index entering | Index follows the configured animal map order; only effective with a mock detector. |
 | `l` | Simulate the current animal leaving | Only effective with a mock detector. |
-| `[` | Level down | Lowers the current animal's level in its stage, down to the stage's first level. |
-| `]` | Level up | Raises the current animal's level in its stage, up to the stage's last level. |
+| `[` | Level down | Lowers the current animal's level in its stage, down to level 1. Does nothing in a stage without levels. |
+| `]` | Level up | Raises the current animal's level in its stage, up to the stage's last level. Does nothing in a stage without levels. |
 | `,` | Previous stage | Moves to the previous stage in the session's `stage_order` list. |
 | `.` | Next stage | Moves to the next stage in the session's `stage_order` list. |
 

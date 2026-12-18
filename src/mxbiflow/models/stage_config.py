@@ -13,6 +13,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from .levels import Levels
+
 DEFAULT_KEY = "default"
 LEVELS_KEY = "levels"
 """The level table's field in a stage configuration, reserved for it."""
@@ -44,6 +46,10 @@ class StageConfig[LevelT: StageLevel](BaseModel):
                 f"level IDs must be 1, 2, 3, … in order, got {', '.join(map(str, ids))}"
             )
         return levels
+
+    @property
+    def last_level(self) -> int:
+        return len(self.levels)
 
     def level(self, id: int) -> LevelT:
         """Return the level ``id``; raises ``ValueError`` when there is none."""
@@ -149,10 +155,12 @@ def _changed_rows(
 
 @dataclass(frozen=True)
 class StageDefinition:
-    """What a run needs to change a stage's configuration for an animal.
+    """What a run needs to put an animal in a stage and change its configuration there.
 
     ``default`` returns the stage default, as the run's configuration gives it.
+    ``progress`` is what the stage keeps per animal, ``None`` for nothing.
     """
 
     model: type[BaseModel]
     default: Callable[[], Mapping[str, Any]]
+    progress: type[Levels] | None = None

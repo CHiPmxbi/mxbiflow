@@ -32,6 +32,8 @@ def _format_duration(seconds: float) -> str:
 
 
 def _format_level(stage: StageSummary) -> str:
+    if stage.initial_level is None or stage.final_level is None:
+        return "–"
     change = stage.final_level - stage.initial_level
     if change == 0:
         return f"{stage.initial_level} (no change)"

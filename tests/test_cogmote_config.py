@@ -27,7 +27,7 @@ EXPERIMENT_CONFIG: dict[str, Any] = {
                 "id": MIRA,
                 "name": "Mira",
                 "rfid_tag": "t1",
-                "config": {"stage": "detect", "level": 1},
+                "config": {"stage": "detect", "progress": {"level": 1}},
             }
         ],
         "unknown_animal_as": "Mira",

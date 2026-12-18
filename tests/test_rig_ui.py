@@ -26,7 +26,7 @@ from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
 STAGES = ["idle", "train"]
-TABLES = {"idle": {"default": [0]}, "train": {"default": [1, 2, 3]}}
+TABLES = {"idle": {"default": []}, "train": {"default": [1, 2, 3]}}
 GRANT = {
     "user_code": "ABCD-EFGH",
     "verification_uri": "https://id.example/device",
@@ -41,12 +41,18 @@ HARDWARE = {
 }
 
 
-def subject(id: str, name: str, tag: str, stage: str, level: int) -> dict[str, Any]:
+def subject(
+    id: str, name: str, tag: str, stage: str, level: int | None
+) -> dict[str, Any]:
     return {
         "id": id,
         "name": name,
         "rfid_tag": tag,
-        "config": {"stage": stage, "level": level, "stages": {"train": {"x": 1}}},
+        "config": {
+            "stage": stage,
+            "progress": None if level is None else {"level": level},
+            "stages": {"train": {"x": 1}},
+        },
     }
 
 
@@ -71,7 +77,7 @@ def operator_config_answer() -> dict[str, Any]:
                             "Nico",
                             "t2",
                             "idle",
-                            0,
+                            None,
                         ),
                     ],
                     "unknown_animal_as": "Mira",

@@ -39,7 +39,9 @@ from mxbiflow.core.path import (
 )
 from mxbiflow.infra.data_logger import DataLogger
 from mxbiflow.infra.post_processing import SessionSummary
+from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
+from mxbiflow.models.stage_config import StageConfig, StageLevel
 from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
@@ -115,8 +117,6 @@ class Idle(IDLE):
 class Train(Scene):
     """One trial: writes a record, publishes it and ends the run."""
 
-    level_table: ClassVar[dict[str, list[int]]] = {"default": [0]}
-
     def start(self) -> None:
         self._running = True
         self._trial_done = False
@@ -162,13 +162,19 @@ def run_main(manager: SceneManager) -> None:
 class Promote(Train):
     """Moves the animal one level up, then quits or crashes."""
 
-    level_table: ClassVar[dict[str, list[int]]] = {"default": [0, 1]}
+    config_model = StageConfig[StageLevel]
+    progress = Levels
     crashes: ClassVar[bool] = False
+
+    @classmethod
+    def name(cls) -> str:
+        return "train"
 
     def update(self, dt_s: float) -> None:
         if not self._trial_done:
             self._trial_done = True
-            self._mxbiflow.session.level_up()
+            animal = self._mxbiflow.session.require_current_animal()
+            animal.current_stage.require_levels().level_up(last_level=2)
             if self.crashes:
                 raise RuntimeError("boom")
             pygame.event.post(Event(pygame.QUIT))
@@ -181,17 +187,32 @@ class SavedConfigurationTests(TemporaryHome):
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Promote})
         manager.default_scene = "idle"
-        configuration = Configuration.model_validate(CONFIGURATION)
+        configuration = Configuration.model_validate(
+            {**CONFIGURATION, "session": self.session}
+        )
         game = init_gameloop(manager, configuration.session, configuration.hardware)
         self.addCleanup(pygame.display.quit)
         with game:
             self.assertFalse(get_run_config_path().exists())
             game.play()
 
+    @property
+    def session(self) -> dict[str, Any]:
+        """``CONFIGURATION``'s session, with levels in its stage."""
+        (subject,) = CONFIGURATION["session"]["subjects"]
+        config = {**subject["config"], "progress": {"level": 1}}
+        return {
+            **CONFIGURATION["session"],
+            "subjects": [{**subject, "config": config}],
+            "stage_configs": {"train": {"levels": [{"id": 1}, {"id": 2}]}},
+        }
+
     def saved_level(self) -> int:
         saved = Configuration.read(get_run_config_path())
         self.assertEqual(saved.hardware.model_dump(), self.hardware())
-        return saved.session.subjects[0].config.level
+        progress = saved.session.subjects[0].config.progress
+        assert progress is not None
+        return progress.level
 
     @staticmethod
     def hardware() -> dict[str, Any]:
@@ -200,13 +221,13 @@ class SavedConfigurationTests(TemporaryHome):
     def test_a_run_leaves_its_configuration_with_the_progress(self) -> None:
         self.play()
 
-        self.assertEqual(self.saved_level(), 1)
+        self.assertEqual(self.saved_level(), 2)
 
     def test_after_play_the_window_is_closed_and_the_progress_saved(self) -> None:
         self.play()
 
         self.assertFalse(pygame.display.get_init())
-        self.assertEqual(self.saved_level(), 1)
+        self.assertEqual(self.saved_level(), 2)
 
     def test_the_frame_rate_comes_from_the_configuration(self) -> None:
         session = {**CONFIGURATION["session"], "max_fps": 45}
@@ -227,7 +248,7 @@ class SavedConfigurationTests(TemporaryHome):
         ):
             self.play()
 
-        self.assertEqual(self.saved_level(), 0)
+        self.assertEqual(self.saved_level(), 1)
 
 
 class LocalRunTests(TemporaryHome):
