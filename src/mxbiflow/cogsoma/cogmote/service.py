@@ -1,12 +1,12 @@
 """cogmote, as an experiment's ``main`` uses it.
 
-``main`` opens :class:`Cogmote` in a ``with`` statement. Opening it shows the device
-running. ``main`` gives :attr:`Cogmote.trial_publisher` and
-:attr:`Cogmote.remote_control` to ``game.play()``: the first sends each trial to cogmote,
+``main`` opens ``Cogmote`` in a ``with`` statement. Opening it shows the device
+running. ``main`` gives ``Cogmote.trial_publisher`` and
+``Cogmote.remote_control`` to ``game.play()``: the first sends each trial to cogmote,
 the second takes cogmote's commands.
-:meth:`Cogmote.started` tells systemd that the run started; :meth:`Cogmote.finishing`
+``Cogmote.started`` tells systemd that the run started; ``Cogmote.finishing``
 shows the device finishing, with the run's summary and the steps after the run;
-:meth:`Cogmote.finish` writes the run's session back to cogmote, with each subject where
+``Cogmote.finish`` writes the run's session back to cogmote, with each subject where
 its next run starts, and sends the report. When the ``with`` block ends the device shows
 idle, or failed when a step failed. When it ends with an error the device shows the run
 failed, and a crash is reported to the device's subscribers.
@@ -44,11 +44,11 @@ RUN = Step("run", "run")
 class Cogmote:
     """Reports the run ``game`` is about to play to cogmote.
 
-    Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the run
+    Raises ``RunRefused`` when cogmoteGO does not take the run
     start. The run's animals and experimenter go to the rig's ``db.json``.
 
     ``progress`` holds the steps after the run, of every service ``main`` gives it to;
-    cogmote shows them from :meth:`finishing` on.
+    cogmote shows them from ``finishing`` on.
     """
 
     def __init__(self, game: Game, config: CogmoteConfig, progress: Progress) -> None:
@@ -94,7 +94,7 @@ class Cogmote:
         trace: TracebackType | None,
     ) -> None:
         """Show the device idle, or failed when a step failed; after an error, the run
-        failed. A block that ends without an error but without :meth:`finish` raises."""
+        failed. A block that ends without an error but without ``finish`` raises."""
         self._disconnect()
         if error is None and not self._finished:
             unfinished = RuntimeError(

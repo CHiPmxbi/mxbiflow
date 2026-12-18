@@ -30,10 +30,10 @@ class RemoteControl(Protocol):
 
 
 class Game:
-    """One run: ``with game:`` opens the rig and starts the session, :meth:`play` runs it.
+    """One run: ``with game:`` opens the rig and starts the session, ``play`` runs it.
 
     Creating a ``Game`` only puts its parts together. The rig closes and the session ends
-    as soon as :meth:`play` returns or fails, or when the ``with`` block ends before that.
+    as soon as ``play`` returns or fails, or when the ``with`` block ends before that.
     """
 
     def __init__(
@@ -69,7 +69,7 @@ class Game:
     def __enter__(self) -> Self:
         """Open the window and the hardware, then start the session.
 
-        Raises :class:`~mxbiflow.errors.RunRefused` when the session cannot start.
+        Raises ``RunRefused`` when the session cannot start.
         """
         self._open = True
         try:
@@ -90,7 +90,7 @@ class Game:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        """Close what is still open: the block ended before :meth:`play`."""
+        """Close what is still open: the block ended before ``play``."""
         if error is None:
             self._close()
         else:
@@ -127,8 +127,8 @@ class Game:
 
     @property
     def commands(self) -> CommandRegistry:
-        """mxbiflow's commands, for a :class:`RemoteControl`; an experiment registers its
-        own here, before :meth:`play`."""
+        """mxbiflow's commands, for a ``RemoteControl``; an experiment registers its
+        own here, before ``play``."""
         return self._commands
 
     def play(

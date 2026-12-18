@@ -2,7 +2,7 @@
 
 Recording is switched on for the session through MediaMTX's local API, on path ``live``,
 and off at its end. MediaMTX writes fragmented MP4, which keeps all but the last second
-after a crash; :mod:`.export` makes standard MP4 files of it.
+after a crash; ``.export`` makes standard MP4 files of it.
 
 Segment names carry the segment start (``recordPath`` ends in ``%Y-%m-%d_%H-%M-%S-%f``,
 local time).
@@ -31,7 +31,7 @@ RECORDINGS_DIR = Path.home() / "recordings" / CAMERA_PATH
 SEGMENT_NAME_FORMAT = "%Y-%m-%d_%H-%M-%S-%f"
 # MediaMTX starts a segment at the first frame after recording is switched on.
 _START_TOLERANCE = timedelta(seconds=5)
-#: How long :meth:`CameraRecording.stop` waits for MediaMTX to finish the last segment.
+#: How long ``CameraRecording.stop`` waits for MediaMTX to finish the last segment.
 _FINISH_LIMIT_S = 5.0
 
 
@@ -49,7 +49,7 @@ class CameraStartError(Exception):
 
 
 class CameraRecording:
-    """Records the camera path between :meth:`start` and :meth:`stop`."""
+    """Records the camera path between ``start`` and ``stop``."""
 
     def __init__(
         self,
@@ -67,7 +67,7 @@ class CameraRecording:
     def start(self) -> None:
         """Switch recording on.
 
-        Raises :class:`CameraStartError` when MediaMTX refuses.
+        Raises ``CameraStartError`` when MediaMTX refuses.
         """
         recording_start_at = datetime.now(UTC)
         try:
@@ -154,7 +154,7 @@ def segment_start(segment: Path) -> datetime | None:
 
 
 def start_of(segment: Path) -> datetime:
-    """Return the start time of a segment; raises :class:`ValueError` for another name."""
+    """Return the start time of a segment; raises ``ValueError`` for another name."""
     start = segment_start(segment)
     if start is None:
         raise ValueError(f"not a MediaMTX segment name: {segment.name}")

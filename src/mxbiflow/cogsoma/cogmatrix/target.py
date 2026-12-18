@@ -22,9 +22,9 @@ class CogMatrixTarget:
 def cogmatrix_target(
     config: CogMatrixConfig, subjects: Mapping[str, UUID]
 ) -> CogMatrixTarget:
-    """``subjects`` are the subjects' CogMatrix IDs by name (:func:`~mxbiflow.cogsoma.subject_ids.subject_ids`).
+    """``subjects`` are the subjects' CogMatrix IDs by name (``subject_ids``).
 
-    Raises :class:`CogmoteConfigError` when the run cannot be recorded.
+    Raises ``CogmoteConfigError`` when the run cannot be recorded.
     """
     if config.url is None or config.operator is None:
         raise CogmoteConfigError(

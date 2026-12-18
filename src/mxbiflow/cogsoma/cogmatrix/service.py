@@ -1,12 +1,12 @@
 """CogMatrix, as an experiment's ``main`` uses it.
 
-``main`` opens :class:`CogMatrix` in a ``with`` statement. Opening it creates the run's
-session there; :meth:`CogMatrix.finish` ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
+``main`` opens ``CogMatrix`` in a ``with`` statement. Opening it creates the run's
+session there; ``CogMatrix.finish`` ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
 start, the session is created at the end.
 
-:mod:`cogmatrix.pending_session` does the requests and keeps the session's record on
+``cogmatrix.pending_session`` does the requests and keeps the session's record on
 the rig. What still fails after a few attempts is told to the device's subscribers, and
-the record stays for ``python -m mxbiflow.cogsoma upload`` (:mod:`.upload_command`).
+the record stays for ``python -m mxbiflow.cogsoma upload`` (``.upload_command``).
 
 When the ``with`` block ends with an error the session ends as aborted: nothing is
 uploaded, and its list of files stays open, since CogMatrix starts the analysis when the
@@ -59,7 +59,7 @@ class CogMatrix:
     A run that crashed uploads nothing: its session ends as aborted and its data stays
     on the rig.
 
-    Raises :class:`~mxbiflow.errors.RunRefused` when the run cannot be recorded, such as
+    Raises ``RunRefused`` when the run cannot be recorded, such as
     without a protocol or a git version. CogMatrix itself may be out of reach.
     """
 
@@ -97,7 +97,7 @@ class CogMatrix:
         trace: TracebackType | None,
     ) -> None:
         """End the session as aborted when the block ends with an error or without
-        :meth:`finish`; the latter raises."""
+        ``finish``; the latter raises."""
         if self._finished:
             return
         self._abort()
@@ -111,13 +111,13 @@ class CogMatrix:
         """End the session and upload ``files``, then ``video``.
 
         ``files`` are paths in the session's data directory, as
-        :meth:`~mxbiflow.models.session.Session.animal_data_path` gives; a directory
+        ``animal_data_path`` gives; a directory
         stands for every file in it, and one that does not exist is skipped. A file
         uploads under its path without the date and session number.
 
         A request that fails for the network is tried again a few times. What fails
         then stays on the rig, and the device's subscribers are told to run
-        ``python -m mxbiflow.cogsoma upload``. Raises :class:`ValueError` for a path outside this run's
+        ``python -m mxbiflow.cogsoma upload``. Raises ``ValueError`` for a path outside this run's
         directories.
         """
         # On the rig first, so that the command can do whatever fails below.

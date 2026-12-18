@@ -1,6 +1,6 @@
 """Pump-based rewarder implementation.
 
-This module provides :class:`~mxbiflow.driver.rewarder.pump_rewarder.PumpRewarder`, an
+This module provides ``PumpRewarder``, an
 implementation that dispenses rewards by running a pump for a given duration.
 This is often used for liquid delivery, but it is not limited to liquid as long
 as a pump is the appropriate actuator. Rewards are executed on a single
@@ -16,10 +16,10 @@ from mxbiflow.driver.peripheral.pumps.pump import Pump
 
 
 class PumpRewarder:
-    """Dispense pump-driven rewards via a :class:`~mxbiflow.driver.peripheral.pumps.pump.Pump`.
+    """Dispense pump-driven rewards via a ``Pump``.
 
     The rewarder schedules reward requests on a single-thread executor. Calling
-    :meth:`stop_reward` stops the currently running reward quickly; with
+    ``stop_reward`` stops the currently running reward quickly; with
     ``all=True`` it also invalidates queued (not-yet-started) rewards.
 
     Parameters
@@ -144,7 +144,7 @@ class PumpRewarder:
         Notes
         -----
         This rewarder currently only supports time-based rewards. Use
-        :meth:`give_reward` instead.
+        ``give_reward`` instead.
         """
         raise NotImplementedError(
             "give_reward_by_volume is not implemented for PumpRewarder"
@@ -156,7 +156,7 @@ class PumpRewarder:
         Notes
         -----
         This rewarder currently only supports time-based rewards. Use
-        :meth:`give_reward` instead.
+        ``give_reward`` instead.
         """
         raise NotImplementedError(
             "give_reward_by_count is not implemented for PumpRewarder"

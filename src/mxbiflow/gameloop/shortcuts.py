@@ -1,4 +1,4 @@
-"""The keyboard shortcuts of the game loop, see ``docs/shortcuts.md``."""
+"""The keyboard shortcuts of the game loop, see ``docs/en/shortcuts.md``."""
 
 import pygame
 

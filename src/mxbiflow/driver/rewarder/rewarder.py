@@ -1,6 +1,6 @@
 """Rewarder interface definition.
 
-This module defines a :class:`~mxbiflow.driver.rewarder.rewarder.Rewarder` protocol that
+This module defines a ``Rewarder`` protocol that
 reward backends should implement (e.g., liquid pumps, solenoids, feeders).
 """
 

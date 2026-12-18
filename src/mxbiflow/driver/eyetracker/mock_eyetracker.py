@@ -16,10 +16,10 @@ from .plugin import EyetrackerConfig, EyetrackerPlugin
 class MockEyetracker:
     """Eyetracker backend that reports caller-provided samples.
 
-    Implements the :class:`Eyetracker` protocol.
+    Implements the ``Eyetracker`` protocol.
 
-    Samples never age out: the value set through :meth:`set_sample` keeps being
-    reported until it is replaced, cleared, or :meth:`quit` is called.
+    Samples never age out: the value set through ``set_sample`` keeps being
+    reported until it is replaced, cleared, or ``quit`` is called.
     """
 
     def __init__(self) -> None:
@@ -33,7 +33,7 @@ class MockEyetracker:
         self._sample = None
 
     def sample(self) -> EyeSample | None:
-        """Return the sample set through :meth:`set_sample`, if any."""
+        """Return the sample set through ``set_sample``, if any."""
         return self._sample
 
     def set_sample(

@@ -11,7 +11,7 @@ class InvalidConfigError(RunRefused):
 
 
 def read_json_file(path: Path) -> object:
-    """Return what the JSON file ``path`` holds; raises :class:`InvalidConfigError`."""
+    """Return what the JSON file ``path`` holds; raises ``InvalidConfigError``."""
     try:
         return json.loads(path.read_bytes())
     except OSError as error:
@@ -27,7 +27,7 @@ def read_json_file(path: Path) -> object:
 def validate_config[T: BaseModel](config_class: type[T], data: object, path: Path) -> T:
     """Return ``data``, read from ``path``, as ``config_class``.
 
-    Unknown fields are refused. Raises :class:`InvalidConfigError`.
+    Unknown fields are refused. Raises ``InvalidConfigError``.
     """
     try:
         return config_class.model_validate(data, extra="forbid")
@@ -41,7 +41,7 @@ class ConfigStore[T: BaseModel]:
     """A configuration file: a missing one starts from the defaults.
 
     A file that exists but cannot be read or validated raises
-    :class:`InvalidConfigError`; loading never changes the file.
+    ``InvalidConfigError``; loading never changes the file.
     """
 
     def __init__(self, config_path: Path, config_class: type[T]) -> None:

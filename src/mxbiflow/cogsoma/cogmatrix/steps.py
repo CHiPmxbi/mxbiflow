@@ -1,7 +1,7 @@
 """The steps that give CogMatrix a session, with their progress.
 
-The end of a run (:mod:`.service`) and :mod:`.upload_command` do the same steps.
-:class:`cogmatrix.pending_session.PendingSession` does the requests and skips what is
+The end of a run (``.service``) and ``.upload_command`` do the same steps.
+``cogmatrix.pending_session.PendingSession`` does the requests and skips what is
 done; this module adds the camera recording and the progress.
 """
 

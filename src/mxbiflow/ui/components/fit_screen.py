@@ -1,6 +1,6 @@
 """Keep the wizard's dialogs inside the rig's small screen.
 
-A dialog puts its groups in a :class:`ContentScrollArea` and calls :func:`fit_to_screen`
+A dialog puts its groups in a ``ContentScrollArea`` and calls ``fit_to_screen``
 when shown: it is as large as its content, at most the screen's available area, and the
 groups scroll when they do not fit, while the messages and buttons stay visible.
 """

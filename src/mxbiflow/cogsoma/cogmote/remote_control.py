@@ -1,10 +1,10 @@
 """Remote control of the game loop through cogmoteGO's command proxy.
 
 The game loop registers the proxy ``mxbiflow`` with the commands of a
-:class:`~mxbiflow.commands.CommandRegistry`: mxbiflow's own
-(:mod:`mxbiflow.gameloop.builtin_commands`) and the experiment's.
+``CommandRegistry``: mxbiflow's own
+(``mxbiflow.gameloop.builtin_commands``) and the experiment's.
 It polls them once per frame and replies with each command's result. See
-``docs/remote-control.md``.
+``docs/en/remote-control.md``.
 """
 
 from collections.abc import Callable, Sequence

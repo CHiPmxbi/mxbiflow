@@ -160,7 +160,7 @@ class Session:
     def start(self) -> None:
         """Give the run its number and its place under the data root.
 
-        Raises :class:`~mxbiflow.errors.RunRefused` when an earlier run has the same
+        Raises ``RunRefused`` when an earlier run has the same
         date and number.
         """
         if self.state.start_at is not None:

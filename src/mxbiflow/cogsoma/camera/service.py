@@ -21,7 +21,7 @@ EXPORT_VIDEO = Step("export_recording", "Export the camera recording")
 def export_with_progress(
     video: CameraVideo, directory: Path, progress: Progress
 ) -> None:
-    """:func:`export_video` as the step :data:`EXPORT_VIDEO`."""
+    """``export_video`` as the step ``EXPORT_VIDEO``."""
     total = sum(s.stat().st_size for s in video.segments if s.is_file())
     progress.start(EXPORT_VIDEO, total=total, in_bytes=True)
     for written in export_video(video, directory):
@@ -44,7 +44,7 @@ class Camera:
 
     The export is one of the steps after the run, in ``progress``. When the ``with`` block ends while it
     still records, as after an error, the recording is stopped and exported into the
-    run's data directory. Raises :class:`~mxbiflow.errors.RunRefused` when MediaMTX cannot
+    run's data directory. Raises ``RunRefused`` when MediaMTX cannot
     record.
     """
 
