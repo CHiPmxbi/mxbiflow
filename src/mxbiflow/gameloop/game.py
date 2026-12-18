@@ -1,6 +1,8 @@
 import signal
+from contextlib import ExitStack
 from datetime import UTC, datetime
-from typing import Protocol
+from types import TracebackType
+from typing import Protocol, Self
 
 import pygame
 from pygame import Event
@@ -30,6 +32,12 @@ class RemoteControl(Protocol):
 
 
 class Game:
+    """One run: ``with game:`` opens the rig and starts the session, :meth:`play` runs it.
+
+    Creating a ``Game`` only puts its parts together. The rig closes and the session ends
+    as soon as :meth:`play` returns or fails, or when the ``with`` block ends before that.
+    """
+
     def __init__(
         self,
         session: Session,
@@ -37,9 +45,6 @@ class Game:
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
     ) -> None:
-        if not pygame.display.get_init():
-            pygame.display.init()
-
         self._scene_manager = scene_manager
         if session.default_scene:
             self._scene_manager.default_scene = session.default_scene
@@ -49,9 +54,7 @@ class Game:
         self._session = session
         self._mxbi = mxbi
         self._aplayer = self._mxbi.aplayer
-
         self._detector_bridge = detector_bridge
-        self._detector_bridge.start()
 
         self._mxbiflow = MXBIFlow(self._session, self._mxbi)
         self._scheduler = Scheduler(self._mxbiflow, self._scene_manager)
@@ -75,27 +78,54 @@ class Game:
         self._commands = CommandRegistry(builtins)
         self._remote_control: RemoteControl | None = None
 
-        flags = 0
-        if session.fullscreen:
-            flags |= pygame.FULLSCREEN
-
-        self._screen = pygame.display.set_mode(
-            (self._mxbi.screen_size.width, self._mxbi.screen_size.height),
-            flags,
-        )
-
-        if session.hide_cursor:
-            pygame.mouse.set_visible(False)
-
         self._clock = pygame.time.Clock()
+        self._open = False
         self._running = True
 
-        self._mxbi.begin()
-        scene_manager.switch(scene_manager.default_scene(self._mxbiflow), defer=False)
+    def __enter__(self) -> Self:
+        """Open the window and the hardware, then start the session.
 
-        if self._scene_manager.current is not None:
-            self._session.set_current_scene(type(self._scene_manager.current).name())
-        self._session.start(get_data_dir_path())
+        Raises :class:`~mxbiflow.errors.RunRefused` when the session cannot start.
+        """
+        self._open = True
+        try:
+            self._screen = self._open_window()
+            self._detector_bridge.register()
+            self._mxbi.begin()
+            self._start_first_scene()
+            # Last: hardware that does not open takes no session number.
+            self._session.start(get_data_dir_path())
+        except BaseException:
+            self._close_after_error()
+            raise
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Close what is still open: the block ended before :meth:`play`."""
+        if error is None:
+            self._close()
+        else:
+            self._close_after_error()
+
+    def _open_window(self) -> pygame.Surface:
+        if not pygame.display.get_init():
+            pygame.display.init()
+        size = self._mxbi.screen_size
+        flags = pygame.FULLSCREEN if self._session.fullscreen else 0
+        screen = pygame.display.set_mode((size.width, size.height), flags)
+        if self._session.hide_cursor:
+            pygame.mouse.set_visible(False)
+        return screen
+
+    def _start_first_scene(self) -> None:
+        scene = self._scene_manager.default_scene
+        self._scene_manager.switch(scene(self._mxbiflow), defer=False)
+        self._session.set_current_scene(scene.name())
 
     @property
     def mxbiflow(self) -> MXBIFlow:
@@ -125,40 +155,49 @@ class Game:
         after the run with the subjects' progress: a next start by hand begins there. A
         crashed run leaves the first.
         """
+        if not self._open:
+            raise RuntimeError("open the game first: with game: game.play()")
         signal.signal(signal.SIGTERM, lambda *_: self.request_quit())
         self._save_configuration()
-        while self._running:
-            dt = self._clock.tick(self._session.max_fps) / 1000.0
-
-            self._detector_bridge.emit_pygame_event()
-            if self._remote_control is not None:
-                self._remote_control.poll()
-
-            for event in pygame.event.get():
-                self._handle_event(event)
-                self._scheduler.handle_event(event)
-                self._scene_manager.handle_event(event)
-
-            self._scene_manager.update(dt)
-            self._aplayer.update()
-            self._scheduler.update()
-            self._mxbiflow.update()
-
-            self._screen.fill((0, 0, 0))
-
-            self._scene_manager.draw(self._screen)
-            if (
-                self._scene_manager.apply_pending()
-                and self._scene_manager.current is not None
-            ):
-                self._session.set_current_scene(
-                    type(self._scene_manager.current).name()
-                )
-
-            pygame.display.flip()
-
-        self.quit()
+        try:
+            while self._running:
+                self._run_frame()
+            # The trial that is still running is saved here.
+            if self._scene_manager.current is not None:
+                self._scene_manager.current.quit()
+        except BaseException:
+            self._close_after_error()
+            raise
+        self._close()
         self._save_configuration()
+
+    def _run_frame(self) -> None:
+        dt = self._clock.tick(self._session.max_fps) / 1000.0
+
+        self._detector_bridge.emit_pygame_event()
+        if self._remote_control is not None:
+            self._remote_control.poll()
+
+        for event in pygame.event.get():
+            self._handle_event(event)
+            self._scheduler.handle_event(event)
+            self._scene_manager.handle_event(event)
+
+        self._scene_manager.update(dt)
+        self._aplayer.update()
+        self._scheduler.update()
+        self._mxbiflow.update()
+
+        self._screen.fill((0, 0, 0))
+
+        self._scene_manager.draw(self._screen)
+        if (
+            self._scene_manager.apply_pending()
+            and self._scene_manager.current is not None
+        ):
+            self._session.set_current_scene(type(self._scene_manager.current).name())
+
+        pygame.display.flip()
 
     def _save_configuration(self) -> None:
         configuration = Configuration(
@@ -194,13 +233,24 @@ class Game:
         pygame.image.save(self._screen, screenshot_path)
         logger.info("screen captured: %s", screenshot_path)
 
-    def quit(self) -> None:
-        if self._scene_manager.current is not None:
-            self._scene_manager.current.quit()
-        self._session.end()
-        if self._remote_control is not None:
-            self._remote_control.close()
-        self._mxbiflow.close()
-        self._mxbi.quit()
-        if pygame.display.get_init():
-            pygame.display.quit()
+    def _close(self) -> None:
+        """End the session and close the rig; does nothing when it is closed."""
+        if not self._open:
+            return
+        self._open = False
+        # Runs from the last line to the first, all of them even when one fails.
+        with ExitStack() as closing:
+            closing.callback(pygame.display.quit)
+            closing.callback(self._mxbi.quit)
+            closing.callback(self._mxbiflow.close)
+            if self._remote_control is not None:
+                closing.callback(self._remote_control.close)
+            if self._session.start_at is not None:
+                closing.callback(self._session.end)
+
+    def _close_after_error(self) -> None:
+        """Close, and only log what fails: the error that ended the run counts."""
+        try:
+            self._close()
+        except Exception:  # noqa: BLE001 - never mask the error that ended the run
+            logger.exception("cannot close the rig after an error")

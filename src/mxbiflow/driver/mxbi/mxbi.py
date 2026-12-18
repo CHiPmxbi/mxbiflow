@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from contextlib import ExitStack
 
 from ..audioplayer import AudioPlayer
 from ..audioplayer.frequency_response_table import FrequencyResponseTable
@@ -23,6 +24,8 @@ class MXBI:
         self._rewarders = rewarders
         self._detectors = detectors
         self._eyetrackers = eyetrackers
+        self._open_rewarders: list[Rewarder] = []
+        self._open_eyetrackers: list[Eyetracker] = []
         self._aplayer = AudioPlayer(frequency_response_table=frequency_response_table)
 
     @property
@@ -66,19 +69,28 @@ class MXBI:
         """Start all detectors and eyetrackers, and open all rewarders."""
         for rewarder in self._rewarders.values():
             rewarder.open()
+            self._open_rewarders.append(rewarder)
         for detector in self._detectors.values():
             detector.begin()
         for eyetracker in self._eyetrackers.values():
             eyetracker.begin()
+            self._open_eyetrackers.append(eyetracker)
 
     def quit(self) -> None:
-        """Stop all eyetrackers and detectors, and close all rewarders."""
-        for eyetracker in self._eyetrackers.values():
-            eyetracker.quit()
-        for detector in self._detectors.values():
-            detector.quit()
-        for rewarder in self._rewarders.values():
-            rewarder.close()
+        """Stop the detectors, and the eyetrackers and rewarders that :meth:`begin` opened.
+
+        Every device is closed, even when another one fails to.
+        """
+        with ExitStack() as closing:
+            for rewarder in self._open_rewarders:
+                closing.callback(rewarder.close)
+            # All of them: a detector can hold its port before it begins.
+            for detector in self._detectors.values():
+                closing.callback(detector.quit)
+            for eyetracker in self._open_eyetrackers:
+                closing.callback(eyetracker.quit)
+        self._open_rewarders.clear()
+        self._open_eyetrackers.clear()
 
     @property
     def screen_size(self) -> Screen:

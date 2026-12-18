@@ -55,7 +55,8 @@ def _run(config_file: Path | None) -> None:
         config_file = get_run_config_path()
     config = Configuration.read(config_file)
     game = init_gameloop(scenes, config.session, config.hardware)
-    game.play()
+    with game:
+        game.play()
     show_summary(game)
 
 

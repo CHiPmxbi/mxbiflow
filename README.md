@@ -93,7 +93,8 @@ def main() -> None:
 
 def run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    game.play()
+    with game:  # opens the rig and starts the session
+        game.play()
     show_summary(game)
 
 
@@ -105,6 +106,7 @@ def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
     progress = Progress()  # the steps after the run, of every service
     with (
+        game,  # opens the rig and starts the session
         Cogmote(game, cogsoma_config.cogmote, progress) as cogmote,
         CogMatrix(
             game.session,
@@ -162,13 +164,18 @@ this machine alone, and `python -m mxbiflow.cogsoma` is the same with cogmote.
     holds counts; whoever does not want it signs out.
 
 `init_gameloop` checks the configuration against the hardware and the registered
-stages (`mxbiflow.validation`) before it opens anything, then starts the session.
+stages (`mxbiflow.validation`) and puts the run's parts together. `with game` opens the
+window and the hardware, then starts the session, which gives the run its number. The rig
+closes and the session ends as soon as `game.play()` returns or fails, or when the block
+ends before it, such as when a service refuses the run.
+
 A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`, which
 `main` runs with `Cogmote`.
 
-`main` opens the services in one `with` statement. When its block ends with an error,
+`main` opens the services in the same `with` statement, after `game`: they need the
+session's number. When its block ends with an error,
 each service cleans up after itself, the last opened first: `Camera` stops and exports
-the recording, `CogMatrix` ends the session as `aborted`, and `Cogmote` ends the session,
+the recording, `CogMatrix` ends the session as `aborted`, and `Cogmote`
 shows the device as failed and sends a crash report. A block that ends without the
 service's `finish()` is a crash too. Nothing is uploaded or written back: the data stays
 on the rig, where a person decides whether it is worth keeping.

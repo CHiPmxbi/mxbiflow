@@ -16,7 +16,8 @@ class DetectorBridgeTests(unittest.TestCase):
             DetectionResult(animal_id="tag-A")
         )
         bridge = DetectorBridge(detector, {"tag-A": "animal-A"})
-        bridge.start()
+        bridge.register()
+        detector.begin()
         with patch("mxbiflow.gameloop.detector_bridge.event.post") as post:
             bridge.emit_pygame_event()
             messages = [call.args[0].msg for call in post.call_args_list]
@@ -31,7 +32,7 @@ class DetectorBridgeTests(unittest.TestCase):
             {event: callback}
         )
         bridge = DetectorBridge(detector, {})
-        bridge.start()
+        bridge.register()
         with self.assertLogs("mxbiflow.rfid", level="WARNING"):
             callbacks[DetectorEvent.ANIMAL_IDENTIFIED](
                 DetectionResult(animal_id="missing")
