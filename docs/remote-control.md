@@ -72,15 +72,16 @@ class HintParams(BaseModel):
 def register_commands(game: Game) -> None:
     session = game.session
 
-    @game.commands.command(
+    def show_hint(params: HintParams) -> Reply:
+        ...
+        return Reply(message=f"hint on the {params.side}")
+
+    game.commands.command(
         "show_hint",
         title="Show hint",
         params=HintParams,
         description="Flash the correct target once.",
-    )
-    def show_hint(params: HintParams) -> Reply:
-        ...
-        return Reply(message=f"hint on the {params.side}")
+    )(show_hint)
 ```
 
 `params` defaults to `NoParams` (a command without params); `confirm=True`
