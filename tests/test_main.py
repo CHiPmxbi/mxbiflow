@@ -144,7 +144,7 @@ class MainTests(unittest.TestCase):
                 "RemoteControl": {},
                 "summarize": {},
                 "StatusReporter": {},
-                "run_end_screen": {},
+                "open_run_end_window": {},
                 "send_crash_report": {},
                 "notify": {},
                 "PendingSession": {},
@@ -176,7 +176,7 @@ class MainTests(unittest.TestCase):
         self.camera = self.mocks["CameraRecording"].return_value
         self.status = self.mocks["CogmoteStatus"].return_value
         self.reporter = self.mocks["StatusReporter"].return_value
-        self.screen = self.mocks["run_end_screen"].return_value
+        self.window = self.mocks["open_run_end_window"].return_value
         self.write_back = self.mocks[
             "Run"
         ].return_value.__enter__.return_value.write_back
@@ -365,29 +365,29 @@ class RemoteRunTests(MainTests):
 
     def test_the_device_is_finishing_until_main_returns(self) -> None:
         def after() -> None:
-            self.screen.count_down.assert_not_called()
+            self.window.count_down.assert_not_called()
             self.reporter.close.assert_not_called()
 
         self.run_main(after=after)
 
-        # One screen and one list of steps for both services.
-        self.screen.show.assert_called()
-        self.mocks["run_end_screen"].assert_called_once()
+        # One window and one list of steps for both services.
+        self.window.show.assert_called()
+        self.mocks["open_run_end_window"].assert_called_once()
         self.mocks["StatusReporter"].assert_called_once()
-        self.screen.count_down.assert_called_once_with()
-        self.screen.close.assert_called_once_with()
+        self.window.count_down.assert_called_once_with()
+        self.window.close.assert_called_once_with()
         self.reporter.close.assert_called_once_with()
 
-    def test_without_the_screen_only_cogmote_shows_the_steps(self) -> None:
+    def test_without_the_window_only_cogmote_shows_the_steps(self) -> None:
         self.run_main(shows_progress=False)
 
-        self.mocks["run_end_screen"].assert_not_called()
+        self.mocks["open_run_end_window"].assert_not_called()
         self.assertEqual(self.step("write_back").state, "done")
         self.status.publish_summary.assert_called_once()
         self.assert_ended(ExperimentSessionStatus.completed)
         self.reporter.close.assert_called_once_with()
 
-    def test_a_crash_without_the_screen_is_shown_failed(self) -> None:
+    def test_a_crash_without_the_window_is_shown_failed(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "late"):
             self.run_main(
                 shows_progress=False, after=Mock(side_effect=RuntimeError("late"))
@@ -400,7 +400,7 @@ class RemoteRunTests(MainTests):
 
         def stop(*_: object, **__: object) -> None:
             self.mocks["StatusReporter"].assert_called_once()
-            self.mocks["run_end_screen"].assert_called_once()
+            self.mocks["open_run_end_window"].assert_called_once()
 
         self.camera.stop.side_effect = stop
 
@@ -649,7 +649,7 @@ class CrashedRunTests(MainTests):
                 "run",
             ],
         )
-        self.screen.close.assert_called_once_with()
+        self.window.close.assert_called_once_with()
         self.reporter.close.assert_called_once_with()
 
     def test_a_crash_after_the_upload_keeps_the_finished_session(self) -> None:

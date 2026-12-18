@@ -44,7 +44,7 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
-from mxbiflow.ui.run_end_screen import RunEndScreen, show_summary
+from mxbiflow.ui.run_end_window import RunEndWindow, show_summary
 
 MIRA = make_subject(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", subjects=(MIRA,))
@@ -242,16 +242,16 @@ class LocalRunTests(TemporaryHome):
             connections.append(address)
             raise OSError("local runs make no request")
 
-        count_down = RunEndScreen.count_down
+        count_down = RunEndWindow.count_down
         summaries: list[SessionSummary] = []
 
-        def show(screen: RunEndScreen, *, buttons: bool) -> None:
-            summaries.append(screen.summary)
-            count_down(screen, 0.0, buttons=buttons)
+        def show(window: RunEndWindow, *, buttons: bool) -> None:
+            summaries.append(window.summary)
+            count_down(window, 0.0, buttons=buttons)
 
         with (
             patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(RunEndScreen, "count_down", show),
+            patch.object(RunEndWindow, "count_down", show),
             patch.object(cogmatrix_service, "PendingSession") as pending_session,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
