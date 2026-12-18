@@ -5,13 +5,16 @@ A run from cogmote is recorded in CogMatrix when the experiment's `main` opens
 and nothing uploads.
 
 A recorded run is recorded by the rig itself, with the CogMatrix token
-cogmoteGO serves on loopback (`mxbiflow.cogsoma.CogMatrix`). When the game
-loop starts, mxbiflow creates the session with `create_from_device`, using:
+cogmoteGO serves on loopback (`mxbiflow.cogsoma.CogMatrix`). Opening `CogMatrix`
+creates the session with `create_from_device`, using:
 
 - every subject of the configuration;
 - the protocol picked in cogmote and the experiment repository's git version
   as its implementation;
 - the operator from the config.
+
+When CogMatrix cannot be reached then, the run starts all the same and the session is
+created after it.
 
 After the run, `cogmatrix.finish(files, video)` ends the session and uploads to the
 storage repository picked in cogmote the files `main` lists, then the camera recording.
