@@ -11,9 +11,7 @@ cogmote creates the run's CogMatrix session for the operator of the last save.
 """
 
 import io
-from collections.abc import Sequence
 from dataclasses import dataclass
-from uuid import UUID
 
 import segno
 from pydantic import ValidationError
@@ -24,7 +22,6 @@ from pymotego import (
     ProblemError,
     RigConfig,
     RigConfigRevision,
-    SubjectCandidate,
 )
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
@@ -33,7 +30,6 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 from ..driver import MXBIModel
 from ..errors import reasons
 from ..models.session import SessionConfig
-from ..models.subject import Subject
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
@@ -97,8 +93,7 @@ class CogmotePanelSource:
     The panels load the current configuration (``GET /rig``) and save it whole
     with one request (``PUT /rig``): the hardware preset, the run settings and
     the subjects, or nothing. The experimenter is the operator. Animals that
-    may take part are the configuration's subjects and CogMatrix's subjects
-    from cogmote's search.
+    may take part are the configuration's subjects; others are added in cogmote.
     """
 
     def __init__(self, rig_config: RigConfig, operator: Operator) -> None:
@@ -107,7 +102,6 @@ class CogmotePanelSource:
         self._rig_configuration: RigConfiguration | None = None
         self._run_configuration: RemoteSessionConfig | None = None
         self._animal_options: tuple[AnimalOption, ...] | None = None
-        self._notice = ""
 
     @property
     def operator(self) -> Operator:
@@ -115,7 +109,7 @@ class CogmotePanelSource:
 
     @property
     def animals_origin(self) -> str:
-        return "the cogmote configuration or CogMatrix"
+        return "the cogmote configuration"
 
     @property
     def read_only(self) -> str:
@@ -130,7 +124,7 @@ class CogmotePanelSource:
 
     @property
     def notice(self) -> str:
-        return self._notice
+        return "Animals are added to the configuration in cogmote."
 
     @property
     def run_configuration(self) -> RemoteSessionConfig:
@@ -169,37 +163,19 @@ class CogmotePanelSource:
         )
 
     def animals(self) -> tuple[AnimalOption, ...]:
-        """The configuration's subjects, then CogMatrix's that may be added.
-
-        A subject without exactly one RFID tag, or named like another, is not
-        offered; the notice says so. Those offered go to the rig's own ``db.json``.
-        """
+        """The configuration's subjects, which also go to the rig's own ``db.json``."""
         if self._animal_options is None:
-            self._notice = ""
             subjects = self._load().configuration.experiment_config.session.subjects
-            candidates, unavailable = self._candidates()
-            self._animal_options, skipped = _offered(subjects, candidates)
-            self._notice = " ".join(text for text in (unavailable, skipped) if text)
+            self._animal_options = tuple(
+                AnimalOption(subject.name, subject.rfid_tag, subject.id)
+                for subject in subjects
+            )
             update_local_database(
                 animals={
                     option.name: option.rfid_tag for option in self._animal_options
                 }
             )
         return self._animal_options
-
-    def _candidates(self) -> tuple[tuple[SubjectCandidate, ...], str]:
-        """CogMatrix's subjects the operator may add, and why there are none."""
-        try:
-            return self._rig_config.search_subjects(), ""
-        except ProblemError as error:
-            if error.code == "cogid_sign_in_required":
-                return (), (
-                    "To add other animals, sign in to cogmote in a browser once. "
-                    "The animals already configured can still be changed."
-                )
-            return (), f"cannot list other animals to add: {error}"
-        except CogmoteError as error:
-            return (), f"cannot list other animals to add: {error}"
 
     def save_session(self, config: SessionConfig) -> None:
         self._save(config)
@@ -229,32 +205,6 @@ class CogmotePanelSource:
         self._rig_configuration = RigConfiguration.of(answer)
         self._run_configuration = self._rig_configuration.configuration
         self._animal_options = None
-
-
-def _offered(
-    subjects: Sequence[Subject], candidates: Sequence[SubjectCandidate]
-) -> tuple[tuple[AnimalOption, ...], str]:
-    """``subjects`` and the ``candidates`` that can be added to them, and why the
-    others cannot."""
-    options = {
-        subject.name: AnimalOption(subject.name, subject.rfid_tag, subject.id)
-        for subject in subjects
-    }
-    skipped: list[str] = []
-    for candidate in candidates:
-        name, tags = candidate.name, candidate.rfid_tags
-        if name in options:
-            if options[name].id != UUID(candidate.id):
-                skipped.append(f"several CogMatrix subjects are named {name}")
-        elif len(tags) != 1:
-            skipped.append(
-                f"{name} has {len(tags)} RFID tags in CogMatrix; an MXBI "
-                "animal needs exactly one"
-            )
-        else:
-            options[name] = AnimalOption(name, tags[0], UUID(candidate.id))
-    notice = f"Not offered: {'; '.join(skipped)}." if skipped else ""
-    return tuple(options.values()), notice
 
 
 def _not_saved(error: ProblemError) -> PanelError:

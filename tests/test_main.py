@@ -10,7 +10,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 from uuid import UUID
 
 from cogmatrix import CodeVersion, DeclaredOperatorInput, ExperimentSessionStatus
@@ -71,7 +71,9 @@ SUBJECT = make_subject("Mira", "t1", id=MIRA)
 HARDWARE = MXBIModel()
 SESSION = SessionConfig(subjects=(SUBJECT,), unknown_animal_as="Mira")
 COGSOMA = CogsomaConfig(
-    cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3", send_report=True),
+    cogmote=CogmoteConfig(
+        configuration_id="c1", revision="r1", device_name="rig-3", send_report=True
+    ),
     cogmatrix=CogMatrixConfig(
         url="https://matrix.example/api/graphql",
         operator=OperatorIdentity(issuer="https://id.example", subject="u1"),
@@ -138,7 +140,6 @@ class MainTests(unittest.TestCase):
             name: Mock(**kwargs)
             for name, kwargs in {
                 "run_rig_wizard": {"return_value": SavedLocally()},
-                "SubjectWriteBack": {},
                 "notify_ready": {},
                 "notify_failed": {},
                 "send_session_report": {"return_value": "https://mote/r/1"},
@@ -162,6 +163,7 @@ class MainTests(unittest.TestCase):
                 "export_with_progress": {},
             }.items()
         }
+        self.mocks["Run"] = MagicMock()
         for module in (
             camera_service,
             cogmatrix_service,
@@ -181,7 +183,9 @@ class MainTests(unittest.TestCase):
         self.status = self.mocks["CogmoteStatus"].return_value
         self.reporter = self.mocks["StatusReporter"].return_value
         self.screen = self.mocks["run_end_screen"].return_value
-        self.write_back = self.mocks["SubjectWriteBack"].return_value
+        self.write_back = self.mocks[
+            "Run"
+        ].return_value.__enter__.return_value.write_back
         self.init_gameloop = Mock(return_value=self.game)
         self.show_summary = Mock()
         self.config_file = self.data / "c.json"
@@ -293,9 +297,6 @@ class RemoteRunTests(MainTests):
         self.init_gameloop.assert_called_once_with(self.scenes, SESSION, HARDWARE)
         self.mocks["notify_ready"].assert_called_once_with()
         self.mocks["notify_failed"].assert_not_called()
-        self.mocks["SubjectWriteBack"].assert_called_once_with(
-            configuration_id="c1", subject_ids={"Mira": MIRA}
-        )
         self.mocks["clear_trials"].assert_called_once_with()
         self.status.show_running.assert_called_once_with(self.session)
         self.status.clear_summary.assert_called_once_with()
@@ -330,8 +331,12 @@ class RemoteRunTests(MainTests):
                 "upload_results",
             ],
         )
-        self.write_back.send.assert_called_once_with(
-            self.write_back.configs.return_value
+        self.write_back.assert_called_once_with(
+            configuration_id="c1",
+            revision="r1",
+            session=SESSION.model_copy(update={"subjects": (SUBJECT,)}).model_dump(
+                mode="json"
+            ),
         )
         configs = self.data / "subject-configs.json"
         self.assertEqual(
@@ -453,7 +458,9 @@ class RemoteRunTests(MainTests):
     def test_without_send_report_no_report_is_sent(self) -> None:
         self.write_config(
             with_cogsoma(
-                cogmote=CogmoteConfig(configuration_id="c1", device_name="rig-3")
+                cogmote=CogmoteConfig(
+                    configuration_id="c1", revision="r1", device_name="rig-3"
+                )
             )
         )
 
@@ -463,7 +470,7 @@ class RemoteRunTests(MainTests):
         self.assertNotIn("send_report", self.step_names())
 
     def test_a_failed_step_does_not_stop_the_next_ones(self) -> None:
-        self.write_back.send.side_effect = RuntimeError("not current")
+        self.write_back.side_effect = RuntimeError("not current")
         self.mocks["send_session_report"].side_effect = ConnectionError("offline")
 
         self.run_main()
@@ -642,7 +649,7 @@ class CrashedRunTests(MainTests):
         )
         self.assert_failed("run", "the run crashed; see the crash report")
         self.reporter.close.assert_called_once_with()
-        self.write_back.send.assert_not_called()
+        self.write_back.assert_not_called()
         # The run was already reported as started.
         self.mocks["notify_failed"].assert_not_called()
 
@@ -652,7 +659,7 @@ class CrashedRunTests(MainTests):
 
         self.mocks["send_crash_report"].assert_called_once()
         self.assert_ended(ExperimentSessionStatus.aborted)
-        self.write_back.send.assert_not_called()
+        self.write_back.assert_not_called()
 
     def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:
         with self.assertRaisesRegex(RuntimeError, r"did not call cogmatrix\.finish"):

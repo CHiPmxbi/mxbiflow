@@ -19,7 +19,6 @@ from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.models.session import SessionConfig
-from mxbiflow.ui.components.animal import AnimalCard
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
@@ -81,7 +80,11 @@ def rig_answer() -> dict[str, Any]:
                 "hardware": HARDWARE,
             },
             "cogsoma_config": {
-                "cogmote": {"configuration_id": "c1", "device_name": "rig-1"},
+                "cogmote": {
+                    "configuration_id": "c1",
+                    "revision": "r1",
+                    "device_name": "rig-1",
+                },
                 "cogmatrix": {
                     "protocol": {
                         "id": "00000000-0000-4000-8000-000000000011",
@@ -108,26 +111,11 @@ def problem(status: int, code: str | None = None) -> httpx.Response:
 
 
 class FakeCogmoteGO:
-    """cogmoteGO's operator, rig and search routes, in memory."""
+    """cogmoteGO's operator and rig routes, in memory."""
 
     def __init__(self) -> None:
         self.operator: dict[str, Any] = {"state": "signed_out"}
         self.config = rig_answer()
-        self.candidates: list[dict[str, Any]] = [
-            {
-                "id": "00000000-0000-4000-8000-000000000003",
-                "name": "Oli",
-                "rfid_tags": ["t3"],
-                "recent": True,
-            },
-            {
-                "id": "00000000-0000-4000-8000-000000000004",
-                "name": "Pax",
-                "rfid_tags": ["t4", "t5"],
-                "recent": False,
-            },
-        ]
-        self.search_refusal: httpx.Response | None = None
         self.save_refusal: httpx.Response | None = None
         self.saved: list[dict[str, Any]] = []
         self.signed_out = 0
@@ -149,10 +137,6 @@ class FakeCogmoteGO:
                 return httpx.Response(204)
             case "GET", "/rig":
                 return httpx.Response(200, json=self.config)
-            case "GET", "/subjects/search":
-                if self.search_refusal is not None:
-                    return self.search_refusal
-                return httpx.Response(200, json=self.candidates)
             case "PUT", "/rig":
                 if self.save_refusal is not None:
                     return self.save_refusal
@@ -373,49 +357,17 @@ class ConnectedPanelTests(Panels):
 
         self.assertEqual(self.rig().saved, SavedLocally())
 
-    def test_an_animal_found_in_cogmatrix_can_take_part(self) -> None:
-        panel = self.experiment_panel(self.rig())
-        self.assertIn("Oli", offered(panel))
-        panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
-        item = panel.group_animals.layout_animals.itemAt(2)
-        assert item is not None
-        card = item.widget()
-        assert isinstance(card, AnimalCard)
-        card.combo_animal_name.setCurrentText("Oli")
-        panel.button_continue.click()
-
-        [body] = self.fake.saved
-        self.assertEqual(
-            [s["id"] for s in body["session"]["subjects"]],
-            [
-                "00000000-0000-4000-8000-000000000001",
-                "00000000-0000-4000-8000-000000000002",
-                "00000000-0000-4000-8000-000000000003",
-            ],
-        )
-
-    def test_the_animals_offered_are_there_offline_later(self) -> None:
-        self.experiment_panel(self.rig())
-
-        self.assertEqual(
-            json.loads(get_database_path().read_text())["animals"],
-            {"t1": "Mira", "t2": "Nico", "t3": "Oli"},
-        )
-
-    def test_an_animal_without_exactly_one_tag_is_not_offered(self) -> None:
-        panel = self.experiment_panel(self.rig())
-
-        self.assertNotIn("Pax", offered(panel))
-        self.assertIn("Pax has 2 RFID tags", panel.label_notice.text())
-
-    def test_without_a_browser_sign_in_only_the_configured_animals_are_offered(
-        self,
-    ) -> None:
-        self.fake.search_refusal = problem(403, "cogid_sign_in_required")
+    def test_the_configured_animals_are_offered_and_kept_offline(self) -> None:
         panel = self.experiment_panel(self.rig())
 
         self.assertEqual(offered(panel), ["Mira", "Nico"])
-        self.assertIn("sign in to cogmote in a browser", panel.label_notice.text())
+        self.assertIn(
+            "added to the configuration in cogmote", panel.label_notice.text()
+        )
+        self.assertEqual(
+            json.loads(get_database_path().read_text())["animals"],
+            {"t1": "Mira", "t2": "Nico"},
+        )
 
     def test_a_stale_revision_reloads_and_says_so(self) -> None:
         panel = self.experiment_panel(self.rig())

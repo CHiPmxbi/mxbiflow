@@ -16,7 +16,7 @@ exchange:
 | `print_manifest(scene_manager)` | the manifest, when the deploy runs `main.py --manifest` |
 | `load_config(scene_manager, flags.config)` | reads the run configuration; without a file, the rig panels can edit the configuration in cogmote |
 | `Cogmote(game, config.cogsoma_config.cogmote)` | the device status while the run plays, each trial, the commands |
-| `cogmote.finish()` | the subjects' configurations, the session report |
+| `cogmote.finish()` | the run's updated session, the session report |
 | `show_finish_progress(game)` | nothing: it shows the same steps on the rig's own screen |
 
 A configuration from cogmote needs `Cogmote`: a `main` that does not open it has its run
@@ -35,13 +35,12 @@ check is noted below.
 | Run configuration | cogmote → rig | file named by `--config` | `RemoteSessionConfig` | `mxbi/run-configuration.ts` |
 | Rig configuration | both | `GET`/`PUT /rig` | `RemoteSessionConfig` | `http/rig.ts` |
 | Operator | both | `POST /operator/sign-in`, `GET`/`DELETE /operator` | pymoteGO `Operator` | |
-| Subjects to add | cogmote → rig | `GET /subjects/search` | pymoteGO `SubjectCandidate` | |
 | Device status | rig → cogmote | `PATCH /status` | pymoteGO `StatusPatch`, `Step` | `lib/devices.ts` `TaskStatus` |
 | Trials | rig → cogmote | broadcast `trials` | `TrialEvent` | `lib/trial-overlay.ts` |
 | Table hint | rig → cogmote | broadcast `trials.schema` | `SchemaHint` | `lib/record-columns.ts` |
 | Run summary | rig → cogmote | broadcast `run-summary` | `SessionSummary` | `lib/run-end.ts` |
 | Commands | cogmote → rig | command proxy `mxbiflow` | `RemoteCommand` | rendered from the schema |
-| Subjects' configurations | rig → cogmote | `PUT /subjects` | pymoteGO `SubjectConfig` | |
+| Updated session | rig → cogmote | `PUT /run/session` | `SessionConfig`, sent with pymoteGO `Run` | `http/run-session.ts` |
 | Session report | rig → cogmote | `POST /reports` | pymoteGO report blocks | report page |
 | Notifications | rig → cogmote | `POST /notifications` | plain text | |
 
@@ -62,7 +61,7 @@ and `main` reads it with `load_config`:
 {
   "experiment_config": { "session": {}, "hardware": {} },
   "cogsoma_config": {
-    "cogmote": { "configuration_id": "", "device_name": "", "send_report": false },
+    "cogmote": { "configuration_id": "", "revision": "", "device_name": "", "send_report": false },
     "cogmatrix": { "url": "", "operator": {}, "protocol": {}, "repository": {} },
     "camera": { "capture_latency_ms": 0 }
   }
@@ -77,7 +76,8 @@ cogmote saves it: the experiment is the only place that decides.
 operator signs in with CogID through cogmoteGO, the panels load the device's
 configuration with `GET /rig` and save it with `PUT /rig {revision, session, hardware}`;
 signed out, they edit the experiment's own files. A save with an old `revision` is refused with
-`revision_stale`; one while a run is active with `run_active`.
+`revision_stale`; one while a run is active with `run_active`. The panels offer the
+configuration's subjects; other animals are added to the configuration in cogmote.
 
 ## While a run plays
 
@@ -135,11 +135,14 @@ session number, duration, and per animal its trials, accuracy and stage levels.
 `main` finishes, in its order. When `main` returns, the state becomes `failed` if a step
 failed, else `idle`. The steps stay until the next run starts.
 
-**Subjects' configurations.** `cogmote.finish()` writes back where each subject's next
-run starts, `{stage, level, stages}`, by CogMatrix subject ID, to the `configuration_id`
-the run started with. cogmote checks the stages against the manifest and refuses with
-409 when the configuration is no longer the device's current one. Only a run that ended
-normally writes back.
+**Updated session.** `cogmote.finish()` sends the run's whole `session` back, with each
+subject's `config` where its next run starts:
+`PUT /run/session {configuration_id, revision, session}`, both IDs from
+`cogsoma_config.cogmote` of the run file. cogmoteGO passes `session` on unread; only
+cogmote reads it. cogmote refuses with 409 when the configuration is no longer the
+device's current one, or (`revision_stale`) when it changed since the run started, which
+the lock on a configuration in use should prevent. `hardware` is not sent: a run does
+not change the device's preset. Only a run that ended normally writes back.
 
 **Session report.** With `send_report`, `cogmote.finish()` sends the report: the
 session's figures, a table of the animals and the session details. cogmote answers with

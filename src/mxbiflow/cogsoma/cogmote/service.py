@@ -2,12 +2,14 @@
 
 Opening :class:`Cogmote` shows the device running, reports each trial and takes
 cogmote's commands while the game loop plays. When that ends, the device shows the run
-finishing; :meth:`Cogmote.finish` then saves the subjects' progress in cogmote and sends
-the report. The device shows idle, or failed when a step failed, once ``main`` has
+finishing; :meth:`Cogmote.finish` then writes the run's session back to cogmote, with
+each subject where its next run starts, and sends the report. The device shows idle, or failed when a step failed, once ``main`` has
 returned.
 """
 
 import logging
+
+from pymotego import Run
 
 from ...core.path import get_base_path
 from ...gameloop.game import Game
@@ -20,15 +22,13 @@ from ..dto.remote import CogmoteConfig
 from ..finish_steps import finish_steps, open_finish_steps
 from ..local_database import update_local_database
 from ..manifest import experiment_name
-from ..subject_ids import subject_ids
 from ..systemd import notify_ready
 from .device_status import CogmoteStatus
 from .remote_control import RemoteControl
 from .session_report import build_session_report, send_session_report
-from .subject_configs import SubjectWriteBack
 from .trial_publisher import TrialPublisher, clear_trials
 
-WRITE_BACK = Step("write_back", "Save the subjects' configurations in cogmote")
+WRITE_BACK = Step("write_back", "Save the configuration in cogmote")
 SEND_REPORT = Step("send_report", "Send the report")
 
 
@@ -36,8 +36,7 @@ class Cogmote:
     """Reports the run ``game`` is about to play to cogmote.
 
     Raises :class:`~mxbiflow.errors.RunRefused` when cogmoteGO does not take the run
-    start, and when a subject has no ID to write back to. The run's animals and
-    experimenter go to the rig's ``db.json``.
+    start. The run's animals and experimenter go to the rig's ``db.json``.
     """
 
     def __init__(self, game: Game, config: CogmoteConfig) -> None:
@@ -48,10 +47,6 @@ class Cogmote:
         # as ours.
         logging.getLogger("pymotego").setLevel(logger.getEffectiveLevel())
         self._status = CogmoteStatus()
-        self._write_back = SubjectWriteBack(
-            configuration_id=config.configuration_id,
-            subject_ids=subject_ids(game.session.config),
-        )
         clear_trials()
         self._status.show_running(game.session)
         self._status.clear_summary()
@@ -88,18 +83,29 @@ class Cogmote:
         self._status.publish_summary(summarize(mxbiflow.session, mxbiflow.trials))
 
     def finish(self) -> None:
-        """Save where each subject's next run starts, then send the session report if
-        the configuration asks for it.
+        """Write the session back with each subject where its next run starts, then send
+        the session report if the configuration asks for it.
 
         A failed step does not stop the next one, nor the other services.
         """
         progress = finish_steps().progress
         with progress.step(WRITE_BACK):
-            self._write_back.send(self._write_back.configs(self.session))
+            self._write_back()
         if self._config.send_report:
             with progress.step(SEND_REPORT):
                 progress.done(SEND_REPORT, url=self._send_report())
         self._finished = True
+
+    def _write_back(self) -> None:
+        session = self.session.config.model_copy(
+            update={"subjects": self.session.subjects()}
+        )
+        with Run() as run:
+            run.write_back(
+                configuration_id=self._config.configuration_id,
+                revision=self._config.revision,
+                session=session.model_dump(mode="json"),
+            )
 
     def _send_report(self) -> str:
         mxbiflow = self._game.mxbiflow
