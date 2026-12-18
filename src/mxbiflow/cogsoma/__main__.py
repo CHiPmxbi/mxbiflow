@@ -7,7 +7,7 @@ from cyclopts import App, Parameter
 from .. import init_gameloop, set_base_path
 from ..core.configuration import Configuration
 from ..scene import SceneManager
-from ..ui.run_end_screen import show_summary
+from ..ui.run_end_window import show_summary
 from ..utils.logger import setup_logging
 from . import (
     Camera,

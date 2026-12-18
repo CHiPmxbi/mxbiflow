@@ -21,7 +21,7 @@ from mxbiflow.cogsoma.cogmote.device_status import (
 from mxbiflow.infra.post_processing import summarize
 from mxbiflow.infra.progress import Progress, Step
 from mxbiflow.models.trial import TrialMark
-from mxbiflow.ui.run_end_screen import RunEndScreen, draw
+from mxbiflow.ui.run_end_window import RunEndWindow, draw
 
 UPLOAD = Step("upload", "Upload the recording")
 REPORT = Step("report", "Send the report")
@@ -253,12 +253,12 @@ class RunEndScreenTests(unittest.TestCase):
         finally:
             pygame.display.quit()
 
-    def open(self) -> RunEndScreen:
-        screen = RunEndScreen(
+    def open(self) -> RunEndWindow:
+        window = RunEndWindow(
             summarize(make_session(), []), size=(1024, 600), fullscreen=False
         )
-        self.addCleanup(screen.close)
-        return screen
+        self.addCleanup(window.close)
+        return window
 
     def click(self, x: int, y: int, *, after_s: float = 0.2) -> None:
         event = Event(pygame.MOUSEBUTTONDOWN, pos=(x, y), button=1)
@@ -271,18 +271,18 @@ class RunEndScreenTests(unittest.TestCase):
         show()
         return time.monotonic() - started
 
-    def listen(self, progress: Progress) -> RunEndScreen:
-        screen = RunEndScreen(
+    def listen(self, progress: Progress) -> RunEndWindow:
+        window = RunEndWindow(
             summarize(make_session(), []),
             steps=lambda: progress.steps,
             size=(1024, 600),
             fullscreen=False,
         )
-        self.addCleanup(screen.close)
-        progress.on_change(screen.show)
-        return screen
+        self.addCleanup(window.close)
+        progress.on_change(window.show)
+        return window
 
-    @patch("mxbiflow.ui.run_end_screen.draw")
+    @patch("mxbiflow.ui.run_end_window.draw")
     def test_is_drawn_when_a_step_changes_but_not_for_every_byte(
         self, draw: Mock
     ) -> None:
@@ -290,7 +290,7 @@ class RunEndScreenTests(unittest.TestCase):
         self.listen(progress)
 
         with (
-            patch("mxbiflow.ui.run_end_screen._REDRAW_S", 60),
+            patch("mxbiflow.ui.run_end_window._REDRAW_S", 60),
             progress.step(UPLOAD),
         ):
             for done in range(1000):
@@ -299,49 +299,49 @@ class RunEndScreenTests(unittest.TestCase):
         drawn = [[now.state for now in call.args[2]] for call in draw.call_args_list]
         self.assertEqual(drawn, [["waiting"], ["running"], ["done"]])
 
-    @patch("mxbiflow.ui.run_end_screen.draw", side_effect=pygame.error("no display"))
-    def test_a_broken_screen_does_not_fail_the_step(self, draw: Mock) -> None:
+    @patch("mxbiflow.ui.run_end_window.draw", side_effect=pygame.error("no display"))
+    def test_a_broken_window_does_not_fail_the_step(self, draw: Mock) -> None:
         progress = Progress()
-        screen = self.listen(progress)
+        window = self.listen(progress)
 
         with progress.step(UPLOAD):
             pass
-        screen.count_down()
+        window.count_down()
 
         self.assertEqual(progress.steps[0].state, "done")
         draw.assert_called_once()  # it closed
 
     def test_close_ends_the_countdown(self) -> None:
-        screen = self.open()
+        window = self.open()
         self.click(930, 560)
 
-        self.assertLess(self.seconds(lambda: screen.count_down(5, buttons=True)), 2)
+        self.assertLess(self.seconds(lambda: window.count_down(5, buttons=True)), 2)
 
     def test_a_stopped_countdown_stays_until_closed(self) -> None:
-        screen = self.open()
+        window = self.open()
         self.click(750, 560)
         self.click(750, 560, after_s=0.8)  # the button is gone
         self.click(930, 560, after_s=1.2)
 
-        elapsed = self.seconds(lambda: screen.count_down(0.5, buttons=True))
+        elapsed = self.seconds(lambda: window.count_down(0.5, buttons=True))
 
         self.assertGreater(elapsed, 1.1)
 
     def test_without_buttons_a_touch_does_nothing(self) -> None:
-        screen = self.open()
+        window = self.open()
         self.click(930, 560)
         self.click(750, 560)
 
-        elapsed = self.seconds(lambda: screen.count_down(0.6))
+        elapsed = self.seconds(lambda: window.count_down(0.6))
 
         self.assertGreater(elapsed, 0.5)
         self.assertLess(elapsed, 2)
 
     def test_a_click_from_before_the_countdown_does_not_count(self) -> None:
-        screen = self.open()
+        window = self.open()
         pygame.event.post(Event(pygame.MOUSEBUTTONDOWN, pos=(930, 560), button=1))
 
-        elapsed = self.seconds(lambda: screen.count_down(0.5, buttons=True))
+        elapsed = self.seconds(lambda: window.count_down(0.5, buttons=True))
 
         self.assertGreater(elapsed, 0.4)
 

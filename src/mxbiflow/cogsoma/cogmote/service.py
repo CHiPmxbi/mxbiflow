@@ -104,7 +104,7 @@ class Cogmote:
         if error is not None:
             self._fail(error)
             return
-        self.steps.close_screen(count_down=True)
+        self.steps.close_window(count_down=True)
         self._report_steps().close()
 
     def started(self) -> None:
@@ -130,7 +130,7 @@ class Cogmote:
         else:
             send_crash_report(error, self.session, device_name=self.device_name)
             reason = "the run crashed; see the crash report"
-        self.steps.close_screen(count_down=False)
+        self.steps.close_window(count_down=False)
         progress = self.steps.progress
         progress.add([RUN])
         progress.fail([RUN], reason)

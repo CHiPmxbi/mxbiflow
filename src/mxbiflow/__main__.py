@@ -9,7 +9,7 @@ from .core.configuration import Configuration
 from .core.path import get_run_config_path
 from .errors import RunRefused
 from .scene import SceneManager
-from .ui.run_end_screen import show_summary
+from .ui.run_end_window import show_summary
 from .ui.wizard import run_wizard
 from .utils.logger import logger, setup_logging
 

@@ -1,4 +1,4 @@
-"""The rig screen after a run: the summary and the steps.
+"""The window shown on the rig after a run: the summary and the steps.
 
 It replaces the game loop's window, is drawn again when a step changes and stays a
 little longer once they are done. It ignores input, since an animal may touch it; only
@@ -47,7 +47,7 @@ class _Button(Enum):
     CLOSE = "Close"
 
 
-class RunEndScreen:
+class RunEndWindow:
     """Shows ``summary`` and the steps after the run until :meth:`close`.
 
     ``steps`` returns the steps as they are now; a run without any shows only the
@@ -75,12 +75,12 @@ class RunEndScreen:
                 size, pygame.FULLSCREEN if fullscreen else 0
             )
         except pygame.error as error:
-            logger.warning("run end screen unavailable: %s", error)
+            logger.warning("run end window unavailable: %s", error)
 
     def show(self) -> None:
         """Show the steps as they are now, progress within a step every 0.1 seconds.
 
-        The steps wait for it, so what goes wrong here only closes the screen.
+        The steps wait for it, so what goes wrong here only closes the window.
         """
         if self._surface is None:
             return
@@ -96,7 +96,7 @@ class RunEndScreen:
             draw(self._surface, self.summary, steps, finished=False)
             pygame.display.flip()
         except Exception:  # noqa: BLE001 - the upload matters more
-            logger.exception("the run end screen failed")
+            logger.exception("the run end window failed")
             self.close()
         self._drawn_at = time.monotonic()
         self._drawn_states = states
@@ -122,7 +122,7 @@ class RunEndScreen:
                     return
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
-                pressed = _Screen(self._surface).button_at(
+                pressed = _Canvas(self._surface).button_at(
                     event.pos, counting=closes_at is not None
                 )
                 if pressed is _Button.CLOSE:
@@ -146,15 +146,15 @@ class RunEndScreen:
         pygame.display.quit()
 
 
-def run_end_screen(
+def open_run_end_window(
     game: Game,
     summary: SessionSummary,
     *,
     steps: Callable[[], Sequence[StepProgress]] = tuple,
-) -> RunEndScreen:
-    """Open the screen in place of the window ``game`` played in."""
+) -> RunEndWindow:
+    """Open the window in place of the one ``game`` played in."""
     screen = game.mxbiflow.mxbi.screen_size
-    return RunEndScreen(
+    return RunEndWindow(
         summary,
         steps=steps,
         size=(screen.width, screen.height),
@@ -168,15 +168,15 @@ def show_summary(game: Game) -> None:
     It closes by itself unless someone stops the countdown.
     """
     mxbiflow = game.mxbiflow
-    screen = run_end_screen(game, summarize(mxbiflow.session, mxbiflow.trials))
+    window = open_run_end_window(game, summarize(mxbiflow.session, mxbiflow.trials))
     try:
-        screen.count_down(buttons=True)
+        window.count_down(buttons=True)
     finally:
-        screen.close()
+        window.close()
 
 
 def draw(
-    screen: pygame.Surface,
+    surface: pygame.Surface,
     summary: SessionSummary,
     steps: Sequence[StepProgress],
     *,
@@ -189,7 +189,7 @@ def draw(
 
     ``closing_s`` is the time left of ``hold_s``, ``None`` without a countdown.
     """
-    _Screen(screen).draw(
+    _Canvas(surface).draw(
         summary,
         steps,
         finished=finished,
@@ -205,7 +205,7 @@ def _font(size: int, bold: bool) -> pygame.font.Font:
     return pygame.font.Font(_FONTS / name, size)
 
 
-class _Screen:
+class _Canvas:
     """Draws on ``surface`` in the units of :data:`_DESIGN`."""
 
     def __init__(self, surface: pygame.Surface) -> None:

@@ -54,7 +54,7 @@ from mxbiflow.cogsoma import (
 )
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.models.session import Session
-from mxbiflow.ui.run_end_screen import show_summary
+from mxbiflow.ui.run_end_window import show_summary
 from mxbiflow.utils.logger import setup_logging
 
 STAGES: list[type[Scene]] = [Detect, Discriminate]
@@ -211,7 +211,7 @@ RFID tag: a name under more than one tag refuses the run.
 The run makes no request to cogmoteGO: no status, trials, summary, command
 proxy, CogMatrix session or upload, camera recording, report or notification.
 A crash, or any of these files that exists but is invalid, is logged and the process exits; nothing replaces an invalid file with
-defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end screen
+defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end window
 shows the summary.
 
 Each scene implements `SceneProtocol`:
@@ -639,7 +639,7 @@ seconds longer. Without it the rig shows nothing after the game, and the block e
 soon as the steps are done.
 
 After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
-to close it and one to stop the countdown. The screen of `show_finish_progress` has
+to close it and one to stop the countdown. The window of `show_finish_progress` has
 none, since an animal may touch it.
 
 The next run clears the steps and the summary. A crash marks the status `failed`
