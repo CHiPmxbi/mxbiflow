@@ -28,6 +28,11 @@ class TrialPublisher(Protocol):
 
 
 class MXBIFlow:
+    """The run as its scenes see it: the session, the hardware, the timer and the trials.
+
+    Every scene gets it when it is created.
+    """
+
     def __init__(self, session: Session, mxbi: MXBI) -> None:
         self._session = session
         self._timer = FrameTimer()
@@ -107,19 +112,3 @@ class MXBIFlow:
         if self._trial_publisher is not None:
             self._trial_publisher.close()
             self._trial_publisher = None
-
-
-_current_mxbiflow: MXBIFlow | None = None
-
-
-def get_mxbiflow() -> MXBIFlow:
-    if _current_mxbiflow is None:
-        raise RuntimeError("MXBIFlow not initialized")
-    return _current_mxbiflow
-
-
-def set_mxbiflow(mxbiflow: MXBIFlow) -> None:
-    global _current_mxbiflow
-    if _current_mxbiflow is not None:
-        raise RuntimeError("MXBIFlow already initialized")
-    _current_mxbiflow = mxbiflow

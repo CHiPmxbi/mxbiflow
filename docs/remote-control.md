@@ -51,8 +51,8 @@ same actions.
 
 ## Experiment commands
 
-An experiment registers its own commands on the `SceneManager` next to its
-stages. A handler gets the validated params model and returns a `Reply`, or
+An experiment registers its own commands on `game.commands`, after `init_gameloop`
+and before `game.play()`. A handler gets the validated params model and returns a `Reply`, or
 `None` for `ok`; an exception replies `ok: false` with its message and the
 run goes on. Handlers run in the game loop between frames, so they may change
 scene or session state but must return quickly.
@@ -60,7 +60,8 @@ scene or session state but must return quickly.
 ```python
 from typing import Literal
 
-from mxbiflow import Reply, SceneManager
+from mxbiflow import Reply
+from mxbiflow.gameloop import Game
 from pydantic import BaseModel, Field
 
 
@@ -68,19 +69,19 @@ class HintParams(BaseModel):
     side: Literal["left", "right"] = Field(title="Side")
 
 
-scene_manager = SceneManager()
-scene_manager.register([...])
+def register_commands(game: Game) -> None:
+    session = game.session
 
+    def show_hint(params: HintParams) -> Reply:
+        ...
+        return Reply(message=f"hint on the {params.side}")
 
-@scene_manager.commands.command(
-    "show_hint",
-    title="Show hint",
-    params=HintParams,
-    description="Flash the correct target once.",
-)
-def show_hint(params: HintParams) -> Reply:
-    ...
-    return Reply(message=f"hint on the {params.side}")
+    game.commands.command(
+        "show_hint",
+        title="Show hint",
+        params=HintParams,
+        description="Flash the correct target once.",
+    )(show_hint)
 ```
 
 `params` defaults to `NoParams` (a command without params); `confirm=True`

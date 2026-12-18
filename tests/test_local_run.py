@@ -18,7 +18,7 @@ from pymotego import Operator
 from PySide6.QtWidgets import QApplication
 from subjects import make_subject
 
-from mxbiflow import core, init_gameloop
+from mxbiflow import init_gameloop
 from mxbiflow.cogsoma import (
     failures,
     load_config,
@@ -30,7 +30,7 @@ from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
 from mxbiflow.cogsoma.rig import SavedLocally
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
-from mxbiflow.core.context import get_mxbiflow
+from mxbiflow.core.context import MXBIFlow
 from mxbiflow.core.path import (
     get_data_dir_path,
     get_database_path,
@@ -86,10 +86,10 @@ class TemporaryHome(unittest.TestCase):
 
 
 class Idle(IDLE):
-    """Sends the first animal to the device once; no assets, no MXBIFlow lookups."""
+    """Sends the first animal to the device once; no assets."""
 
-    def __init__(self) -> None:
-        Scene.__init__(self)
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        Scene.__init__(self, mxbiflow)
         self._frames = 0
 
     def start(self) -> None:
@@ -131,7 +131,7 @@ class Train(Scene):
         if self._trial_done:
             return
         self._trial_done = True
-        mxbiflow = get_mxbiflow()
+        mxbiflow = self._mxbiflow
         animal = mxbiflow.session.require_current_animal()
         DataLogger(
             mxbiflow.session, animal=animal.name, stage="train", name="result"
@@ -167,7 +167,7 @@ class Promote(Train):
     def update(self, dt_s: float) -> None:
         if not self._trial_done:
             self._trial_done = True
-            get_mxbiflow().session.level_up()
+            self._mxbiflow.session.level_up()
             if self.crashes:
                 raise RuntimeError("boom")
             pygame.event.post(Event(pygame.QUIT))
@@ -181,11 +181,10 @@ class SavedConfigurationTests(TemporaryHome):
         manager.register({"idle": Idle, "train": Promote})
         manager.default_scene = "idle"
         configuration = Configuration.model_validate(CONFIGURATION)
-        with patch.object(core.context, "_current_mxbiflow", None):
-            game = init_gameloop(manager, configuration.session, configuration.hardware)
-            self.addCleanup(pygame.display.quit)
-            self.assertFalse(get_run_config_path().exists())
-            game.play()
+        game = init_gameloop(manager, configuration.session, configuration.hardware)
+        self.addCleanup(pygame.display.quit)
+        self.assertFalse(get_run_config_path().exists())
+        game.play()
 
     def saved_level(self) -> int:
         saved = Configuration.read(get_run_config_path())
@@ -255,7 +254,6 @@ class LocalRunTests(TemporaryHome):
             patch.object(cogmatrix_service, "PendingSession") as pending_session,
             patch.object(socket.socket, "connect", refuse),
             patch.object(socket.socket, "connect_ex", refuse),
-            patch.object(core.context, "_current_mxbiflow", None),
         ):
             run_main(manager)
 

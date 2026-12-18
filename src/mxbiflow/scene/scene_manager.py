@@ -1,6 +1,5 @@
 from pygame import Event, Surface
 
-from ..commands import CommandRegistry
 from ..models.stage_config import DEFAULT_KEY
 from .idle.idle import IDLE
 from .scene import Scene
@@ -16,13 +15,8 @@ class SceneManager:
         self._pending: Scene | None = None
         self._default_scene: type[Scene] = IDLE
         self._fault_fallback: type[Scene] = IDLE
-        #: The experiment's own remote commands, registered next to its stages.
-        self.commands = CommandRegistry()
 
         self.register([IDLE])
-
-    def init(self) -> None:
-        self.switch(self._default_scene, defer=False)
 
     def register(self, scene: dict[str, type[Scene]] | list[type[Scene]]) -> None:
         if isinstance(scene, dict):
@@ -58,11 +52,12 @@ class SceneManager:
     def fault_fallback(self, name: str) -> None:
         self._fault_fallback = self._scenes[name]
 
-    def switch(self, scene: type[Scene], defer: bool = True) -> None:
+    def switch(self, scene: Scene, defer: bool = True) -> None:
+        """Make ``scene`` the current one, after this frame if ``defer``."""
         if defer:
-            self._pending = scene()
+            self._pending = scene
         else:
-            self._switch(scene())
+            self._switch(scene)
 
     def _switch(self, next_scene: Scene) -> None:
         prev = self.current

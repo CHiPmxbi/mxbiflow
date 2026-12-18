@@ -215,17 +215,20 @@ A crash, or any of these files that exists but is invalid, is logged and the pro
 defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end window
 shows the summary.
 
-Each scene implements `SceneProtocol`:
+Each stage is a `Scene`. mxbiflow creates one for every trial and gives it the run's
+`MXBIFlow`, which has the session, the hardware and the timer; `Scene` keeps it as
+`self._mxbiflow`:
 
 ```python
-class MyScene:
-    _running: bool
-    level_table: dict[str, list[int]] = {"default": [1, 2, 3]}
+class MyScene(Scene):
+    level_table = {"default": [1, 2, 3]}
+
+    def __init__(self, mxbiflow: MXBIFlow) -> None:
+        super().__init__(mxbiflow)
+        self._animal = self._mxbiflow.session.require_current_animal()
 
     def start(self) -> None: ...
     def quit(self) -> None: ...
-    @property
-    def running(self) -> bool: ...
     def handle_event(self, event: Event) -> None: ...
     def update(self, dt_s: float) -> None: ...
     def draw(self, screen: Surface) -> None: ...
@@ -277,7 +280,7 @@ records with your own standard-library handlers instead.
 After each trial, a scene reports the result once:
 
 ```python
-get_mxbiflow().publish_trial(result, correct=is_correct)
+self._mxbiflow.publish_trial(result, correct=is_correct)
 ```
 
 mxbiflow patches the device status in cogmoteGO (animal and `stage@level`)
@@ -386,7 +389,7 @@ During a run the scheduler moves the stage and level as before, and the
 experiment changes a stage's configuration for an animal with a typed object:
 
 ```python
-config = for_animal(TouchConfig, TouchscreenTraining.config_document(), name)
+config = for_animal(TouchConfig, TouchscreenTraining.config_document(session), name)
 session.set_stage_config(config.model_copy(update={"reward_ms": 80}))
 ```
 
@@ -504,11 +507,11 @@ refused, and `config.level(2)` returns a level:
 animal's own defaults are in its configuration (`SubjectConfig.stages`), and a
 template with other entries is refused. They hold only the fields that differ
 and are merged over the default before validation:
-`for_animal(TouchConfig, TouchscreenTraining.config_document(), name)`.
+`for_animal(TouchConfig, TouchscreenTraining.config_document(session), name)`.
 Levels merge by `id`, so `{"levels": [{"id": 2, "target_size": 0.35}]}` changes one field of
 level 2; every other list is replaced as a whole.
 A stage without levels may use any pydantic model as `config_model`.
-`config_document()` returns under `"default"` the stage's configuration in the
+`config_document(session)` returns under `"default"` the stage's configuration in the
 run's `stage_configs`, else the template's, with each animal's own defaults for the stage under its name, as
 `set_stage_config` last changed them.
 
@@ -682,7 +685,7 @@ from mxbiflow.driver.eyetracker import Eyetracker, EyetrackerPlugin
 
 An `eyetracker` is configured through the optional `eyetrackers` list of
 the hardware configuration (for example `{"type": "mock", "id": 0, "enabled": true}`)
-and read at runtime through `get_mxbiflow().mxbi.eyetracker`, which is `None`
+and read by a scene through `self._mxbiflow.mxbi.eyetracker`, which is `None`
 when no eyetracker is configured. mxbiflow itself has only the `mock` tracker;
 real trackers come from plugin packages, which add their configuration `type`
 through the `mxbiflow.eyetrackers` entry point group (see
@@ -691,7 +694,7 @@ private `mxbiflow-mx-eye` package: an experiment that uses it depends on that
 package, and a hardware configuration naming a `type` no installed plugin
 provides fails to load.
 
-Scenes consume gaze once per frame through `get_mxbiflow().eye_sample`, which
+Scenes consume gaze once per frame through `self._mxbiflow.eye_sample`, which
 is `None` when no usable sample is available. See
 [docs/eyetracking.md](docs/eyetracking.md) for the data flow, the `None`
 semantics and a per-frame example.
