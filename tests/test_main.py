@@ -127,7 +127,7 @@ class MainTests(unittest.TestCase):
         )
         self.session.subjects.return_value = (SUBJECT,)
         self.scenes = SceneManager()
-        self.game = Mock(session=self.session)
+        self.game = MagicMock(session=self.session)
         self.game.mxbiflow.session = self.session
         self.game.mxbiflow.trials = []
         self.mocks = {
@@ -212,7 +212,8 @@ class MainTests(unittest.TestCase):
 
         def run_local(config: Configuration) -> None:
             game = self.init_gameloop(self.scenes, config.session, config.hardware)
-            game.play()
+            with game:
+                game.play()
             self.show_summary(game)
 
         def run_remote(config: RemoteSessionConfig) -> None:
@@ -223,6 +224,7 @@ class MainTests(unittest.TestCase):
             )
             progress = Progress()
             with ExitStack() as services:
+                services.enter_context(game)
                 cogmote = services.enter_context(
                     Cogmote(game, cogsoma_config.cogmote, progress)
                 )
@@ -566,7 +568,6 @@ class RefusedRunTests(MainTests):
 
     def assert_shown_failed(self, reason: str) -> None:
         """The device already showed the run, so it has to show that it failed."""
-        self.session.end.assert_called_once_with()
         self.assert_failed("run", reason)
         self.reporter.close.assert_called_once_with()
 
@@ -621,7 +622,6 @@ class CrashedRunTests(MainTests):
         self.mocks["send_crash_report"].assert_called_once_with(
             error, self.session, device_name="rig-3"
         )
-        self.session.end.assert_called_once_with()
         self.assert_ended(ExperimentSessionStatus.aborted)
         self.mocks["export_with_progress"].assert_called_once_with(
             VIDEO, self.data / SNAPSHOT.parent / "camera", self.progress
@@ -636,7 +636,6 @@ class CrashedRunTests(MainTests):
             self.run_main(records=False, finishes=False)
 
         self.mocks["send_crash_report"].assert_called_once()
-        self.session.end.assert_called_once_with()
         self.write_back.assert_not_called()
 
     def test_a_main_that_does_not_finish_cogmatrix_is_a_crash(self) -> None:

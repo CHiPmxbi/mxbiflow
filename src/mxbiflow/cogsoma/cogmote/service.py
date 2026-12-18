@@ -131,13 +131,7 @@ class Cogmote:
         progress = self._progress
         progress.add([RUN])
         progress.fail([RUN], reason)
-        try:
-            if self.session.start_at is not None and self.session.end_at is None:
-                self.session.end()
-        except Exception:  # noqa: BLE001 - the failure is already shown
-            logger.exception("cannot end the session of the failed run")
-        finally:
-            self._report_steps().close()
+        self._report_steps().close()
 
     def finish(self) -> None:
         """Write the session back with each subject where its next run starts, then send

@@ -26,18 +26,14 @@ class DetectorBridge:
         self._detector = detector
         self._animals_map = animals_map
         self._q: SimpleQueue[DetectorMsg] = SimpleQueue()
-        self._started = False
 
     def _resolve_animal(self, rfid_id: str | None) -> str | None:
         if rfid_id is None:
             return None
         return self._animals_map.get(rfid_id)
 
-    def start(self) -> None:
-        if self._started:
-            return
-        self._started = True
-
+    def register(self) -> None:
+        """Take the detector's events from now on; call it before the detector starts."""
         # fmt: off
         self._detector.register_event(DetectorEvent.ANIMAL_ENTERED, self._on_animal_entered)
         self._detector.register_event(DetectorEvent.ANIMAL_IDENTIFIED, self._on_animal_identified)
@@ -45,7 +41,6 @@ class DetectorBridge:
         self._detector.register_event(DetectorEvent.UNKNOWN_ANIMAL_ENTERED, self._on_unknown_animal_entered)
         self._detector.register_event(DetectorEvent.FAULT_DETECTED, self._on_fault_detected)
         # fmt: on
-        self._detector.begin()
 
     def _enqueue(self, kind: DetectorEvent, animal: str | None) -> None:
         self._q.put(DetectorMsg(kind=kind, animal=animal))

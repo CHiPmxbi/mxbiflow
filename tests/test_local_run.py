@@ -152,7 +152,8 @@ def run_main(manager: SceneManager) -> None:
         config = load_config(manager)
         assert isinstance(config, Configuration)
         game = init_gameloop(manager, config.session, config.hardware)
-        game.play()
+        with game:
+            game.play()
         show_summary(game)
 
     main()
@@ -183,8 +184,9 @@ class SavedConfigurationTests(TemporaryHome):
         configuration = Configuration.model_validate(CONFIGURATION)
         game = init_gameloop(manager, configuration.session, configuration.hardware)
         self.addCleanup(pygame.display.quit)
-        self.assertFalse(get_run_config_path().exists())
-        game.play()
+        with game:
+            self.assertFalse(get_run_config_path().exists())
+            game.play()
 
     def saved_level(self) -> int:
         saved = Configuration.read(get_run_config_path())

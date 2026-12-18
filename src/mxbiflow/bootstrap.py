@@ -21,7 +21,7 @@ def init_gameloop(
     hardware: MXBIModel,
 ) -> Game:
     """
-    Initialize the game loop with MXBI, session, and detector bridge.
+    Check the configuration and put the run's parts together; ``with game:`` opens them.
 
     Parameters
     ----------
@@ -35,7 +35,7 @@ def init_gameloop(
     Returns
     -------
     Game
-        The initialized game instance ready to run.
+        The run, not started yet.
 
     Raises
     ------

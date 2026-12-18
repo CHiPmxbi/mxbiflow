@@ -77,7 +77,8 @@ def _run(flags: RunFlags) -> None:
 
 def _run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    game.play()
+    with game:
+        game.play()
     show_summary(game)
 
 
@@ -87,6 +88,7 @@ def _run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
     progress = Progress()
     with (
+        game,
         Cogmote(game, cogsoma_config.cogmote, progress) as cogmote,
         Camera(game, cogsoma_config.camera, progress) as camera,
     ):
