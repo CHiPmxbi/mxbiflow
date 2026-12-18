@@ -77,7 +77,9 @@ operator signs in with CogID through cogmoteGO, the panels load the device's
 configuration with `GET /rig` and save it with `PUT /rig {revision, session, hardware}`;
 signed out, they edit the experiment's own files. A save with an old `revision` is refused with
 `revision_stale`; one while a run is active with `run_active`. The panels offer the
-configuration's subjects; other animals are added to the configuration in cogmote.
+configuration's subjects and, when the configuration names CogMatrix, the subjects
+CogMatrix lists for the device (`DeviceAPI.list_subjects()`, with the token from
+cogmoteGO): those with a name and exactly one identifier of the scheme `rfid`.
 
 ## While a run plays
 

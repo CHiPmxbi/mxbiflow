@@ -82,7 +82,7 @@ wheels = [
 [[package]]
 name = "cogmatrix"
 version = "0.3.0"
-source = { git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=09ec6efae4e1d56f30e9ba0f8851035ac1545d86#09ec6efae4e1d56f30e9ba0f8851035ac1545d86" }
+source = { git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=24880ab98340153b0b5fc2c10818bd050137bea7#24880ab98340153b0b5fc2c10818bd050137bea7" }
 dependencies = [
     { name = "graphql-core" },
     { name = "httpx" },
@@ -447,7 +447,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cogmatrix", git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=09ec6efae4e1d56f30e9ba0f8851035ac1545d86" },
+    { name = "cogmatrix", git = "https://github.com/cagelab/cogmatrix-python.git?subdirectory=packages%2Fsdk&rev=24880ab98340153b0b5fc2c10818bd050137bea7" },
     { name = "cyclopts", specifier = ">=5.3.3" },
     { name = "gpiozero", specifier = ">=2.0.1.post3" },
     { name = "httpx", specifier = ">=0.28.1" },

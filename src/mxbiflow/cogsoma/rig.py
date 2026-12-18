@@ -11,9 +11,13 @@ cogmote creates the run's CogMatrix session for the operator of the last save.
 """
 
 import io
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+import httpx
 import segno
+from cogmatrix import DeviceAPI, DeviceAPIError, DeviceSubject
+from cogmatrix.auth import AuthenticationError
 from pydantic import ValidationError
 from pymotego import (
     CogmoteError,
@@ -30,6 +34,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 from ..driver import MXBIModel
 from ..errors import reasons
 from ..models.session import SessionConfig
+from ..models.subject import Subject
 from ..scene import SceneManager
 from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
@@ -42,6 +47,9 @@ POLL_MS = 2000
 """How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
 
 ERROR_STYLE = "color: #F44336;"
+
+RFID_SCHEME = "rfid"
+"""The CogMatrix identifier scheme that holds an MXBI animal's RFID tag."""
 
 CONTROL_LEVELS = ("control", "manage")
 """Access to the device in cogmote that saves the panels and starts a run."""
@@ -93,7 +101,8 @@ class CogmotePanelSource:
     The panels load the current configuration (``GET /rig``) and save it whole
     with one request (``PUT /rig``): the hardware preset, the run settings and
     the subjects, or nothing. The experimenter is the operator. Animals that
-    may take part are the configuration's subjects; others are added in cogmote.
+    may take part are the configuration's subjects and CogMatrix's, which the rig
+    lists with its own identity.
     """
 
     def __init__(self, rig_config: RigConfig, operator: Operator) -> None:
@@ -102,6 +111,7 @@ class CogmotePanelSource:
         self._rig_configuration: RigConfiguration | None = None
         self._run_configuration: RemoteSessionConfig | None = None
         self._animal_options: tuple[AnimalOption, ...] | None = None
+        self._notice = ""
 
     @property
     def operator(self) -> Operator:
@@ -109,7 +119,7 @@ class CogmotePanelSource:
 
     @property
     def animals_origin(self) -> str:
-        return "the cogmote configuration"
+        return "the cogmote configuration or CogMatrix"
 
     @property
     def read_only(self) -> str:
@@ -124,7 +134,7 @@ class CogmotePanelSource:
 
     @property
     def notice(self) -> str:
-        return "Animals are added to the configuration in cogmote."
+        return self._notice
 
     @property
     def run_configuration(self) -> RemoteSessionConfig:
@@ -163,13 +173,19 @@ class CogmotePanelSource:
         )
 
     def animals(self) -> tuple[AnimalOption, ...]:
-        """The configuration's subjects, which also go to the rig's own ``db.json``."""
+        """The configuration's subjects, then CogMatrix's that may be added.
+
+        A subject without a name or exactly one RFID tag, or named like another, is
+        not offered; the notice says so. Those offered go to the rig's own ``db.json``.
+        """
         if self._animal_options is None:
-            subjects = self._load().configuration.experiment_config.session.subjects
-            self._animal_options = tuple(
-                AnimalOption(subject.name, subject.rfid_tag, subject.id)
-                for subject in subjects
+            configuration = self._load().configuration
+            subjects = configuration.experiment_config.session.subjects
+            candidates, unavailable = _cogmatrix_subjects(
+                configuration.cogsoma_config.cogmatrix.url
             )
+            self._animal_options, skipped = _offered(subjects, candidates)
+            self._notice = " ".join(text for text in (unavailable, skipped) if text)
             update_local_database(
                 animals={
                     option.name: option.rfid_tag for option in self._animal_options
@@ -205,6 +221,52 @@ class CogmotePanelSource:
         self._rig_configuration = RigConfiguration.of(answer)
         self._run_configuration = self._rig_configuration.configuration
         self._animal_options = None
+
+
+def _cogmatrix_subjects(url: str | None) -> tuple[list[DeviceSubject], str]:
+    """CogMatrix's subjects, and why there are none."""
+    if url is None:
+        return (
+            [],
+            "Without CogMatrix, animals are added to the configuration in cogmote.",
+        )
+    try:
+        with DeviceAPI(url) as device_api:
+            return device_api.list_subjects(), ""
+    except (DeviceAPIError, AuthenticationError, httpx.HTTPError) as error:
+        return [], f"cannot list other animals to add: {error}"
+
+
+def _offered(
+    subjects: Sequence[Subject], candidates: Sequence[DeviceSubject]
+) -> tuple[tuple[AnimalOption, ...], str]:
+    """``subjects`` and the ``candidates`` that can be added to them, and why the
+    others cannot."""
+    options = {
+        subject.name: AnimalOption(subject.name, subject.rfid_tag, subject.id)
+        for subject in subjects
+    }
+    skipped: list[str] = []
+    unnamed = 0
+    for candidate in candidates:
+        name = candidate.name
+        tags = [i.value for i in candidate.identifiers if i.scheme == RFID_SCHEME]
+        if name is None:
+            unnamed += 1
+        elif name in options:
+            if options[name].id != candidate.id:
+                skipped.append(f"several CogMatrix subjects are named {name}")
+        elif len(tags) != 1:
+            skipped.append(
+                f"{name} has {len(tags)} RFID tags in CogMatrix; an MXBI "
+                "animal needs exactly one"
+            )
+        else:
+            options[name] = AnimalOption(name, tags[0], candidate.id)
+    if unnamed:
+        skipped.append(f"{unnamed} CogMatrix subjects have no name")
+    notice = f"Not offered: {'; '.join(skipped)}." if skipped else ""
+    return tuple(options.values()), notice
 
 
 def _not_saved(error: ProblemError) -> PanelError:

@@ -8,10 +8,12 @@ import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
+from uuid import UUID
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import httpx
+from cogmatrix import DeviceAPIError, DeviceSubject, DeviceSubjectIdentifier
 from pymotego import OperatorAuth, RigConfig
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -19,6 +21,7 @@ from mxbiflow.cogsoma.dto.remote import RemoteSessionConfig
 from mxbiflow.cogsoma.rig import CogmoteRig, SavedLocally, SavedToCogmote, SignInDialog
 from mxbiflow.core.path import get_database_path, get_run_config_path, set_base_path
 from mxbiflow.models.session import SessionConfig
+from mxbiflow.ui.components.animal import AnimalCard
 from mxbiflow.ui.experiment_panel import ExperimentPanel
 from mxbiflow.ui.mxbi_panel import MXBIPanel
 
@@ -99,6 +102,21 @@ def rig_answer() -> dict[str, Any]:
             },
         },
     }
+
+
+OLI = DeviceSubject(
+    id=UUID("00000000-0000-4000-8000-000000000003"),
+    name="Oli",
+    identifiers=[DeviceSubjectIdentifier(scheme="rfid", value="t3")],
+)
+PAX = DeviceSubject(
+    id=UUID("00000000-0000-4000-8000-000000000004"),
+    name="Pax",
+    identifiers=[
+        DeviceSubjectIdentifier(scheme="rfid", value="t4"),
+        DeviceSubjectIdentifier(scheme="rfid", value="t5"),
+    ],
+)
 
 
 def problem(status: int, code: str | None = None) -> httpx.Response:
@@ -356,6 +374,55 @@ class ConnectedPanelTests(Panels):
         self.fake.operator = {"state": "signed_out"}
 
         self.assertEqual(self.rig().saved, SavedLocally())
+
+    def with_cogmatrix(self, *candidates: DeviceSubject) -> Mock:
+        """CogMatrix answers the rig's subject list with ``candidates``."""
+        cogmatrix = self.fake.config["configuration"]["cogsoma_config"]["cogmatrix"]
+        cogmatrix["url"] = "https://matrix.test/api/graphql"
+        device_api = patch("mxbiflow.cogsoma.rig.DeviceAPI").start()
+        self.addCleanup(patch.stopall)
+        device_api.return_value.__enter__.return_value.list_subjects.return_value = (
+            list(candidates)
+        )
+        return device_api
+
+    def test_an_animal_found_in_cogmatrix_can_take_part(self) -> None:
+        device_api = self.with_cogmatrix(OLI, PAX)
+        panel = self.experiment_panel(self.rig())
+        device_api.assert_called_once_with("https://matrix.test/api/graphql")
+        self.assertEqual(offered(panel), ["Mira", "Nico", "Oli"])
+        self.assertIn("Pax has 2 RFID tags", panel.label_notice.text())
+        self.assertEqual(
+            json.loads(get_database_path().read_text())["animals"],
+            {"t1": "Mira", "t2": "Nico", "t3": "Oli"},
+        )
+
+        panel.group_animals._on_add_animal()  # pyright: ignore[reportPrivateUsage]
+        item = panel.group_animals.layout_animals.itemAt(2)
+        assert item is not None
+        card = item.widget()
+        assert isinstance(card, AnimalCard)
+        card.combo_animal_name.setCurrentText("Oli")
+        panel.button_continue.click()
+
+        [body] = self.fake.saved
+        self.assertEqual(
+            [s["id"] for s in body["session"]["subjects"]],
+            [
+                "00000000-0000-4000-8000-000000000001",
+                "00000000-0000-4000-8000-000000000002",
+                str(OLI.id),
+            ],
+        )
+
+    def test_a_refused_list_leaves_the_configured_animals_and_says_why(self) -> None:
+        device_api = self.with_cogmatrix()
+        list_subjects = device_api.return_value.__enter__.return_value.list_subjects
+        list_subjects.side_effect = DeviceAPIError(403, "not a device")
+        panel = self.experiment_panel(self.rig())
+
+        self.assertEqual(offered(panel), ["Mira", "Nico"])
+        self.assertIn("cannot list other animals", panel.label_notice.text())
 
     def test_the_configured_animals_are_offered_and_kept_offline(self) -> None:
         panel = self.experiment_panel(self.rig())
