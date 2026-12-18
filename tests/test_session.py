@@ -422,7 +422,7 @@ class SessionModelTests(unittest.TestCase):
         )
         session = session_of(config)
         session.set_current_animal("animal-1")
-        session.go_next_stage()
+        session.set_current_stage("stage_b")
         session.level_up()
 
         moved, unmoved = session.subjects()
@@ -560,8 +560,6 @@ class StageNavigationTests(unittest.TestCase):
 
         self.assertIsNone(session.next_stage)
         self.assertIsNone(session.prev_stage)
-        self.assertIsNone(session.go_next_stage())
-        self.assertIsNone(session.go_prev_stage())
 
     def test_adjacent_stages_are_none_when_stage_order_is_empty(self) -> None:
         session, animal = self._make_session()
@@ -569,8 +567,6 @@ class StageNavigationTests(unittest.TestCase):
 
         self.assertIsNone(session.next_stage)
         self.assertIsNone(session.prev_stage)
-        self.assertIsNone(session.go_next_stage())
-        self.assertIsNone(session.go_prev_stage())
         self.assertEqual(animal.current_stage_name, "stage_a")
 
     def test_adjacent_stages_are_none_when_current_stage_not_in_order(self) -> None:
@@ -582,8 +578,6 @@ class StageNavigationTests(unittest.TestCase):
 
         self.assertIsNone(session.next_stage)
         self.assertIsNone(session.prev_stage)
-        self.assertIsNone(session.go_next_stage())
-        self.assertIsNone(session.go_prev_stage())
         self.assertEqual(animal.current_stage_name, "other")
 
     def test_adjacent_stages_clamp_at_ends(self) -> None:
@@ -595,7 +589,6 @@ class StageNavigationTests(unittest.TestCase):
 
         self.assertEqual(first_session.next_stage, "stage_b")
         self.assertIsNone(first_session.prev_stage)
-        self.assertIsNone(first_session.go_prev_stage())
         self.assertEqual(first_animal.current_stage_name, "stage_a")
 
         last_session, last_animal = self._make_session(
@@ -606,36 +599,7 @@ class StageNavigationTests(unittest.TestCase):
 
         self.assertEqual(last_session.prev_stage, "stage_b")
         self.assertIsNone(last_session.next_stage)
-        self.assertIsNone(last_session.go_next_stage())
         self.assertEqual(last_animal.current_stage_name, "stage_c")
-
-    def test_go_next_stage_moves_to_next_configured_stage(self) -> None:
-        session, animal = self._make_session(
-            stage="stage_a",
-            stage_order=("stage_a", "stage_b", "stage_c"),
-        )
-        session.set_current_animal("animal-1")
-
-        self.assertEqual(session.next_stage, "stage_b")
-        result = session.go_next_stage()
-
-        self.assertEqual(result, "stage_b")
-        self.assertEqual(animal.current_stage_name, "stage_b")
-        self.assertIn("stage_b", animal.stages)
-
-    def test_go_prev_stage_moves_to_previous_configured_stage(self) -> None:
-        session, animal = self._make_session(
-            stage="stage_b",
-            stage_order=("stage_a", "stage_b", "stage_c"),
-        )
-        session.set_current_animal("animal-1")
-
-        self.assertEqual(session.prev_stage, "stage_a")
-        result = session.go_prev_stage()
-
-        self.assertEqual(result, "stage_a")
-        self.assertEqual(animal.current_stage_name, "stage_a")
-        self.assertIn("stage_a", animal.stages)
 
 
 if __name__ == "__main__":

@@ -93,7 +93,10 @@ def _run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
         Camera(game, cogsoma_config.camera, progress) as camera,
     ):
         cogmote.started()
-        game.play()
+        game.play(
+            trial_publisher=cogmote.trial_publisher,
+            remote_control=cogmote.remote_control,
+        )
         cogmote.finishing()
         video = camera.stop()
         cogmote.finish()

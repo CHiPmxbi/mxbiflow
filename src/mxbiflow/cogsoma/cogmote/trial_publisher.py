@@ -68,6 +68,7 @@ class TrialPublisher:
         self._hint: SchemaHint | None = None
         self._jobs: SimpleQueue[_Job | None] = SimpleQueue()
         self._failing = False
+        self._closed = False
         self._thread = Thread(target=self._run, name="trial-publisher", daemon=True)
         self._thread.start()
 
@@ -131,12 +132,16 @@ class TrialPublisher:
         self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
 
     def close(self) -> None:
-        """Clear the trial fields, flush queued requests and release connections.
+        """Clear the trial fields, flush queued requests and release connections; a
+        second call does nothing.
 
         The state stays as it is:
         :class:`~mxbiflow.cogsoma.cogmote.device_status.StatusReporter` reports the end
         of the run.
         """
+        if self._closed:
+            return
+        self._closed = True
         self._jobs.put(
             lambda: self._device_status.patch(subject=None, task=None, started_at=None)
         )

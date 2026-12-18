@@ -177,6 +177,8 @@ class MainTests(unittest.TestCase):
         self.status = self.mocks["CogmoteStatus"].return_value
         self.reporter = self.mocks["StatusReporter"].return_value
         self.window = self.mocks["open_run_end_window"].return_value
+        self.trial_publisher = self.mocks["TrialPublisher"].return_value
+        self.remote_control = self.mocks["RemoteControl"].return_value
         self.write_back = self.mocks[
             "Run"
         ].return_value.__enter__.return_value.write_back
@@ -243,7 +245,10 @@ class MainTests(unittest.TestCase):
                 )
 
                 cogmote.started()
-                game.play()
+                game.play(
+                    trial_publisher=cogmote.trial_publisher,
+                    remote_control=cogmote.remote_control,
+                )
 
                 cogmote.finishing()
                 with ExitStack() as window:
@@ -305,10 +310,11 @@ class RemoteRunTests(MainTests):
         self.mocks["clear_trials"].assert_called_once_with()
         self.status.show_running.assert_called_once_with(self.session)
         self.status.clear_summary.assert_called_once_with()
-        self.game.mxbiflow.set_trial_publisher.assert_called_once_with(
-            self.mocks["TrialPublisher"].return_value
-        )
+        self.mocks["TrialPublisher"].assert_called_once_with(self.session)
         self.mocks["RemoteControl"].assert_called_once_with(self.game.commands)
+        self.game.play.assert_called_once_with(
+            trial_publisher=self.trial_publisher, remote_control=self.remote_control
+        )
         record = self.mocks["PendingSession"].call_args.args[1]
         self.assertEqual(
             record,
@@ -383,6 +389,26 @@ class RemoteRunTests(MainTests):
         self.window.count_down.assert_called_once_with()
         self.window.close.assert_called_once_with()
         self.reporter.close.assert_called_once_with()
+
+    def test_cogmote_is_disconnected_before_the_summary(self) -> None:
+        def publish_summary(_: object) -> None:
+            self.trial_publisher.close.assert_called_once_with()
+            self.remote_control.close.assert_called_once_with()
+
+        self.status.publish_summary.side_effect = publish_summary
+
+        self.run_main()
+
+        self.status.publish_summary.assert_called_once()
+
+    def test_a_crash_while_playing_disconnects_cogmote(self) -> None:
+        self.game.play.side_effect = RuntimeError("boom")
+
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            self.run_main()
+
+        self.trial_publisher.close.assert_called_once_with()
+        self.remote_control.close.assert_called_once_with()
 
     def test_without_the_window_only_cogmote_shows_the_steps(self) -> None:
         self.run_main(shows_progress=False)

@@ -1,7 +1,9 @@
 """cogmote, as an experiment's ``main`` uses it.
 
 ``main`` opens :class:`Cogmote` in a ``with`` statement. Opening it shows the device
-running, reports each trial and takes cogmote's commands while the game loop plays.
+running. ``main`` gives :attr:`Cogmote.trial_publisher` and
+:attr:`Cogmote.remote_control` to ``game.play()``: the first sends each trial to cogmote,
+the second takes cogmote's commands.
 :meth:`Cogmote.started` tells systemd that the run started; :meth:`Cogmote.finishing`
 shows the device finishing, with the run's summary and the steps after the run;
 :meth:`Cogmote.finish` writes the run's session back to cogmote, with each subject where
@@ -67,8 +69,8 @@ class Cogmote:
             animals={s.name: s.rfid_tag for s in session.subjects},
             experimenter=session.experimenter,
         )
-        game.mxbiflow.set_trial_publisher(TrialPublisher(game.session))
-        game.set_remote_control(RemoteControl(game.commands))
+        self.trial_publisher = TrialPublisher(game.session)
+        self.remote_control = RemoteControl(game.commands)
 
     @property
     def session(self) -> Session:
@@ -93,6 +95,7 @@ class Cogmote:
     ) -> None:
         """Show the device idle, or failed when a step failed; after an error, the run
         failed. A block that ends without an error but without :meth:`finish` raises."""
+        self._disconnect()
         if error is None and not self._finished:
             unfinished = RuntimeError(
                 "main opened Cogmote but did not call cogmote.finish() after the run: "
@@ -112,9 +115,15 @@ class Cogmote:
     def finishing(self) -> None:
         """Show the device finishing, with the run's summary and, from now on, every
         change of the steps after the run; call it right after ``game.play()``."""
+        self._disconnect()
         mxbiflow = self._game.mxbiflow
         self._status.publish_summary(summarize(mxbiflow.session, mxbiflow.trials))
         self._report_steps()
+
+    def _disconnect(self) -> None:
+        """Stop taking commands and send the last trials; a second call does nothing."""
+        self.remote_control.close()
+        self.trial_publisher.close()
 
     def _report_steps(self) -> StatusReporter:
         if self._reporter is None:

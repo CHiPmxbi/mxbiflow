@@ -118,6 +118,16 @@ class TrialPublisherTests(unittest.TestCase):
         device_status.close.assert_called_once_with()
         broadcast.close.assert_called_once_with()
 
+    def test_a_second_close_does_nothing(self) -> None:
+        publisher, device_status, broadcast = make_publisher()
+
+        publisher.close()
+        publisher.close()
+
+        device_status.patch.assert_called_once()
+        device_status.close.assert_called_once_with()
+        broadcast.close.assert_called_once_with()
+
     def test_record_is_made_json_compatible(self) -> None:
         publisher, _, broadcast = make_publisher()
         at = datetime(2026, 10, 26, tzinfo=UTC)

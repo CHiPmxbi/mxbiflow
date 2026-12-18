@@ -10,7 +10,7 @@ from mxbiflow.driver import MXBI
 
 from ..commands import CommandRegistry
 from ..core.configuration import Configuration
-from ..core.context import MXBIFlow
+from ..core.context import MXBIFlow, TrialPublisher
 from ..core.path import get_run_config_path
 from ..models.session import Session
 from ..scene import SceneManager
@@ -27,8 +27,6 @@ class RemoteControl(Protocol):
     """Runs the commands that arrive from outside the rig, once per frame."""
 
     def poll(self) -> None: ...
-
-    def close(self) -> None: ...
 
 
 class Game:
@@ -64,7 +62,6 @@ class Game:
         self._controls = Controls(self._mxbiflow, self._scheduler, self._scene_manager)
         stages = [name for name in scene_manager.scenes if name != IDLE.name()]
         self._commands = CommandRegistry(builtin_commands(self._controls, stages))
-        self._remote_control: RemoteControl | None = None
 
         self._clock = pygame.time.Clock()
         self._open = False
@@ -134,12 +131,16 @@ class Game:
         own here, before :meth:`play`."""
         return self._commands
 
-    def set_remote_control(self, remote_control: RemoteControl) -> None:
-        """Poll ``remote_control`` once per frame, and close it when the run quits."""
-        self._remote_control = remote_control
-
-    def play(self) -> None:
+    def play(
+        self,
+        *,
+        trial_publisher: TrialPublisher | None = None,
+        remote_control: RemoteControl | None = None,
+    ) -> None:
         """Run the experiment until it quits.
+
+        ``trial_publisher`` gets every trial, and ``remote_control`` is polled once per
+        frame; whoever created them closes them. Without them the run stays on the rig.
 
         SIGTERM quits it like the quit command.
 
@@ -150,10 +151,11 @@ class Game:
         if not self._open:
             raise RuntimeError("open the game first: with game: game.play()")
         signal.signal(signal.SIGTERM, lambda *_: self._controls.quit())
+        self._mxbiflow.trial_publisher = trial_publisher
         self._save_configuration()
         try:
             while not self._controls.quit_requested:
-                self._run_frame()
+                self._run_frame(remote_control)
             # The trial that is still running is saved here.
             if self._scene_manager.current is not None:
                 self._scene_manager.current.quit()
@@ -163,12 +165,12 @@ class Game:
         self._close()
         self._save_configuration()
 
-    def _run_frame(self) -> None:
+    def _run_frame(self, remote_control: RemoteControl | None) -> None:
         dt = self._clock.tick(self._session.config.max_fps) / 1000.0
 
         self._detector_bridge.emit_pygame_event()
-        if self._remote_control is not None:
-            self._remote_control.poll()
+        if remote_control is not None:
+            remote_control.poll()
 
         for event in pygame.event.get():
             self._handle_event(event)
@@ -214,9 +216,6 @@ class Game:
         with ExitStack() as closing:
             closing.callback(pygame.display.quit)
             closing.callback(self._mxbi.quit)
-            closing.callback(self._mxbiflow.close)
-            if self._remote_control is not None:
-                closing.callback(self._remote_control.close)
             if self._session.start_at is not None:
                 closing.callback(self._session.end)
 

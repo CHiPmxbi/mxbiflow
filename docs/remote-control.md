@@ -1,7 +1,8 @@
 # Remote Control
 
-The game loop registers the command proxy `mxbiflow` with the local cogmoteGO
-(`pymotego.CommandProxy`) and runs its commands once per frame. When it
+`game.play(remote_control=cogmote.remote_control)` registers the command proxy
+`mxbiflow` with the local cogmoteGO (`pymotego.CommandProxy`) and runs its commands once
+per frame. When it
 connects, it describes every command it accepts: a name, a title, an optional
 description, a JSON Schema for the params, whether to confirm and whether it
 is the run's graceful stop. cogmote lists them from `GET /api/proxies` on cogmoteGO and renders one control per
