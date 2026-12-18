@@ -6,5 +6,6 @@
   "routes": [{ "pattern": "mxbiflow-docs.cogsoma.org", "custom_domain": true }],
   // A pull request's preview is at <branch>-mxbiflow-docs.<account>.workers.dev.
   "workers_dev": false,
-  "preview_urls": true
+  "preview_urls": true,
+  "previews": {}
 }
