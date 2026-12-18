@@ -15,14 +15,14 @@ exchange:
 | `@report_failures` | a refused start, as a notification |
 | `print_manifest(scene_manager)` | the manifest, when the deploy runs `main.py --manifest` |
 | `load_config(scene_manager, flags.config)` | reads the run configuration; without a file, the rig panels can edit the configuration in cogmote |
-| `with Cogmote(game, config.cogsoma_config.cogmote) as cogmote` | the device status while the run plays, each trial, the commands; when the block ends, idle or failed, and a crash report after a crash |
+| `with Cogmote(game, config.cogsoma_config.cogmote, progress) as cogmote` | the device status while the run plays, each trial, the commands; when the block ends, idle or failed, and a crash report after a crash |
 | `cogmote.started()` | nothing: it tells systemd that the run started |
-| `cogmote.finishing()` | the run summary and, from then on, the steps after the run |
+| `cogmote.finishing()` | the run summary and, from then on, the steps after the run in `progress` |
 | `cogmote.finish()` | the run's updated session, the session report |
-| `show_finish_progress(game, cogmote.steps)` | nothing: it shows the same steps on the rig's own screen |
+| `with FinishWindow(game, progress)` | nothing: it shows the same steps on the rig's own screen |
 
 A configuration from cogmote is run with `Cogmote`. The other services (`CogMatrix`,
-`Camera`) are opened in the same `with` statement, take `cogmote.steps` and are finished
+`Camera`) are opened in the same `with` statement, take the same `progress` and are finished
 in `main` the same way; they are not part of this page.
 
 ## How does data travel?

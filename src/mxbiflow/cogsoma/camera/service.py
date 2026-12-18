@@ -11,7 +11,6 @@ from ...infra.progress import Progress, Step
 from ...models.trial import TrialMark
 from ...utils.logger import logger
 from ..dto.remote import CameraConfig
-from ..finish_steps import FinishSteps
 from .captions import Caption
 from .export import export_video
 from .mediamtx import CameraRecording, CameraStartError, CameraVideo
@@ -43,18 +42,18 @@ def trial_caption(trial: TrialMark) -> Caption:
 class Camera:
     """Records the run ``game`` is about to play; without a ``config`` it does nothing.
 
-    The export is one of ``steps`` after the run. When the ``with`` block ends while it
+    The export is one of the steps after the run, in ``progress``. When the ``with`` block ends while it
     still records, as after an error, the recording is stopped and exported into the
     run's data directory. Raises :class:`~mxbiflow.errors.RunRefused` when MediaMTX cannot
     record.
     """
 
     def __init__(
-        self, game: Game, config: CameraConfig | None, *, steps: FinishSteps
+        self, game: Game, config: CameraConfig | None, progress: Progress
     ) -> None:
         self._game = game
         self._config = config
-        self._progress = steps.progress
+        self._progress = progress
         self._recording: CameraRecording | None = None
         if config is not None:
             recording = CameraRecording()

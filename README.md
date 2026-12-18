@@ -50,11 +50,11 @@ from mxbiflow.cogsoma import (
     parse_flags,
     print_manifest,
     report_failures,
-    show_finish_progress,
 )
 from mxbiflow.core.configuration import Configuration
+from mxbiflow.infra.progress import Progress
 from mxbiflow.models.session import Session
-from mxbiflow.ui.run_end_window import show_summary
+from mxbiflow.ui.run_end_window import FinishWindow, show_summary
 from mxbiflow.utils.logger import setup_logging
 
 STAGES: list[type[Scene]] = [Detect, Discriminate]
@@ -103,15 +103,16 @@ def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
 
     # Prepare
     game = init_gameloop(scenes, experiment_config.session, experiment_config.hardware)
+    progress = Progress()  # the steps after the run, of every service
     with (
-        Cogmote(game, cogsoma_config.cogmote) as cogmote,
+        Cogmote(game, cogsoma_config.cogmote, progress) as cogmote,
         CogMatrix(
             game.session,
             cogsoma_config.cogmatrix,
-            steps=cogmote.steps,
+            progress,
             title=f"{cogmote.device_name} session {game.session.session_id}",
         ) as cogmatrix,
-        Camera(game, cogsoma_config.camera, steps=cogmote.steps) as camera,
+        Camera(game, cogsoma_config.camera, progress) as camera,
     ):
         # Run
         cogmote.started()  # systemd: the run started
@@ -119,10 +120,10 @@ def run_remote(scenes: SceneManager, config: RemoteSessionConfig) -> None:
 
         # Finish
         cogmote.finishing()  # cogmote: the summary and the steps after the run
-        show_finish_progress(game, cogmote.steps)  # optional: cogmote shows it too
-        video = camera.stop()
-        cogmote.finish()
-        cogmatrix.finish(files_to_upload(game.session), video)
+        with FinishWindow(game, progress):  # optional: on the rig's screen too
+            video = camera.stop()
+            cogmote.finish()
+            cogmatrix.finish(files_to_upload(game.session), video)
 
 
 if __name__ == "__main__":
@@ -624,23 +625,23 @@ service's own business:
 
 Finish cogmote first: the subjects' progress is then safe before a long upload. Each
 call returns once its steps are done, without a confirm step (cagelab/cogmote#424), and
-a failed step does not stop the next ones. Both show as one run end, `cogmote.steps`,
-which `main` gives to the other services when it opens them; it opens with
-`cogmote.finishing()` and closes when the `with` block of `Cogmote` ends:
+a failed step does not stop the next ones. Both show as one run end: `main` makes one
+`Progress` and gives it to every service it opens. cogmote shows it from
+`cogmote.finishing()` until the `with` block of `Cogmote` ends:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
 - the steps of every service go to the device status as `steps`, with
   `state: finishing`, then `failed` when a step failed, else `idle`;
 
-cogmote shows both. `show_finish_progress(game, cogmote.steps)`, called before the first
-`finish`, also shows them on the rig's own screen until the `with` block ends, and 15
-seconds longer. Without it the rig shows nothing after the game, and the block ends as
-soon as the steps are done.
+cogmote shows both. `with FinishWindow(game, progress):` around the `finish` calls also
+shows them on the rig's own screen, and 15 seconds longer when the block ends without an
+error. Without it the rig shows nothing after the game, and the run ends as soon as the
+steps are done.
 
 After a local run, `show_summary(game)` shows the summary for 15 seconds, with a button
-to close it and one to stop the countdown. The window of `show_finish_progress` has
-none, since an animal may touch it.
+to close it and one to stop the countdown. `FinishWindow` has none, since an animal may
+touch it.
 
 The next run clears the steps and the summary. A crash marks the status `failed`
 with a failed `run` step.
