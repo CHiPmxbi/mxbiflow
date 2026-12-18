@@ -6,33 +6,6 @@ A framework for building multi-animal, multi-stage behavioral neuroscience exper
 
 mxbiflow provides the core infrastructure for cognitive and behavioral experiment scheduling. It handles the experiment lifecycle — from configuration wizards and session management to real-time scene rendering and data logging — so you can focus on designing your experiment logic.
 
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                       mxbiflow                          │
-│                                                         │
-│  Dialog Flow (PySide6)     Game Loop (pygame-ce)        │
-│  ┌────────────────┐         ┌───────────────────┐       │
-│  │ MXBIPanel      │         │ SceneManager      │       │
-│  │ ExperimentPanel│ ──────▶ │   ├─ Scene A      │       │
-│  └────────────────┘         │   ├─ Scene B      │       │
-│                             │   └─ ...          │       │
-│                             │                   │       │
-│                             │ Scheduler         │       │
-│                             │ DetectorBridge    │       │
-│                             └───────────────────┘       │
-│                                                         │
-│  ConfigStore ◄──── JSON config files                    │
-│  DataLogger  ────► session data output                  │
-│                                                         │
-│  Driver Layer                                           │
-│  ┌───────────────────────────────────────────────────┐  │
-│  │ RFID / Rewarder / Detector / Audio / Peripherals │  │
-│  └───────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────┘
-```
-
 ## Usage
 
 Implement your experiment as a set of scenes, register them, and launch:
