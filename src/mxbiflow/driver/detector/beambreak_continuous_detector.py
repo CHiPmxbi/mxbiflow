@@ -140,6 +140,7 @@ class BeambreakContinuousDetector:
         if self._thread and self._thread.is_alive():
             return
 
+        self._beam_break_sensor.open()
         self._stop_event.clear()
         self._thread = Thread(
             target=self._worker,

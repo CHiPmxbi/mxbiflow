@@ -30,6 +30,7 @@ def run() -> None:
         normally_open=normally_open,
     )
 
+    sensor.open()
     try:
         while True:
             print(sensor.read())

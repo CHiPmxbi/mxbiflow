@@ -84,7 +84,7 @@ class MXBI:
         with ExitStack() as closing:
             for rewarder in self._open_rewarders:
                 closing.callback(rewarder.close)
-            # All of them: a detector can hold its port before it begins.
+            # All of them: a detector that failed to begin can hold one of its devices.
             for detector in self._detectors.values():
                 closing.callback(detector.quit)
             for eyetracker in self._open_eyetrackers:
