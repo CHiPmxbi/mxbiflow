@@ -59,8 +59,7 @@ from mxbiflow.infra.progress import Progress, StepProgress
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.trial import TrialMark
 from mxbiflow.scene import SceneManager
-from mxbiflow.ui import run_end_window
-from mxbiflow.ui.run_end_window import FinishWindow
+from mxbiflow.ui.run_end_window import FinishWindow, window
 from mxbiflow.validation import UnfitConfigError
 
 PROTOCOL = UUID(int=1)
@@ -164,7 +163,7 @@ class MainTests(unittest.TestCase):
             cogmatrix_service,
             cogmote_service,
             failures,
-            run_end_window,
+            window,
             start,
         ):
             for name, mock in self.mocks.items():

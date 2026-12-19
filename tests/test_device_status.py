@@ -21,7 +21,9 @@ from mxbiflow.cogsoma.cogmote.device_status import (
 from mxbiflow.infra.post_processing import summarize
 from mxbiflow.infra.progress import Progress, Step
 from mxbiflow.models.trial import TrialMark
-from mxbiflow.ui.run_end_window import RunEndWindow, draw
+from mxbiflow.ui.run_end_window import RunEndWindow
+from mxbiflow.ui.run_end_window.canvas import Canvas
+from mxbiflow.ui.run_end_window.view import Countdown, WindowContent, draw
 
 UPLOAD = Step("upload", "Upload the recording")
 REPORT = Step("report", "Send the report")
@@ -245,18 +247,29 @@ class RunEndScreenTests(unittest.TestCase):
         try:
             summary = summarize(make_session(), [])
             for size in ((1024, 600), (800, 480), (320, 240)):
-                screen = pygame.display.set_mode(size)
-                draw(screen, summary, steps.steps, finished=False)
-                draw(screen, summary, steps.steps, finished=True, closing_s=7)
-                draw(screen, summary, (), finished=True, closing_s=0)
-                draw(screen, summary, (), finished=True, closing_s=3, buttons=True)
-                draw(screen, summary, (), finished=True, buttons=True)
+                canvas = Canvas(pygame.display.set_mode(size))
+                stopped = Countdown(3)
+                stopped.stop()
+                for countdown, buttons in (
+                    (None, False),
+                    (Countdown(7), False),
+                    (Countdown(3), True),
+                    (stopped, True),
+                ):
+                    for shown in (steps.steps, ()):
+                        draw(
+                            canvas,
+                            WindowContent(summary, shown, countdown, buttons=buttons),
+                        )
         finally:
             pygame.display.quit()
 
     def open(self) -> RunEndWindow:
         window = RunEndWindow(
-            summarize(make_session(), []), size=(1024, 600), fullscreen=False
+            summarize(make_session(), []),
+            Progress(),
+            size=(1024, 600),
+            fullscreen=False,
         )
         self.addCleanup(window.close)
         return window
@@ -275,7 +288,7 @@ class RunEndScreenTests(unittest.TestCase):
     def listen(self, progress: Progress) -> RunEndWindow:
         window = RunEndWindow(
             summarize(make_session(), []),
-            steps=lambda: progress.steps,
+            progress,
             size=(1024, 600),
             fullscreen=False,
         )
@@ -283,7 +296,7 @@ class RunEndScreenTests(unittest.TestCase):
         progress.on_change(window.show)
         return window
 
-    @patch("mxbiflow.ui.run_end_window.draw")
+    @patch("mxbiflow.ui.run_end_window.window.draw")
     def test_is_drawn_when_a_step_changes_but_not_for_every_byte(
         self, draw: Mock
     ) -> None:
@@ -291,16 +304,20 @@ class RunEndScreenTests(unittest.TestCase):
         self.listen(progress)
 
         with (
-            patch("mxbiflow.ui.run_end_window._REDRAW_S", 60),
+            patch("mxbiflow.ui.run_end_window.window._REDRAW_S", 60),
             progress.step(UPLOAD),
         ):
             for done in range(1000):
                 progress.advance(UPLOAD, done)
 
-        drawn = [[now.state for now in call.args[2]] for call in draw.call_args_list]
+        drawn = [
+            [now.state for now in call.args[1].steps] for call in draw.call_args_list
+        ]
         self.assertEqual(drawn, [["waiting"], ["running"], ["done"]])
 
-    @patch("mxbiflow.ui.run_end_window.draw", side_effect=pygame.error("no display"))
+    @patch(
+        "mxbiflow.ui.run_end_window.window.draw", side_effect=pygame.error("no display")
+    )
     def test_a_broken_window_does_not_fail_the_step(self, draw: Mock) -> None:
         progress = Progress()
         window = self.listen(progress)
