@@ -8,6 +8,7 @@ from threading import Event, Lock, Thread
 from time import sleep, time
 from typing import NamedTuple
 
+from ..thread_error import ThreadError
 from .detector import DetectionResult, DetectorEvent
 
 # ---------------------------------------------------------------------------
@@ -83,6 +84,7 @@ class MockDetector:
         self._lock = Lock()
         self._stop_event = Event()
         self._thread: Thread | None = None
+        self._thread_error = ThreadError("the simulated detector")
 
         # fmt: off
         # ---- transition table ------------------------------------------------
@@ -114,6 +116,10 @@ class MockDetector:
         self._stop_event.clear()
         self._thread = Thread(target=self._worker, daemon=True)
         self._thread.start()
+
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the detection loop failed."""
+        self._thread_error.check()
 
     def quit(self) -> None:
         """Stop the background detection loop and release resources."""
@@ -156,32 +162,25 @@ class MockDetector:
                 self._make_result(animal_id=None),
             )
 
-    def fault_detected(self) -> None:
-        """Emit a ``DetectorEvent.FAULT_DETECTED`` event."""
-        with self._lock:
-            self._emit(
-                DetectorEvent.FAULT_DETECTED,
-                self._make_result(error=True),
-            )
-
     # ---- internal: worker loop -------------------------------------------
 
     def _worker(self) -> None:
         """Background loop: poll current state and emit events on changes."""
-        while not self._stop_event.is_set():
-            with self._lock:
-                current = self._current_animal_id
-                prev = self._prev_animal_id
-
-            if current != prev:
-                event = self._classify_change(prev, current)
-                if event is not None:
-                    with self._lock:
-                        self._dispatch(event)
+        with self._thread_error.caught():
+            while not self._stop_event.is_set():
                 with self._lock:
-                    self._prev_animal_id = current
+                    current = self._current_animal_id
+                    prev = self._prev_animal_id
 
-            sleep(self._detection_frequency)
+                if current != prev:
+                    event = self._classify_change(prev, current)
+                    if event is not None:
+                        with self._lock:
+                            self._dispatch(event)
+                    with self._lock:
+                        self._prev_animal_id = current
+
+                sleep(self._detection_frequency)
 
     # ---- internal: sensor helpers ----------------------------------------
 

@@ -13,6 +13,7 @@ from threading import Event, Lock
 from time import monotonic, sleep
 
 from mxbiflow.driver.peripheral.pumps.pump import Pump
+from mxbiflow.driver.thread_error import ThreadError
 
 
 class PumpRewarder:
@@ -48,6 +49,7 @@ class PumpRewarder:
     def __init__(self, pump: Pump) -> None:
         self._pump = pump
         self._worker = ThreadPoolExecutor(max_workers=1)
+        self._thread_error = ThreadError("the reward pump")
 
         self._stop_event = Event()
         self._pump_lock = Lock()
@@ -81,6 +83,10 @@ class PumpRewarder:
 
         self._worker.submit(self._reward, duration_ms, gen)
 
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the pump failed during a reward."""
+        self._thread_error.check()
+
     def stop_reward(self, all: bool = False) -> None:
         """Stop dispensing rewards.
 
@@ -109,16 +115,17 @@ class PumpRewarder:
 
         deadline = monotonic() + max(duration_ms, 0) / 1000.0
 
-        try:
-            with self._pump_lock:
-                self._pump.start()
+        with self._thread_error.caught():
+            try:
+                with self._pump_lock:
+                    self._pump.start()
 
-            while not self._stop_event.is_set() and monotonic() < deadline:
-                sleep(0.01)
+                while not self._stop_event.is_set() and monotonic() < deadline:
+                    sleep(0.01)
 
-        finally:
-            with self._pump_lock:
-                self._pump.stop()
+            finally:
+                with self._pump_lock:
+                    self._pump.stop()
 
     def close(self) -> None:
         """Stop any active reward and release resources.

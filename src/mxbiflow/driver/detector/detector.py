@@ -24,15 +24,12 @@ class DetectorEvent(StrEnum):
         An animal was detected but could not be identified.
     ANIMAL_IDENTIFIED
         A previously unknown animal has been identified while still present.
-    FAULT_DETECTED
-        A fault occurred while reading sensor inputs.
     """
 
     ANIMAL_ENTERED = auto()
     ANIMAL_LEFT = auto()
     UNKNOWN_ANIMAL_ENTERED = auto()
     ANIMAL_IDENTIFIED = auto()
-    FAULT_DETECTED = auto()
 
 
 @dataclass
@@ -60,6 +57,13 @@ class Detector(Protocol):
     ) -> None: ...
 
     def begin(self) -> None: ...
+
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the detector stopped working.
+
+        The game loop calls it once per frame.
+        """
+        ...
 
     def quit(self) -> None: ...
 

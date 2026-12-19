@@ -138,6 +138,12 @@ mxbiflow 的其他部分都不导入 `mxbiflow.cogsoma`（由 `tests/test_cogsom
 - **运行没有启动**（`mxbiflow.errors.RunRefused`）：原因写进日志并发给 systemd，然后以状态码 1 退出。如果运行是从 cogmote 启动的（带有 `--config`），设备的订阅者也会收到通知。
 - **运行崩溃**：错误写进日志，原因发给 systemd，然后重新抛出异常。
 
+### 设备出故障时
+
+奖励泵无法启动、RFID 读卡器断开，或者读不到光束传感器时，运行会立刻结束：`game.play()` 结束当前的 trial 和会话，并抛出 `mxbiflow.errors.DeviceFailed`。各个服务按崩溃处理，cogmote 会显示是哪个设备出了故障，以及原因。读卡器收到一帧损坏的数据时，只写日志。
+
+设备不会回到桌面，以免动物困惑。窗口保持打开，显示会话的 `fault_fallback` 指定的画面，没有指定时显示 `idle`，直到有人停止运行（cogmote 的停止按钮、设备上的 `q` 键，或者 SIGTERM）。这段时间不记录 trial。请选一个不需要动物在场的画面。停止之后才能开始下一次运行。
+
 ## 运行结束
 
 `game.play()` 之后紧接着调用 `cogmote.finishing()`，cogmote 就会显示运行正在收尾。然后 `main` 依次结束它打开的各个服务，顺序由 `main` 决定，具体要做哪些事由服务自己负责：

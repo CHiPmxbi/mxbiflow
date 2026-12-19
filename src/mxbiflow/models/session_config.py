@@ -42,7 +42,7 @@ class SessionConfig(BaseModel):
     fault_fallback: str | None = Field(
         default=None,
         min_length=1,
-        description="Scene shown on a detector fault; absent uses idle",
+        description="Scene shown after a device failed, until the run is stopped; absent uses idle",
         json_schema_extra={STAGE_MARKER: True},
     )
     stage_order: tuple[str, ...] = Field(

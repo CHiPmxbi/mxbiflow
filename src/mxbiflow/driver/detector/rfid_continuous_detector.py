@@ -12,6 +12,7 @@ from time import sleep, time
 from typing import NamedTuple
 
 from ..peripheral.rfid import RFIDReader, RFIDTag
+from ..thread_error import ThreadError
 from .detector import DetectionResult, DetectorEvent
 
 # ---------------------------------------------------------------------------
@@ -31,7 +32,6 @@ class _Event(Enum):
 
     TAG_READ = auto()  # Valid RFID tag received
     NO_TAG = auto()  # No valid tag this poll cycle
-    FAULT = auto()  # Reader reported an error
 
 
 # ---------------------------------------------------------------------------
@@ -72,8 +72,8 @@ class RFIDContinuousDetector:
       by ``ANIMAL_ENTERED`` for the new one.
     * **No tag**: when a poll cycle yields no valid tag while an animal is
       present, emit ``ANIMAL_LEFT``.
-    * **Fault**: when ``rfid_reader.errno`` becomes non-empty, emit
-      ``FAULT_DETECTED``.
+    * **Failure**: when ``rfid_reader.read()`` raises, the detection loop ends and
+      ``check`` raises ``DeviceFailed``.
 
     Parameters
     ----------
@@ -106,12 +106,12 @@ class RFIDContinuousDetector:
         self._state: _State = _State.IDLE
         self._current_animal: str | None = None
         self._last_handled_key: tuple[float, str] | None = None
-        self._last_errno: str = ""
 
         # Thread control
         self._lock = Lock()
         self._stop_event = Event()
         self._thread: Thread | None = None
+        self._thread_error = ThreadError("the RFID detector")
 
         # Pending tag for actions to consume
         self._pending_tag: RFIDTag | None = None
@@ -123,11 +123,9 @@ class RFIDContinuousDetector:
             # -- IDLE ----------------------------------------------------------
             (_State.IDLE, _Event.TAG_READ): _Transition(_State.PRESENT, self._on_animal_entered),
             (_State.IDLE, _Event.NO_TAG):   _Transition(_State.IDLE, noop),
-            (_State.IDLE, _Event.FAULT):    _Transition(_State.IDLE, self._on_fault),
             # -- PRESENT -------------------------------------------------------
             (_State.PRESENT, _Event.TAG_READ): _Transition(_State.PRESENT, self._on_tag_while_present),
             (_State.PRESENT, _Event.NO_TAG):   _Transition(_State.IDLE, self._on_animal_left),
-            (_State.PRESENT, _Event.FAULT):    _Transition(_State.IDLE, self._on_fault),
         }
         # fmt: on
 
@@ -150,7 +148,6 @@ class RFIDContinuousDetector:
 
         self._stop_event.clear()
         self._last_handled_key = None
-        self._last_errno = ""
 
         self._rfid_reader.open()
         try:
@@ -164,6 +161,10 @@ class RFIDContinuousDetector:
             daemon=True,
         )
         self._thread.start()
+
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the detection loop failed."""
+        self._thread_error.check()
 
     def quit(self) -> None:
         """Stop the background detection loop and release resources."""
@@ -185,36 +186,15 @@ class RFIDContinuousDetector:
 
     def _worker(self) -> None:
         """Background loop: poll RFID reader, drive state machine."""
-        while not self._stop_event.is_set():
-            now = time()
-            events: list[_Event] = []
+        with self._thread_error.caught():
+            while not self._stop_event.is_set():
+                event = self._poll_tag(time())
+                with self._lock:
+                    self._dispatch(event)
 
-            # 1. Fault detection
-            fault = self._check_fault()
-            if fault is not None:
-                events.append(fault)
-
-            # 2. RFID tag read (produces TAG_READ or NO_TAG)
-            events.append(self._poll_tag(now))
-
-            # 3. Dispatch all collected events (priority: fault > tag)
-            with self._lock:
-                for evt in events:
-                    self._dispatch(evt)
-
-            sleep(self._poll_interval)
+                sleep(self._poll_interval)
 
     # ---- internal: sensor helpers ----------------------------------------
-
-    def _check_fault(self) -> _Event | None:
-        """Check for reader errors and return ``FAULT`` on new errors."""
-        errno = self._rfid_reader.errno
-        if errno and errno != self._last_errno:
-            self._last_errno = errno
-            return _Event.FAULT
-        if not errno and self._last_errno:
-            self._last_errno = ""
-        return None
 
     def _poll_tag(self, now: float) -> _Event:
         """Poll the RFID reader; always returns ``TAG_READ`` or ``NO_TAG``."""
@@ -310,11 +290,4 @@ class RFIDContinuousDetector:
         self._emit(
             DetectorEvent.ANIMAL_LEFT,
             self._make_result(animal_id=animal_id),
-        )
-
-    def _on_fault(self) -> None:
-        """Reader error detected."""
-        self._emit(
-            DetectorEvent.FAULT_DETECTED,
-            self._make_result(error=True),
         )

@@ -1,9 +1,10 @@
 """What ``Game`` opens, when, and that it closes all of it again."""
 
+import signal
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pygame
 from pygame import Event, Surface
@@ -14,6 +15,7 @@ from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_data_dir_path, get_run_config_path, set_base_path
 from mxbiflow.driver import MXBI, MXBIModel
 from mxbiflow.driver.screen import Screen
+from mxbiflow.errors import DeviceFailed
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.gameloop.game import Game
 from mxbiflow.models.session_config import SessionConfig
@@ -39,6 +41,13 @@ class Crashing(Waiting):
         raise RuntimeError("boom")
 
 
+class Fallback(Waiting):
+    frames = 0
+
+    def draw(self, screen: Surface) -> None:
+        type(self).frames += 1
+
+
 class GameTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -56,7 +65,8 @@ class GameTests(unittest.TestCase):
 
     def game(self, scene: type[Scene] = Waiting) -> Game:
         scenes = SceneManager()
-        scenes.register({"idle": scene})
+        scenes.register({"idle": scene, "fallback": Fallback})
+        scenes.fault_fallback = "fallback"
         scenes.default_scene = "idle"
         mxbi = MXBI(
             screen_size=Screen(200, 100),
@@ -140,6 +150,48 @@ class GameTests(unittest.TestCase):
 
             self.assert_closed()
             self.assertIsNotNone(self.session.end_at)
+
+    def test_a_failed_device_ends_the_run_at_once_and_keeps_the_window(self) -> None:
+        Fallback.frames = 0
+        self.detector.check.side_effect = DeviceFailed("the reader is gone")
+        game = self.game()
+
+        with self.assertRaisesRegex(DeviceFailed, "reader is gone"), game:
+            try:
+                game.play()
+            finally:
+                self.assertIsNotNone(self.session.end_at)
+                self.assertEqual(Fallback.frames, 1)
+                self.assertTrue(pygame.display.get_init())
+                # The run stays until it is stopped, here by systemd's signal.
+                pygame.time.set_timer(pygame.USEREVENT, 100, loops=1)
+                with patch.object(
+                    Fallback,
+                    "handle_event",
+                    lambda _, event: (
+                        signal.raise_signal(signal.SIGTERM)
+                        if event.type == pygame.USEREVENT
+                        else None
+                    ),
+                ):
+                    game.__exit__(None, None, None)
+
+        self.assertGreater(Fallback.frames, 1)
+        self.assert_closed()
+
+    def test_a_fallback_scene_that_crashes_closes_the_rig(self) -> None:
+        self.rewarder.check.side_effect = DeviceFailed("the pump is stuck")
+        game = self.game()
+
+        with (
+            patch.object(Fallback, "update", side_effect=RuntimeError("boom")),
+            self.assertLogs("mxbiflow", level="ERROR"),
+            self.assertRaisesRegex(DeviceFailed, "pump is stuck"),
+            game,
+        ):
+            game.play()
+
+        self.assert_closed()
 
     def test_an_error_before_play_closes_the_rig(self) -> None:
         with self.assertRaisesRegex(ValueError, "refused"), self.game():

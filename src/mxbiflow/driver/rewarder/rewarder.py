@@ -55,6 +55,13 @@ class Rewarder(Protocol):
         """
         ...
 
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when a reward could not be given.
+
+        The game loop calls it once per frame.
+        """
+        ...
+
     def stop_reward(self) -> None:
         """Stop dispensing a reward."""
         ...

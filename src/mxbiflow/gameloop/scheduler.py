@@ -55,13 +55,6 @@ class Scheduler:
         self._session.clear_current_animal()
         self.refresh()
 
-    def _handle_fault_event(self) -> None:
-        fallback = self._scene_manager.fault_fallback
-        if isinstance(self._scene_manager.current, fallback):
-            return
-
-        self._switch(fallback)
-
     def _handle_unknown_animal(self, tag: str | None) -> None:
         # A failed read and a tag outside the configured animals alike: every animal at
         # the device gets a task. A later valid read moves to the real animal.
@@ -83,10 +76,6 @@ class Scheduler:
         )
 
         match msg.kind:
-            case DetectorEvent.FAULT_DETECTED:
-                self._pending_animal = None
-                self._handle_fault_event()
-
             case DetectorEvent.ANIMAL_ENTERED:
                 self._pending_animal = None
                 if msg.animal is None:

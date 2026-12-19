@@ -60,6 +60,9 @@ class MockRewarder:
         """
         self._sink.info(f"MockRewarder giving count-based reward: {count}.")
 
+    def check(self) -> None:
+        """A mock rewarder does not fail."""
+
     def stop_reward(self) -> None:
         """Stop dispensing a reward (no-op other than logging)."""
         self._sink.info("MockRewarder stopped reward.")

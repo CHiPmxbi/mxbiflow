@@ -13,13 +13,11 @@ class RFIDTag(Protocol):
 class RFIDReader(Protocol):
     """Protocol for RFID reader peripherals."""
 
-    @property
-    def errno(self) -> str:
-        """Return the latest reader/parser error message (or empty string)."""
-        ...
-
     def read(self) -> RFIDTag | None:
-        """Return the most recently read tag (if any)."""
+        """Return the most recently read tag (if any).
+
+        Raises when the reader stopped reading, such as when it was disconnected.
+        """
         ...
 
     def open(self) -> None:

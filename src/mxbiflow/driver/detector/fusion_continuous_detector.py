@@ -14,6 +14,7 @@ from mxbiflow.driver.peripheral.beam_break_sensor.beam_break_sensor import (
 from mxbiflow.driver.peripheral.rfid.rfid import RFIDReader, RFIDTag
 from mxbiflow.utils.logger import rfid_logger
 
+from ..thread_error import ThreadError
 from .detector import DetectionResult, DetectorEvent
 
 # ---------------------------------------------------------------------------
@@ -124,6 +125,7 @@ class FusionContinuousDetector:
         self._lock = Lock()
         self._stop_event = Event()
         self._thread: Thread | None = None
+        self._thread_error = ThreadError("the RFID and beam detector")
 
         # fmt: off
         # ---- transition table ------------
@@ -175,6 +177,10 @@ class FusionContinuousDetector:
         self._thread = Thread(target=self._worker, daemon=True)
         self._thread.start()
 
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the detection loop failed."""
+        self._thread_error.check()
+
     def quit(self) -> None:
         """Stop the background detection loop and release resources."""
         self._stop_event.set()
@@ -196,9 +202,10 @@ class FusionContinuousDetector:
 
     def _worker(self) -> None:
         """Background loop: poll beam sensor, drive state machine."""
-        while not self._stop_event.is_set():
-            self._poll_once()
-            sleep(self._poll_interval)
+        with self._thread_error.caught():
+            while not self._stop_event.is_set():
+                self._poll_once()
+                sleep(self._poll_interval)
 
     def _poll_once(self) -> None:
         """Process the beam edge before RFID, then check the waiting timeout."""

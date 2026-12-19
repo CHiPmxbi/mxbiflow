@@ -162,6 +162,18 @@ on the rig, where a person decides whether it is worth keeping.
 cogmote started (with `--config`), to the device's subscribers, and it exits with
 status 1; a crash is logged, its reason goes to systemd, and it is raised again.
 
+### When a device fails
+
+A reward pump that cannot start, a disconnected RFID reader or a beam sensor that cannot
+be read ends the run at once: `game.play()` ends the trial and the session and raises
+`mxbiflow.errors.DeviceFailed`. The services treat it as a crash, and cogmote shows which
+device failed and why. A corrupt frame from the RFID reader is only logged.
+
+The rig does not go back to the desktop, which would confuse the animals. The window stays
+open with the scene in the session's `fault_fallback`, `idle` without one, until a person
+stops the run (cogmote's Stop, `q` on the rig, or SIGTERM). No trial is recorded
+meanwhile. Use a scene that needs no animal. The next run can start once this one is stopped.
+
 ## Run end
 
 `cogmote.finishing()`, right after `game.play()`, shows the run ending in cogmote. Then

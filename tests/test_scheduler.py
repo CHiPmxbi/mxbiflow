@@ -139,7 +139,6 @@ class IdentityUpdateTests(unittest.TestCase):
         self.manager = SceneManager()
         self.manager.register([StageA, StageB, StageC])
         self.manager.register({"idle": StageC})
-        self.manager.fault_fallback = "stage_c"
         self.scheduler = Scheduler(
             MXBIFlow(self.session, Mock(spec=MXBI)), self.manager
         )
@@ -245,16 +244,6 @@ class IdentityUpdateTests(unittest.TestCase):
     def test_new_entry_cancels_pending_identity(self) -> None:
         self.send(DetectorEvent.ANIMAL_IDENTIFIED, "identified")
         self.send(DetectorEvent.UNKNOWN_ANIMAL_ENTERED)
-        assert self.manager.current is not None
-        self.manager.current.quit()
-        self.scheduler.update()
-        self.manager.apply_pending()
-        self.assertEqual(self.session.require_current_animal().name, "fallback")
-
-    def test_fault_cancels_pending_identity(self) -> None:
-        self.send(DetectorEvent.ANIMAL_IDENTIFIED, "identified")
-        self.send(DetectorEvent.FAULT_DETECTED)
-        self.manager.apply_pending()
         assert self.manager.current is not None
         self.manager.current.quit()
         self.scheduler.update()

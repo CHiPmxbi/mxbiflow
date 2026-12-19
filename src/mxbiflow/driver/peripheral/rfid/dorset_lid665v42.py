@@ -250,6 +250,8 @@ class DorsetLID665v42:
         self._parser = _LID665v42FrameParser(port)
 
         self._reader_thread: Thread | None = None
+        self._closing = False
+        self._read_error: Exception | None = None
 
         self._current_result: Result | None = None
         self._current_result_lock = Lock()
@@ -272,11 +274,20 @@ class DorsetLID665v42:
         -------
         Result | None
             Latest parsed result, or ``None`` if nothing has been read yet.
+
+        Raises
+        ------
+        RuntimeError
+            The reader stopped reading, such as when it was disconnected.
         """
         with self._current_result_lock:
             result = self._current_result
             self._current_result = None
-            return result
+        if result is None and self._read_error is not None:
+            raise RuntimeError(
+                f"the RFID reader on {self._serial.port} stopped: {self._read_error}"
+            ) from self._read_error
+        return result
 
     def begin(self) -> None:
         """Start reading from the serial port on a daemon thread."""
@@ -291,6 +302,8 @@ class DorsetLID665v42:
 
         :raises SerialException: If opening the serial port fails.
         """
+        self._closing = False
+        self._read_error = None
         if not self._serial.is_open:
             try:
                 self._serial.open()
@@ -302,6 +315,7 @@ class DorsetLID665v42:
 
     def close(self) -> None:
         """Close the serial port if it is open."""
+        self._closing = True
         if self._serial.is_open:
             self._serial.close()
 
@@ -312,6 +326,8 @@ class DorsetLID665v42:
                 byte = self._serial.read(1)
             except (SerialException, OSError, TypeError) as exc:
                 # Closing the serial port from another thread can interrupt reads.
+                if not self._closing:
+                    self._read_error = exc
                 self._parser.record_error(f"Serial read aborted: {exc}")
                 self._parser.reset()
                 break
