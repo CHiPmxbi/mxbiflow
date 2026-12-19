@@ -85,11 +85,12 @@ class Controls:
         return self.switch_stage(stage)
 
     def switch_stage(self, stage: str) -> Reply:
-        """Move the animal to any registered stage."""
+        """End the running trial and move the animal to any registered stage."""
         if self._session.current_animal is None:
             return _refused(_NO_ANIMAL)
         if stage not in self._scenes:
             return _refused(f"the experiment has no stage {stage}")
+        self._scheduler.end_trial()
         self._session.set_current_stage(stage)
         self._scheduler.refresh()
         return Reply()

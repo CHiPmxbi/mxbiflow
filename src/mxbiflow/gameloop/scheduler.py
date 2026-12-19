@@ -32,7 +32,18 @@ class Scheduler:
         """Create the current animal's scene again, for its stage and level now."""
         self._need_refresh = True
 
+    def end_trial(self) -> None:
+        """End the running trial now, if there is one.
+
+        The scene saves, settles and publishes the trial in ``quit()``, with the animal
+        and the stage the session has then: call it before changing either.
+        """
+        scene = self._scene_manager.current
+        if scene is not None and not isinstance(scene, IDLE) and scene.running:
+            self._switch(self._scenes[IDLE.name()], defer=False)
+
     def _set_current_animal(self, animal: str) -> None:
+        self.end_trial()
         self._session.set_current_animal(animal)
         self._need_refresh = True
 
@@ -40,12 +51,7 @@ class Scheduler:
         if self._session.current_animal is None:
             return
 
-        # End a running trial while its animal is still set: the scene saves,
-        # settles and publishes the trial in quit().
-        scene = self._scene_manager.current
-        if scene is not None and not isinstance(scene, IDLE) and scene.running:
-            self._switch(self._scenes[IDLE.name()], defer=False)
-
+        self.end_trial()
         self._session.clear_current_animal()
         self.refresh()
 

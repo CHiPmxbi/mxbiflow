@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import pygame
 from pygame import Event, Surface
+from scenes import HeadlessIdle
 from sessions import session_of
 from subjects import make_subject
 
@@ -38,6 +39,7 @@ class Plain(Scene):
         self._running = True
 
     def quit(self) -> None:
+        self._mxbiflow.publish_trial({}, correct=True)
         self._running = False
 
     def handle_event(self, event: Event) -> None: ...
@@ -75,6 +77,7 @@ class ControlsTests(unittest.TestCase):
         )
         self.scenes = SceneManager()
         self.scenes.register([Plain, Touch])
+        self.scenes.register({"idle": HeadlessIdle})
         self.session = session_of(
             config, stages=stage_definitions(self.scenes, config), data_root=data_root
         )
@@ -82,7 +85,7 @@ class ControlsTests(unittest.TestCase):
         if present:
             self.session.set_current_animal("mira")
         self.mxbi = Mock(spec=MXBI)
-        mxbiflow = MXBIFlow(self.session, self.mxbi)
+        self.mxbiflow = mxbiflow = MXBIFlow(self.session, self.mxbi)
         self.scheduler = Scheduler(mxbiflow, self.scenes)
         return Controls(mxbiflow, self.scheduler, self.scenes)
 
@@ -165,6 +168,25 @@ class ControlsTests(unittest.TestCase):
         self.assertIsInstance(self.shown(), Plain)
         self.assertFalse(controls.switch_stage("unregistered").ok)
         self.assertEqual(self.animal.current_stage_name, "plain")
+
+    def test_a_stage_change_ends_the_running_trial_in_its_own_stage(self) -> None:
+        controls = self.start()
+        self.shown()
+        controls.level_up()
+        self.shown()
+
+        controls.switch_stage("plain")
+        self.assertIsInstance(self.shown(), Plain)
+
+        self.assertEqual([trial.stage for trial in self.mxbiflow.trials], ["touch"])
+
+    def test_a_refused_stage_change_leaves_the_trial_running(self) -> None:
+        controls = self.start()
+        self.shown()
+
+        self.assertFalse(controls.switch_stage("unregistered").ok)
+
+        self.assertEqual(len(self.mxbiflow.trials), 0)
 
     def test_reward_says_how_much(self) -> None:
         reply = self.start().reward(300)
