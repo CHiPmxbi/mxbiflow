@@ -4,16 +4,20 @@ A plain-text report for a raised exception, ending with as much of the log tail 
 """
 
 import json
+import socket
 import traceback
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from platform import platform, python_version
+from types import TracebackType
+from typing import Self
 
 from pymotego import MAX_NOTIFICATION_BODY_BYTES
 
 from ...core.path import get_default_log_file_path
+from ...gameloop.game import Game
 from ...models.animal import StageState
 from ...models.session import Session
 from ...utils.logger import logger
@@ -151,3 +155,29 @@ def send_crash_report(
         logger.info("crash report sent: %s", report.title)
     except Exception:  # noqa: BLE001 - never mask the original exception
         logger.exception("failed to send crash report")
+
+
+class CrashReports:
+    """Sends a crash report when its ``with`` block ends with an error, for a local run.
+
+    ``main`` opens it after ``game``. cogmoteGO sends the report to the device's
+    subscribers; without cogmoteGO only the log has the error. ``Cogmote`` reports by
+    itself.
+    """
+
+    def __init__(self, game: Game) -> None:
+        self._game = game
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        if isinstance(error, Exception):
+            send_crash_report(
+                error, self._game.session, device_name=socket.gethostname()
+            )

@@ -15,7 +15,7 @@ class SceneManager:
         self.current: Scene | None = None
         self._pending: Scene | None = None
         self._default_scene: type[Scene] = IDLE
-        self._fault_fallback: type[Scene] = IDLE
+        self._fault_fallback: type[Scene] | None = None
 
         self.register([IDLE])
 
@@ -49,7 +49,8 @@ class SceneManager:
         self._default_scene = self._scenes[name]
 
     @property
-    def fault_fallback(self) -> type[Scene]:
+    def fault_fallback(self) -> type[Scene] | None:
+        """The scene after a failure; ``None`` is a black screen."""
         return self._fault_fallback
 
     @fault_fallback.setter

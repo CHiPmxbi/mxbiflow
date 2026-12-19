@@ -194,7 +194,11 @@ class SavedConfigurationTests(TemporaryHome):
         self.addCleanup(pygame.display.quit)
         with game:
             self.assertFalse(get_run_config_path().exists())
-            game.play()
+            try:
+                game.play()
+            except RuntimeError:
+                pygame.event.post(Event(pygame.QUIT))  # a person stops the run
+                raise
 
     @property
     def session(self) -> dict[str, Any]:

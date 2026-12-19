@@ -13,6 +13,7 @@ from ..utils.logger import setup_logging
 from . import (
     Camera,
     Cogmote,
+    CrashReports,
     RemoteSessionConfig,
     load_config,
     print_manifest,
@@ -77,7 +78,7 @@ def _run(flags: RunFlags) -> None:
 
 def _run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    with game:
+    with game, CrashReports(game):
         game.play()
     show_summary(game)
 

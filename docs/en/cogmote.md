@@ -7,7 +7,7 @@ rules both sides keep. The code is in `mxbiflow.cogsoma.cogmote` and its neighbo
 ## Who decides what is sent?
 
 The experiment's `main`. mxbiflow's core knows nothing of cogmote: a local run sends
-nothing. `main` adds cogmote by opening it, and each call it makes is one part of the
+nothing but a crash report, with `CrashReports`. `main` adds cogmote by opening it, and each call it makes is one part of the
 exchange:
 
 | Call in `main` | What cogmote gets |

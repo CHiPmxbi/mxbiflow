@@ -4,7 +4,7 @@
 
 ## 发送什么由谁决定？
 
-由实验的 `main` 决定。mxbiflow 的核心完全不知道 cogmote 的存在，所以本地运行什么都不发送。`main` 通过打开 `Cogmote` 来接入 cogmote，它的每个调用对应交换的一部分：
+由实验的 `main` 决定。mxbiflow 的核心完全不知道 cogmote 的存在，所以本地运行什么都不发送，只有打开了 `CrashReports` 时会发送崩溃报告。`main` 通过打开 `Cogmote` 来接入 cogmote，它的每个调用对应交换的一部分：
 
 | `main` 中的调用 | cogmote 得到什么 |
 |:--|:--|

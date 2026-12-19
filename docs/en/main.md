@@ -11,6 +11,7 @@ from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
     Cogmote,
+    CrashReports,
     RemoteSessionConfig,
     load_config,
     parse_flags,
@@ -59,7 +60,10 @@ def main() -> None:
 
 def run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    with game:  # opens the rig and starts the session
+    with (
+        game,  # opens the rig and starts the session
+        CrashReports(game),  # a crash is sent to the subscribers
+    ):
         game.play()
     show_summary(game)
 
@@ -141,8 +145,9 @@ this machine alone, and `python -m mxbiflow.cogsoma` is the same with cogmote.
 `init_gameloop` checks the configuration against the hardware and the registered
 stages (`mxbiflow.validation`) and puts the run's parts together. `with game` opens the
 window and the hardware, then starts the session, which gives the run its number. The rig
-closes and the session ends as soon as `game.play()` returns or fails, or when the block
-ends before it, such as when a service refuses the run.
+closes and the session ends as soon as `game.play()` returns, or when the block ends
+before it, such as when a service refuses the run. Hardware that does not open refuses
+the run.
 
 A local run has a `Configuration` and a run from cogmote a `RemoteSessionConfig`, which
 `main` runs with `Cogmote`. `game.play()` gets what connects the run to cogmote:
@@ -162,17 +167,32 @@ on the rig, where a person decides whether it is worth keeping.
 cogmote started (with `--config`), to the device's subscribers, and it exits with
 status 1; a crash is logged, its reason goes to systemd, and it is raised again.
 
-### When a device fails
+### After a failure
 
-A reward pump that cannot start, a disconnected RFID reader or a beam sensor that cannot
-be read ends the run at once: `game.play()` ends the trial and the session and raises
-`mxbiflow.errors.DeviceFailed`. The services treat it as a crash, and cogmote shows which
-device failed and why. A corrupt frame from the RFID reader is only logged.
+Once `game.play()` has started, the rig does not go back to the desktop after an error,
+which would confuse the animals. The run ends at once and the services report it; then
+the window stays open with the scene in the session's `fault_fallback`, a black screen
+without one, until a person stops the run: cogmote's Stop, `q` on the rig, or SIGTERM.
+The next run can start once this one is stopped.
 
-The rig does not go back to the desktop, which would confuse the animals. The window stays
-open with the scene in the session's `fault_fallback`, `idle` without one, until a person
-stops the run (cogmote's Stop, `q` on the rig, or SIGTERM). No trial is recorded
-meanwhile. Use a scene that needs no animal. The next run can start once this one is stopped.
+- **A device failed:** a reward pump that cannot start, a disconnected RFID reader or a
+  beam sensor that cannot be read. `game.play()` saves the running trial and raises
+  `mxbiflow.errors.DeviceFailed`; cogmote shows which device failed and why. A corrupt
+  frame from the RFID reader is only logged.
+- **A stage or the game loop crashed:** the running trial is not saved.
+- **`main` raised after `game.play()`:** the hardware is closed by then, so the screen is
+  always black.
+
+Choose a `fault_fallback` that needs no animal. One that fails gives way to the black
+screen. The black screen has no button: choose `idle` for a rig without a keyboard that
+is run by hand.
+
+The rig does go back to the desktop when the run did not start, when its process was
+killed, and after Ctrl+C. A failed step after the run, such as an upload, is no crash:
+see [Run end](#run-end).
+
+`with game, CrashReports(game):` sends the crash report of a local run, through the
+rig's cogmoteGO. `Cogmote` does it for a run from cogmote.
 
 ## Run end
 
