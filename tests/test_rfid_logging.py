@@ -44,6 +44,28 @@ class RFIDLoggingTests(unittest.TestCase):
         )
         self.assertIn("disconnected", captured.records[-1].getMessage())
         self.assertEqual(reader.read(), frames[-1])
+        with self.assertRaisesRegex(RuntimeError, "test-port stopped: disconnected"):
+            reader.read()
+
+    def test_a_reader_that_was_closed_did_not_fail(self) -> None:
+        reader = DorsetLID665v42("test-port", 57600)
+        reader._serial = Mock(port="test-port")
+
+        def read(_: int) -> bytes:
+            reader.close()
+            raise SerialException("closed")
+
+        reader._serial.read.side_effect = read
+        with self.assertLogs("mxbiflow.rfid", level="WARNING"):
+            reader._read_loop()
+
+        self.assertIsNone(reader.read())
+
+    def test_a_corrupt_frame_is_no_failure(self) -> None:
+        reader = DorsetLID665v42("test-port", 57600)
+        with self.assertLogs("mxbiflow.rfid", level="WARNING"):
+            reader._parser.feed(b"x")
+
         self.assertIsNone(reader.read())
 
     def test_repeated_parser_errors_are_logged_each_time(self) -> None:

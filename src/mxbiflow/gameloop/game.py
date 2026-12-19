@@ -12,8 +12,9 @@ from ..commands import CommandRegistry
 from ..core.configuration import Configuration
 from ..core.context import MXBIFlow, TrialPublisher
 from ..core.path import get_run_config_path
+from ..errors import DeviceFailed
 from ..models.session import Session
-from ..scene import SceneManager
+from ..scene import Scene, SceneManager
 from ..scene.idle.idle import IDLE
 from ..utils.logger import logger
 from .builtin_commands import builtin_commands
@@ -34,6 +35,10 @@ class Game:
 
     Creating a ``Game`` only puts its parts together. The rig closes and the session ends
     as soon as ``play`` returns or fails, or when the ``with`` block ends before that.
+
+    After a device failed, ``play`` ends the session and raises at once, but the window
+    stays open with the session's ``fault_fallback`` scene for the animals: the ``with``
+    block then ends only when a person stops the run.
     """
 
     def __init__(
@@ -65,6 +70,7 @@ class Game:
 
         self._clock = pygame.time.Clock()
         self._open = False
+        self._fallback_scene: Scene | None = None
 
     def __enter__(self) -> Self:
         """Open the window and the hardware, then start the session.
@@ -90,7 +96,10 @@ class Game:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        """Close what is still open: the block ended before ``play``."""
+        """Close what is still open: the block ended before ``play``, or a device
+        failed; then the fallback scene first runs until the run is stopped."""
+        if self._fallback_scene is not None:
+            self._play_fallback_scene(self._fallback_scene)
         if error is None:
             self._close()
         else:
@@ -147,6 +156,8 @@ class Game:
         ``config/run.json`` gets the run's configuration at the start, and once more
         after the run with the subjects' progress: a next start by hand begins there. A
         crashed run leaves the first.
+
+        Raises ``DeviceFailed`` in the frame after a rewarder or detector failed.
         """
         if not self._open:
             raise RuntimeError("open the game first: with game: game.play()")
@@ -159,6 +170,9 @@ class Game:
             # The trial that is still running is saved here.
             if self._scene_manager.current is not None:
                 self._scene_manager.current.quit()
+        except DeviceFailed:
+            self._show_fallback_scene()
+            raise
         except BaseException:
             self._close_after_error()
             raise
@@ -168,6 +182,7 @@ class Game:
     def _run_frame(self, remote_control: RemoteControl | None) -> None:
         dt = self._clock.tick(self._session.config.max_fps) / 1000.0
 
+        self._mxbi.check()
         self._detector_bridge.emit_pygame_event()
         if remote_control is not None:
             remote_control.poll()
@@ -191,6 +206,43 @@ class Game:
         ):
             self._session.set_current_scene(type(self._scene_manager.current).name())
 
+        pygame.display.flip()
+
+    def _show_fallback_scene(self) -> None:
+        """End the trial and the session, and show the scene for a failed device."""
+        try:
+            self._scheduler.end_trial()
+            self._session.end()
+            scene = self._scene_manager.fault_fallback(self._mxbiflow)
+            self._scene_manager.switch(scene, defer=False)
+            self._run_fallback_frame(scene)
+        except Exception:  # noqa: BLE001 - never mask the failed device
+            logger.exception("cannot show the fallback scene")
+            self._close_after_error()
+        else:
+            self._fallback_scene = scene
+
+    def _play_fallback_scene(self, scene: Scene) -> None:
+        """Run ``scene``, without detectors or trials, until the run is stopped."""
+        logger.error(
+            "a device failed: the fallback scene stays until the run is stopped"
+        )
+        try:
+            while not self._controls.quit_requested:
+                self._run_fallback_frame(scene)
+            scene.quit()
+        except Exception:  # noqa: BLE001 - never mask the failed device
+            logger.exception("the fallback scene failed")
+
+    def _run_fallback_frame(self, scene: Scene) -> None:
+        dt = self._clock.tick(self._session.config.max_fps) / 1000.0
+        for event in pygame.event.get():
+            self._handle_event(event)
+            scene.handle_event(event)
+        scene.update(dt)
+        self._mxbiflow.update()
+        self._screen.fill((0, 0, 0))
+        scene.draw(self._screen)
         pygame.display.flip()
 
     def _save_configuration(self) -> None:

@@ -54,6 +54,7 @@ from mxbiflow.core.path import (
     set_base_path,
 )
 from mxbiflow.driver import MXBIModel
+from mxbiflow.errors import DeviceFailed
 from mxbiflow.infra.progress import Progress, StepProgress
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.trial import TrialMark
@@ -656,6 +657,14 @@ class CrashedRunTests(MainTests):
         self.reporter.close.assert_called_once_with()
         self.write_back.assert_not_called()
         self.mocks["notify_failed"].assert_called_once_with("RuntimeError: boom")
+
+    def test_a_failed_device_is_named_in_cogmote(self) -> None:
+        self.write_config(RECORDED)
+
+        self.crash(DeviceFailed("the reward pump failed: no current"))
+
+        self.mocks["send_crash_report"].assert_called_once()
+        self.assert_failed("run", "the reward pump failed: no current")
 
     def test_a_main_that_does_not_finish_cogmote_is_a_crash(self) -> None:
         with self.assertRaisesRegex(RuntimeError, r"did not call cogmote\.finish"):

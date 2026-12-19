@@ -76,6 +76,13 @@ class MXBI:
             eyetracker.begin()
             self._open_eyetrackers.append(eyetracker)
 
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when a rewarder or a detector stopped working."""
+        for rewarder in self._rewarders.values():
+            rewarder.check()
+        for detector in self._detectors.values():
+            detector.check()
+
     def quit(self) -> None:
         """Stop the detectors, and the eyetrackers and rewarders that ``begin`` opened.
 

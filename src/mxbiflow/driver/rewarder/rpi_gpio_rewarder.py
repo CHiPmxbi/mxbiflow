@@ -22,6 +22,9 @@ class RPIGpioRewarder:
     def give_reward_by_count(self, count: int) -> None:
         self._rewarder.give_reward_by_count(count)
 
+    def check(self) -> None:
+        self._rewarder.check()
+
     def stop_reward(self) -> None:
         self._rewarder.stop_reward()
 

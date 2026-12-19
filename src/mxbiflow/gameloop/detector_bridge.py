@@ -39,7 +39,6 @@ class DetectorBridge:
         self._detector.register_event(DetectorEvent.ANIMAL_IDENTIFIED, self._on_animal_identified)
         self._detector.register_event(DetectorEvent.ANIMAL_LEFT, self._on_animal_left)
         self._detector.register_event(DetectorEvent.UNKNOWN_ANIMAL_ENTERED, self._on_unknown_animal_entered)
-        self._detector.register_event(DetectorEvent.FAULT_DETECTED, self._on_fault_detected)
         # fmt: on
 
     def _enqueue(self, kind: DetectorEvent, animal: str | None) -> None:
@@ -67,9 +66,6 @@ class DetectorBridge:
 
     def _on_unknown_animal_entered(self, result: DetectionResult) -> None:
         self._enqueue(DetectorEvent.UNKNOWN_ANIMAL_ENTERED, result.animal_id)
-
-    def _on_fault_detected(self, result: DetectionResult) -> None:
-        self._enqueue(DetectorEvent.FAULT_DETECTED, result.animal_id)
 
     def emit_pygame_event(self) -> None:
         while True:

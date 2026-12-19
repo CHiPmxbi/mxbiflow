@@ -13,6 +13,7 @@ from time import sleep, time
 from typing import NamedTuple
 
 from ..peripheral.beam_break_sensor.beam_break_sensor import BeamBreakSensor
+from ..thread_error import ThreadError
 from .detector import DetectionResult, DetectorEvent
 
 # ---------------------------------------------------------------------------
@@ -109,6 +110,7 @@ class BeambreakContinuousDetector:
         self._lock = Lock()
         self._stop_event = Event()
         self._thread: Thread | None = None
+        self._thread_error = ThreadError("the beam detector")
 
         # fmt: off
         # ---- transition table ------------------------------------------------
@@ -149,15 +151,17 @@ class BeambreakContinuousDetector:
         )
         self._thread.start()
 
+    def check(self) -> None:
+        """Raise ``DeviceFailed`` when the detection loop failed."""
+        self._thread_error.check()
+
     def quit(self) -> None:
         """Stop the background detection loop and release resources."""
         self._stop_event.set()
-        try:
-            self._beam_break_sensor.close()
-        finally:
-            if self._thread is not None:
-                self._thread.join(timeout=1.0)
-                self._thread = None
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        self._beam_break_sensor.close()
 
     # ---- Detector protocol: properties -----------------------------------
 
@@ -171,13 +175,14 @@ class BeambreakContinuousDetector:
 
     def _worker(self) -> None:
         """Background loop: poll beam sensor, drive state machine."""
-        while not self._stop_event.is_set():
-            edge = self._detect_edge()
-            if edge is not None:
-                with self._lock:
-                    self._dispatch(edge)
+        with self._thread_error.caught():
+            while not self._stop_event.is_set():
+                edge = self._detect_edge()
+                if edge is not None:
+                    with self._lock:
+                        self._dispatch(edge)
 
-            sleep(self._poll_interval)
+                sleep(self._poll_interval)
 
     # ---- internal: sensor helpers ----------------------------------------
 

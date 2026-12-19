@@ -19,7 +19,7 @@ from typing import Self
 from pymotego import Run
 
 from ...core.path import get_base_path
-from ...errors import RunRefused
+from ...errors import DeviceFailed, RunRefused
 from ...gameloop.game import Game
 from ...infra.post_processing import summarize
 from ...infra.progress import Progress, Step
@@ -136,7 +136,11 @@ class Cogmote:
             reason = str(error)
         else:
             send_crash_report(error, self.session, device_name=self.device_name)
-            reason = "the run crashed; see the crash report"
+            reason = (
+                str(error)
+                if isinstance(error, DeviceFailed)
+                else "the run crashed; see the crash report"
+            )
         progress = self._progress
         progress.add([RUN])
         progress.fail([RUN], reason)
