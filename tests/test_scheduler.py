@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pygame import Event, Surface
+from scenes import HeadlessIdle
 from sessions import session_of
 from subjects import make_subject
 
@@ -12,7 +13,6 @@ from mxbiflow.gameloop.detector_bridge import EVT_DETECTOR, DetectorMsg
 from mxbiflow.gameloop.scheduler import Scheduler
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
-from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 
 
@@ -52,28 +52,6 @@ class StageA(Scene):
 
 class StageB(StageA):
     pass
-
-
-class HeadlessIdle(IDLE):
-    """IDLE without assets, so scheduler tests need no display."""
-
-    def __init__(self, mxbiflow: MXBIFlow) -> None:
-        Scene.__init__(self, mxbiflow)
-
-    def start(self) -> None:
-        self._running = True
-
-    def quit(self) -> None:
-        self._running = False
-
-    def handle_event(self, event: Event) -> None:
-        pass
-
-    def update(self, dt_s: float) -> None:
-        pass
-
-    def draw(self, screen: Surface) -> None:
-        pass
 
 
 class StageC(StageA):
@@ -235,6 +213,24 @@ class IdentityUpdateTests(unittest.TestCase):
         self.assertEqual(seen, ["fallback"])
         self.assertIsNone(self.session.current_animal)
         self.assertIsInstance(self.manager.current, StageC)
+
+    def test_another_animal_ends_the_running_trial_while_its_animal_is_set(
+        self,
+    ) -> None:
+        scene = self.manager.current
+        assert scene is not None
+        seen: list[str] = []
+        with patch.object(
+            scene,
+            "quit",
+            lambda: seen.append(self.session.require_current_animal().name),
+        ):
+            self.send(DetectorEvent.ANIMAL_ENTERED, "identified")
+            self.scheduler.update()
+            self.manager.apply_pending()
+
+        self.assertEqual(seen, ["fallback"])
+        self.assertIsInstance(self.manager.current, StageB)
 
     def test_leave_cancels_pending_identity(self) -> None:
         self.send(DetectorEvent.ANIMAL_IDENTIFIED, "identified")
