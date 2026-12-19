@@ -92,6 +92,13 @@ class RunEndWindow:
             self._draw(self._canvas, countdown, buttons=buttons)
             self._clock.tick(_FPS)
 
+    def go_black(self) -> None:
+        """Leave the window open and black, for the game to close."""
+        if self._canvas is not None:
+            self._canvas.fill((0, 0, 0))
+            pygame.display.flip()
+        self._canvas = None
+
     def close(self) -> None:
         self._canvas = None
         pygame.display.quit()
@@ -117,8 +124,9 @@ class FinishWindow:
     """Shows the run's summary and ``progress`` on the rig's own screen in its ``with``
     block, which does the steps after the run.
 
-    When the block ends without an error the window shows the outcome 15 seconds longer,
-    else it closes at once. cogmote shows the same steps without it.
+    When the block ends without an error the window shows the outcome 15 seconds longer.
+    After an error it is black, until ``game`` closes it. cogmote shows the same steps
+    without it.
     """
 
     def __init__(self, game: Game, progress: Progress) -> None:
@@ -139,6 +147,9 @@ class FinishWindow:
         trace: TracebackType | None,
     ) -> None:
         if self._window is None:
+            return
+        if isinstance(error, Exception):
+            self._window.go_black()
             return
         if error is None:
             self._window.count_down()

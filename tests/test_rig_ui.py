@@ -358,7 +358,7 @@ class ConnectedPanelTests(Panels):
                     ],
                     "experimenter": "Ada",
                     "default_scene": "idle",
-                    "fault_fallback": "idle",
+                    "fault_fallback": None,
                 }
             ).model_dump(mode="json"),
         )

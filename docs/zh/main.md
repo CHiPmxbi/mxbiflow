@@ -10,6 +10,7 @@ from mxbiflow.cogsoma import (
     Camera,
     CogMatrix,
     Cogmote,
+    CrashReports,
     RemoteSessionConfig,
     load_config,
     parse_flags,
@@ -58,7 +59,10 @@ def main() -> None:
 
 def run_local(scenes: SceneManager, config: Configuration) -> None:
     game = init_gameloop(scenes, config.session, config.hardware)
-    with game:  # opens the rig and starts the session
+    with (
+        game,  # opens the rig and starts the session
+        CrashReports(game),  # 崩溃时通知设备的订阅者
+    ):
         game.play()
     show_summary(game)
 
@@ -121,7 +125,7 @@ mxbiflow 的其他部分都不导入 `mxbiflow.cogsoma`（由 `tests/test_cogsom
 
 ## `main` 打开了什么
 
-`init_gameloop` 根据硬件和已注册的阶段检查配置（`mxbiflow.validation`），然后把运行的各个部分组合起来。`with game` 打开窗口和硬件，再开始 session，这时运行才有自己的编号。`game.play()` 返回或出错后，硬件立即关闭，session 随之结束。如果还没运行到 `game.play()`，`with` 块就结束了，例如某个服务拒绝了这次运行，也是如此。
+`init_gameloop` 根据硬件和已注册的阶段检查配置（`mxbiflow.validation`），然后把运行的各个部分组合起来。`with game` 打开窗口和硬件，再开始 session，这时运行才有自己的编号。硬件打不开时，这次运行会被拒绝。`game.play()` 返回后，硬件立即关闭，session 随之结束。如果还没运行到 `game.play()`，`with` 块就结束了，例如某个服务拒绝了这次运行，也是如此。
 
 本地运行得到的是 `Configuration`，从 cogmote 启动的运行得到的是 `RemoteSessionConfig`，后者由 `main` 配合 `Cogmote` 运行。把运行与 cogmote 连接起来的是传给 `game.play()` 的两个参数：没有 `trial_publisher`，cogmote 就看不到 trial；没有 `remote_control`，cogmote 就不能发送命令。
 
@@ -138,11 +142,19 @@ mxbiflow 的其他部分都不导入 `mxbiflow.cogsoma`（由 `tests/test_cogsom
 - **运行没有启动**（`mxbiflow.errors.RunRefused`）：原因写进日志并发给 systemd，然后以状态码 1 退出。如果运行是从 cogmote 启动的（带有 `--config`），设备的订阅者也会收到通知。
 - **运行崩溃**：错误写进日志，原因发给 systemd，然后重新抛出异常。
 
-### 设备出故障时
+### 出故障之后
 
-奖励泵无法启动、RFID 读卡器断开，或者读不到光束传感器时，运行会立刻结束：`game.play()` 结束当前的 trial 和会话，并抛出 `mxbiflow.errors.DeviceFailed`。各个服务按崩溃处理，cogmote 会显示是哪个设备出了故障，以及原因。读卡器收到一帧损坏的数据时，只写日志。
+`game.play()` 开始之后如果出错，设备不会回到桌面，以免动物困惑。运行立刻结束，各个服务当场报告，然后窗口保持打开，显示会话的 `fault_fallback` 指定的画面，没有指定时是黑屏，直到有人停止运行：cogmote 的停止按钮、设备上的 `q` 键，或者 SIGTERM。停止之后才能开始下一次运行。
 
-设备不会回到桌面，以免动物困惑。窗口保持打开，显示会话的 `fault_fallback` 指定的画面，没有指定时显示 `idle`，直到有人停止运行（cogmote 的停止按钮、设备上的 `q` 键，或者 SIGTERM）。这段时间不记录 trial。请选一个不需要动物在场的画面。停止之后才能开始下一次运行。
+- **设备出故障**：奖励泵无法启动、RFID 读卡器断开，或者读不到光束传感器。`game.play()` 会保存当前的 trial，并抛出 `mxbiflow.errors.DeviceFailed`，cogmote 会显示是哪个设备出了故障，以及原因。读卡器收到一帧损坏的数据时，只写日志。
+- **阶段或主循环崩溃**：不保存当前的 trial。
+- **`main` 在 `game.play()` 之后抛出错误**：这时硬件已经关闭，所以总是显示黑屏。
+
+`fault_fallback` 请选一个不需要动物在场的画面。它自己出错时，会换成黑屏。黑屏上没有按钮，所以手动运行而又没有键盘的设备，请选 `idle`。
+
+运行没有启动、进程被杀掉，或者按了 Ctrl+C 时，设备仍然会回到桌面。运行之后的某个步骤失败，例如上传，不算崩溃，见[运行结束](#运行结束)。
+
+`with game, CrashReports(game):` 通过设备上的 cogmoteGO 发送本地运行的崩溃报告。从 cogmote 启动的运行由 `Cogmote` 发送。
 
 ## 运行结束
 

@@ -119,7 +119,9 @@ class ExperimentSceneGroup(QGroupBox):
 
         label_fault = QLabel("fault fallback", self)
         self.combo_fault_fallback = QComboBox(self)
-        self.combo_fault_fallback.addItems(stages)
+        self.combo_fault_fallback.addItem("black screen")
+        for stage in stages:
+            self.combo_fault_fallback.addItem(stage, stage)
         layout.addRow(label_fault, self.combo_fault_fallback)
 
     def load_config(self, config: SessionConfig) -> None:
@@ -136,7 +138,7 @@ class ExperimentSceneGroup(QGroupBox):
         return SceneSelection(
             default_scene=self.combo_default_scene.currentText() or None,
             unknown_animal_as=self.combo_unknown_animal_as.currentText() or None,
-            fault_fallback=self.combo_fault_fallback.currentText() or None,
+            fault_fallback=self.combo_fault_fallback.currentData(),
         )
 
 

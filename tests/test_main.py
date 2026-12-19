@@ -696,9 +696,10 @@ class CrashedRunTests(MainTests):
         self.assert_ended(ExperimentSessionStatus.completed)
         self.assertEqual(self.step_names()[-1], "run")
         self.reporter.close.assert_called_once_with()
-        # The window closes at once, without the countdown.
+        # The window stays for the game, without the countdown.
         self.window.count_down.assert_not_called()
-        self.window.close.assert_called_once_with()
+        self.window.go_black.assert_called_once_with()
+        self.window.close.assert_not_called()
 
     def test_ctrl_c_ends_the_run_as_a_crash(self) -> None:
         self.crash(KeyboardInterrupt())

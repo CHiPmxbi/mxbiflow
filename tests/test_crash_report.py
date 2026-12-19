@@ -8,7 +8,11 @@ from loguru import logger as loguru_logger
 from pymotego import MAX_NOTIFICATION_BODY_BYTES
 from sessions import session_of
 
-from mxbiflow.cogsoma.cogmote.crash_report import build_crash_report, send_crash_report
+from mxbiflow.cogsoma.cogmote.crash_report import (
+    CrashReports,
+    build_crash_report,
+    send_crash_report,
+)
 from mxbiflow.core.path import set_base_path
 from mxbiflow.models.session import Session
 from mxbiflow.models.session_config import SessionConfig
@@ -133,6 +137,27 @@ class SendCrashReportTests(unittest.TestCase):
         _notify: Mock,
     ) -> None:
         send_crash_report(ValueError("original"), _make_session(), device_name="mxbi5")
+
+
+class CrashReportsTests(unittest.TestCase):
+    def run_block(self, error: BaseException | None) -> Mock:
+        game = Mock(session=_make_session())
+        with patch("mxbiflow.cogsoma.cogmote.crash_report.notify") as notify:
+            CrashReports(game).__exit__(
+                None if error is None else type(error), error, None
+            )
+        return notify
+
+    def test_a_local_run_that_crashes_calls_a_person(self) -> None:
+        notify = self.run_block(RuntimeError("boom"))
+
+        [title, body] = notify.call_args.args
+        self.assertIn("Crash Report", title)
+        self.assertIn("RuntimeError: boom", body)
+
+    def test_a_run_a_person_ends_is_no_crash(self) -> None:
+        self.run_block(None).assert_not_called()
+        self.run_block(KeyboardInterrupt()).assert_not_called()
 
 
 if __name__ == "__main__":

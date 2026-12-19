@@ -5,11 +5,13 @@ import pygame
 from .controls import Controls
 from .detector_bridge import DetectorBridge
 
+QUIT_KEYS = (pygame.K_ESCAPE, pygame.K_q)
+
 
 def handle_key(key: int, controls: Controls, detector_bridge: DetectorBridge) -> None:
     """Do what the pressed ``key`` stands for; other keys do nothing."""
     match key:
-        case pygame.K_ESCAPE | pygame.K_q:
+        case _ if key in QUIT_KEYS:
             controls.quit()
         case pygame.K_c:
             controls.screenshot()

@@ -30,7 +30,9 @@ RFID tag: a name under more than one tag refuses the run.
 ```
 
 The run makes no request to cogmoteGO: no status, trials, summary, command
-proxy, CogMatrix session or upload, camera recording, report or notification.
-A crash, or any of these files that exists but is invalid, is logged and the process exits; nothing replaces an invalid file with
+proxy, CogMatrix session or upload, camera recording or report. Only a crash is sent, when
+`main` opens `CrashReports`, and the rig then waits until a person
+[stops the run](main.md#after-a-failure).
+Any of these files that exists but is invalid is logged and the process exits; nothing replaces an invalid file with
 defaults. Fix or delete it. Trial data still goes to `<experiment>/data` and the run end window
 shows the summary.
