@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - DEV
 
 permissions:
   contents: read
@@ -18,6 +19,8 @@ jobs:
       SDL_AUDIODRIVER: dummy
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Install system libraries for Qt, PortAudio, PulseAudio and a virtual display
         run: |
           sudo apt-get update
@@ -36,16 +39,19 @@ jobs:
           client-id: ${{ vars.CI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: cagelab
-          repositories: cogmatrix-python,pymoteGO
-      - name: Grant read access to private git dependencies
+          repositories: cogmatrix-python,cogmote,pymoteGO
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Install locked dependencies with temporary Git access
         env:
           CAGELAB_TOKEN: ${{ steps.cagelab-token.outputs.token || secrets.CAGELAB_TOKEN }}
-        run: >-
-          git config --global
-          url."https://x-access-token:${CAGELAB_TOKEN}@github.com/cagelab/".insteadOf
-          "https://github.com/cagelab/"
-      - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv sync --locked
-      - run: uv run pyright
+        run: |
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="url.https://x-access-token:${CAGELAB_TOKEN}@github.com/cagelab/.insteadOf"
+          export GIT_CONFIG_VALUE_0=https://github.com/cagelab/
+          for repo in cogmatrix-python cogmote pymoteGO; do
+            git ls-remote --exit-code "https://github.com/cagelab/$repo.git" HEAD >/dev/null
+          done
+          uv sync --locked
+      - run: uv run --no-sync pyright
       # pyglet reads the screen sizes from an X display.
-      - run: xvfb-run -a uv run python -m unittest discover -s tests
+      - run: xvfb-run -a uv run --no-sync python -m unittest discover -s tests

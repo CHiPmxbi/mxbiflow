@@ -12,24 +12,12 @@ mxbiflow 是为 MXBI、cagelab-2 等笼内训练设备设计的实验框架。
 
 ## 安装
 
-本地 DEV 分支需要 Python 3.14 或更高版本和 uv。工作区根目录可以放在任意位置，请保持以下相对目录结构。
-
-```text
-cogsoma-ws/
-  mxbi-ws/mxbiflow-auth-redesign/
-  cogmote-ws/cogmote-auth-redesign/sdk/python/
-  cogmote-ws/pymoteGO-auth-redesign/
-  cogmatrix-ws/cogmatrix-python-auth-redesign/packages/sdk/
-```
-
-在 `mxbi-ws/mxbiflow-auth-redesign` 目录同步依赖并检查导入。
+使用 Python 3.14 或更高版本和 uv。在 mxbiflow 仓库目录中执行以下命令。三个 SDK 的完整 Git 提交号已锁定在 `pyproject.toml` 和 `uv.lock` 中，无需相邻工作树。仓库仍为私有时，Git 账号需要具备 `cagelab/cogmatrix-python`、`cagelab/cogmote` 和 `cagelab/pymoteGO` 的读取权限。
 
 ```shell
 uv sync --locked
 uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
 ```
-
-`[tool.uv.sources]` 中的路径相对于 `pyproject.toml`。三个 SDK 都以可编辑模式安装，修改源码后下次运行即生效。`uv.lock` 锁定来自软件包索引的依赖，本地 SDK 的内容随工作树变化。正式发布前须将三个本地来源换为已发布的 SDK 版本，重新生成 `uv.lock`，并在没有相邻工作树的环境中验证安装。
 
 ## 一个小实验
 

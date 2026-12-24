@@ -16,29 +16,16 @@ plays which stage, and the data files.
 
 ## Installation
 
-This local DEV branch requires Python 3.14 or later and uv. Keep the three SDK
-worktrees alongside mxbiflow in this layout. The workspace root can be anywhere.
-
-```text
-cogsoma-ws/
-  mxbi-ws/mxbiflow-auth-redesign/
-  cogmote-ws/cogmote-auth-redesign/sdk/python/
-  cogmote-ws/pymoteGO-auth-redesign/
-  cogmatrix-ws/cogmatrix-python-auth-redesign/packages/sdk/
-```
-
-From `mxbi-ws/mxbiflow-auth-redesign`, sync and verify the imports.
+Use Python 3.14 or later and uv. From the mxbiflow checkout, use a Git account
+with read access to `cagelab/cogmatrix-python`, `cagelab/cogmote` and
+`cagelab/pymoteGO` while those repositories are private. The SDKs are pinned
+to full Git revisions in `pyproject.toml` and `uv.lock`. No sibling checkouts
+are required.
 
 ```shell
 uv sync --locked
 uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
 ```
-
-The paths in `[tool.uv.sources]` are relative to `pyproject.toml`. All three SDKs
-are editable, so source edits take effect on the next run. The lockfile fixes
-registry dependencies but does not freeze the contents of local worktrees.
-Before release, replace the local sources with published SDK versions, regenerate
-`uv.lock` and verify installation without the sibling worktrees.
 
 ## A small experiment
 

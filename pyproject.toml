@@ -41,10 +41,9 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
-cogmatrix = { path = "../../cogmatrix-ws/cogmatrix-python-auth-redesign/packages/sdk", editable = true }
-cogmote = { path = "../../cogmote-ws/cogmote-auth-redesign/sdk/python", editable = true }
-pymotego = { path = "../../cogmote-ws/pymoteGO-auth-redesign", editable = true }
-
+cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "89d992e2785c094432aca4de6ec9cbd998d12fec" }
+cogmote = { git = "https://github.com/cagelab/cogmote.git", subdirectory = "sdk/python", rev = "c731cb2d882a2a2f95539c3fa8e342c24732a0ee" }
+pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "93018bc65a9373ead5b0f3149afc876b64442f60" }
 
 [project.scripts]
 mxbiflow = "mxbiflow.__main__:main"
