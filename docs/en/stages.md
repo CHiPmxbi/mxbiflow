@@ -100,9 +100,9 @@ session.set_stage_config(config.model_copy(update={"reward_duration_ms": 80}))
 animal and stage by default, raises `TypeError` unless `new_config` is an
 instance of the stage's `config_model`, and keeps the fields that differ from
 the stage default as the animal's own defaults. A completed run writes every
-animal's configuration back: a run from cogmote sends its whole session to cogmote
+animal's configuration back: a run from cogmote sends its whole configuration to cogmote
 through cogmoteGO (`PUT /run/config`), the first step after the run, and every run to
-`config/run.json`. An aborted or crashed run writes
+`config/configuration.json`. An aborted or crashed run writes
 nothing back, so the next run starts where it did.
 
 ## Reporting a trial

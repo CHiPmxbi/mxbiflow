@@ -1,20 +1,8 @@
 # CogMatrix sessions
 
-A run from cogmote is recorded in CogMatrix when the experiment's `main` opens
-`CogMatrix`. Without it, as for calibration or hardware tests, there is no session
-and nothing uploads.
+Enable `record_cogmatrix` to register a session using the local endpoint and independent device App B. The device sends the actual subject IDs, time, code version and `context.cogmatrix.experimentGrantId`. CogMatrix resolves the responsible person, protocol and required repository from the grant. Personal configuration ends before the run.
 
-A recorded run is recorded by the rig itself, with the CogMatrix token
-cogmoteGO serves on loopback (`mxbiflow.cogsoma.CogMatrix`). Opening `CogMatrix`
-creates the session with `create_from_device`, using:
-
-- every subject of the configuration;
-- the protocol picked in cogmote and the experiment repository's git version
-  as its implementation;
-- the operator from the config.
-
-When CogMatrix cannot be reached then, the run starts all the same and the session is
-created after it.
+Registration must be confirmed before readiness. A lost response requires reconciliation and abort under the same session ID. An outage after readiness leaves files for retry against that original session.
 
 After the run, `cogmatrix.finish(files, video)` ends the session and uploads to the
 storage repository picked in cogmote the files `main` lists, then the camera recording.
@@ -60,24 +48,20 @@ running until someone runs the command, which lists such runs too. It ends the s
 as `aborted` and prints where the data is. The command only shares the run's record,
 under `.mxbiflow/state/cogmatrix/`, with the experiment.
 
-A run that cannot be recorded does not start: a configuration without a protocol,
-repository, operator or CogMatrix address, or an experiment without a git version
-refuses the run.
+Recording also requires an experiment git version.
 
-The rig's device must exist in CogMatrix before its runs are recorded: an
-administrator creates it with the rig's cogmote code, and CogMatrix links each
-session to the device of the token that created it. Until then CogMatrix refuses the
-session of every run; the notification says the code to create, and the upload
-command records the run once the device exists.
-
-The rig needs a CogMatrix with the REST API for devices.
+Both processes need `COGMATRIX_ENDPOINT`, `COGMATRIX_DEVICE_CLIENT_ID`,
+`COGMATRIX_DEVICE_KEY_ID` and `COGMATRIX_DEVICE_KEY_FILE`. The key file holds
+the device App's private Ed25519 key. Use an absolute path and restrict access
+to the service account. A retry keeps the original endpoint, App ID, session
+ID and grant. Changing the App or endpoint blocks the retry.
 
 ## Camera recording
 
-With `camera` in the `cogsoma_config`, `Camera` records the rig's own camera during the game
+With `record_video` enabled, `Camera` records the rig's own camera during the game
 loop (`mxbiflow.cogsoma.camera`). The run refuses to
 start, with a critical notification and status 1, when MediaMTX cannot start
-recording; then the session is ended as `aborted` first. MediaMTX serves the camera on path
+recording. MediaMTX serves the camera on path
 `live`; mxbiflow switches its recording on and off through MediaMTX's
 loopback API (`PATCH /v3/config/paths/patch/live`). MediaMTX writes fMP4
 segments to `~/recordings/live/` (`cagelab.cogmote`'s `mediamtx` role configures it).

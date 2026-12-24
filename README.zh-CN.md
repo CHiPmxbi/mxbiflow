@@ -12,13 +12,24 @@ mxbiflow 是为 MXBI、cagelab-2 等笼内训练设备设计的实验框架。
 
 ## 安装
 
-mxbiflow 需要 Python 3.14，从 git 安装，并固定到一个 commit：
+本地 DEV 分支需要 Python 3.14 或更高版本和 uv。工作区根目录可以放在任意位置，请保持以下相对目录结构。
 
-```shell
-uv add "mxbiflow[log] @ git+https://github.com/CHiPmxbi/mxbiflow.git@<commit>"
+```text
+cogsoma-ws/
+  mxbi-ws/mxbiflow-auth-redesign/
+  cogmote-ws/cogmote-auth-redesign/sdk/python/
+  cogmote-ws/pymoteGO-auth-redesign/
+  cogmatrix-ws/cogmatrix-python-auth-redesign/packages/sdk/
 ```
 
-它有两个依赖（pymoteGO、cogmatrix-python）是私有仓库，所以安装的机器需要有这两个仓库的读取权限。
+在 `mxbi-ws/mxbiflow-auth-redesign` 目录同步依赖并检查导入。
+
+```shell
+uv sync --locked
+uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
+```
+
+`[tool.uv.sources]` 中的路径相对于 `pyproject.toml`。三个 SDK 都以可编辑模式安装，修改源码后下次运行即生效。`uv.lock` 锁定来自软件包索引的依赖，本地 SDK 的内容随工作树变化。正式发布前须将三个本地来源换为已发布的 SDK 版本，重新生成 `uv.lock`，并在没有相邻工作树的环境中验证安装。
 
 ## 一个小实验
 
@@ -29,11 +40,8 @@ from pathlib import Path
 
 from pygame import MOUSEBUTTONDOWN, Event, Surface
 
-from mxbiflow import Scene, SceneManager, init_gameloop, set_base_path
-from mxbiflow.core.configuration import Configuration
-from mxbiflow.core.path import get_run_config_path
-from mxbiflow.ui.run_end_window import show_summary
-from mxbiflow.ui.wizard import run_wizard
+from mxbiflow import Scene, SceneManager, set_base_path
+from mxbiflow.cogsoma import parse_flags, report_failures, run_experiment
 from mxbiflow.utils.logger import setup_logging
 
 
@@ -55,19 +63,14 @@ class Touch(Scene):
         screen.fill("darkgreen")
 
 
+@report_failures
 def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
     scenes.register([Touch])
 
-    if not run_wizard(scenes):  # the panels were closed
-        return
-    config = Configuration.read(get_run_config_path())
-    game = init_gameloop(scenes, config.session, config.hardware)
-    with game:  # opens the rig and starts the session
-        game.play()
-    show_summary(game)
+    run_experiment(scenes, parse_flags())
 
 
 if __name__ == "__main__":
@@ -90,7 +93,7 @@ uv run main.py
 
 ## 从 cogmote 启动
 
-上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[编写 `main`](docs/zh/main.md) 里有完整的 `main`，它同样可以在本地运行。
+同一入口支持本地 `--config` 和 cogmoteGO 的单次 `--request`。硬件保存在 `~/.config/mxbi/hardware.json`。录像、发送报告、记录到 CogMatrix 三项默认关闭。详见[编写 main](docs/zh/main.md)。
 
 ## 文档
 
@@ -111,7 +114,7 @@ uv run main.py
 
 配合 cogmote 和 CogMatrix：
 
-- [部署](docs/zh/deploy.md)：默认命令、manifest 和 systemd 服务
+- [部署](docs/zh/deploy.md)：入口和 systemd 服务
 - [远程控制](docs/zh/remote-control.md)：内置命令，以及添加自己的命令
 - [CogMatrix session](docs/zh/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
 - [与 cogmote 交换的数据](docs/zh/cogmote.md)

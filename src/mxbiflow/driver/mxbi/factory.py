@@ -34,9 +34,14 @@ else:
     EyetrackerModel = eyetracker_model(EYETRACKER_PLUGINS)
 
 
+class CameraConfig(BaseModel):
+    capture_latency_ms: int = Field(default=0, ge=0)
+
+
 class MXBIModel(BaseModel):
     """The rig hardware."""
 
+    camera: CameraConfig = CameraConfig()
     screen_size: tuple[int, int] = Field(default=(1024, 600), title="Screen size")
     rewarders: list[RewarderModel] = Field(default_factory=list, title="Rewarders")
     detectors: list[DetectorModel] = Field(default_factory=list, title="Detectors")

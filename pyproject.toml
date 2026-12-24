@@ -7,6 +7,7 @@ authors = [{ name = "HuYang", email = "huyangcommit@gmail.com" }]
 requires-python = ">=3.14"
 dependencies = [
     "cogmatrix",
+    "cogmote",
     "cyclopts>=5.3.3",
     "gpiozero>=2.0.1.post3",
     "httpx>=0.28.1",
@@ -40,8 +41,9 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
-pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "697b93563d7d1ab4f1260825c3c8a9d07f2c5b8e" }
-cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "24880ab98340153b0b5fc2c10818bd050137bea7" }
+cogmatrix = { path = "../../cogmatrix-ws/cogmatrix-python-auth-redesign/packages/sdk", editable = true }
+cogmote = { path = "../../cogmote-ws/cogmote-auth-redesign/sdk/python", editable = true }
+pymotego = { path = "../../cogmote-ws/pymoteGO-auth-redesign", editable = true }
 
 
 [project.scripts]

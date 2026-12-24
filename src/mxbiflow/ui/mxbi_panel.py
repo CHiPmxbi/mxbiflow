@@ -41,7 +41,7 @@ class MXBIPanel(QDialog):
     """The device panel, the wizard's first: the rig hardware.
 
     With a ``rig`` it lets the operator sign in and out and uses the rig's source,
-    without one ``config/run.json``.
+    without one ``~/.config/mxbi/hardware.json``.
     """
 
     _REWARDER_CARD_FACTORIES: ClassVar[dict[str, type[QWidget]]] = {
@@ -159,10 +159,6 @@ class MXBIPanel(QDialog):
     def _load_hardware(self) -> None:
         """Show the source's hardware; a source that cannot load it blocks saving."""
         source = self.source
-        if self._rig is not None:
-            self.label_operator.setText(self._rig.status())
-            self.button_sign_in.setVisible(not self._rig.signed_in)
-            self.button_sign_out.setVisible(self._rig.signed_in)
         self.label_error.setText(source.read_only)
         self.rewarders_group.clear()
         self.detectors_group.clear()
@@ -175,6 +171,11 @@ class MXBIPanel(QDialog):
             self.base_config.load_from_model(self._config)
             self.rewarders_group.load_models(self._config.rewarders)
             self.detectors_group.load_models(self._config.detectors)
+        if self._rig is not None:
+            self.label_operator.setText(self._rig.status())
+            self.button_sign_in.setEnabled(self._rig.can_sign_in)
+            self.button_sign_in.setVisible(not self._rig.signed_in)
+            self.button_sign_out.setVisible(self._rig.signed_in)
         self._editable = self._config is not None and not source.read_only
         self.save_button.setEnabled(self._editable)
         self._check_devices()

@@ -4,8 +4,7 @@ The device is ``running`` while the game loop plays. Once that quits, the run su
 goes to the ``run-summary`` broadcast and the steps after the run (ending the CogMatrix
 session, uploads, the report) to the device status: ``state`` is ``finishing`` while
 they run, then ``failed`` when one failed, else ``idle``. The steps stay in the status
-until the next run starts (``CogmoteStatus.show_running``). Only the start needs
-cogmoteGO; later requests are best effort.
+until the next run starts (``CogmoteStatus.show_running``). Transport failures are best effort. Explicit startup refusals still block play.
 """
 
 import os
@@ -38,8 +37,7 @@ class CogmoteStatus:
     def show_running(self, session: Session) -> None:
         """Show the device running this session, without the last run's steps.
 
-        Raises ``CogmoteStatusError`` when cogmoteGO refuses the status or cannot
-        be reached.
+        Raises ``CogmoteStatusError`` when cogmoteGO explicitly rejects the status.
         """
         try:
             with DeviceStatus() as device_status:
@@ -63,7 +61,7 @@ class CogmoteStatus:
         """Drop the last run's summary."""
         try:
             with Broadcast() as broadcast:
-                broadcast.delete(SUMMARY_BROADCAST)
+                broadcast.remove(SUMMARY_BROADCAST)
         except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
             logger.warning("cannot clear the run summary: %s", error)
 
@@ -71,7 +69,7 @@ class CogmoteStatus:
         """Show this run's summary in cogmote."""
         try:
             with Broadcast() as broadcast:
-                broadcast.publish(SUMMARY_BROADCAST, summary.model_dump(mode="json"))
+                broadcast.publish(SUMMARY_BROADCAST, summary.model_dump_json())
         except Exception as error:  # noqa: BLE001 - the rig screen still shows it
             logger.warning("cannot publish the run summary: %s", error)
 

@@ -133,5 +133,7 @@ def send_session_report(report: SessionReport) -> str:
     """Send ``report`` to the device's subscribers and return its URL."""
     with Reports() as reports:
         receipt = reports.send(report.title, report.blocks, summary=report.summary)
+    if receipt is None:
+        raise RuntimeError("report delivery unconfirmed")
     logger.info("session report sent: %s url=%s", report.title, receipt.url)
     return receipt.url

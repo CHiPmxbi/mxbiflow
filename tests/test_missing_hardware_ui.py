@@ -39,6 +39,7 @@ class MissingHardwareTests(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
+        self.enterContext(patch.dict("os.environ", HOME=home.name))
         set_base_path(Path(home.name))
         self.ports = [OTHER]
         for target, replacement in (
@@ -59,6 +60,9 @@ class MissingHardwareTests(unittest.TestCase):
         path.write_text('{"auto_accept_timeout_seconds": 10}')
 
     def panel(self, hardware: MXBIModel) -> MXBIPanel:
+        from mxbiflow.core.hardware import read_hardware, save_hardware
+
+        save_hardware(hardware, read_hardware(create=True)[1])
         Configuration(session=SessionConfig(), hardware=hardware).write(
             get_run_config_path()
         )

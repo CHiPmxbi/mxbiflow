@@ -1,14 +1,8 @@
 # CogMatrix session
 
-从 cogmote 启动的运行是否记录到 CogMatrix，取决于实验的 `main` 是否打开 `CogMatrix`。校准或测试硬件时不需要记录，不打开它，就没有 session，也不会上传任何内容。
+`record_cogmatrix` 默认关闭。启用时，设备使用本机 Endpoint 和独立 App B 提交实际动物 ID、时间、代码版本及 `context.cogmatrix.experimentGrantId`。CogMatrix 根据授权确定负责人、实验方案和必需的存储仓库。人员会话在实验开始前结束。
 
-记录由设备自己完成，使用 cogmoteGO 在本机回环地址上提供的 CogMatrix token（`mxbiflow.cogsoma.CogMatrix`）。打开 `CogMatrix` 时，它用 `create_from_device` 创建 session，其中包括：
-
-- 配置中的每只动物；
-- 在 cogmote 中选择的实验方案，并以实验仓库的 git 版本作为它的实现；
-- 配置中的操作员。
-
-如果这时连不上 CogMatrix，运行照常开始，session 在运行结束后再创建。
+启动前必须确认注册成功。响应丢失时以原 ID 核对并中止，不能作为成功实验补传。运行后断网则保留文件并补传到原 session。
 
 ## 上传哪些内容
 
@@ -47,15 +41,13 @@ uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lac
 
 ## 启动的条件
 
-无法记录的运行不会启动。如果配置中缺少实验方案、存储仓库、操作员或 CogMatrix 地址，或者实验没有 git 版本，运行就会被拒绝。
+启用记录时，运行需要有效授权、本地设备身份与服务地址，还需要实验代码的 git 版本。
 
-设备必须先存在于 CogMatrix 中，它的运行才能被记录。管理员用设备的 cogmote 代码创建它，CogMatrix 再根据创建 session 的 token，把 session 关联到对应的设备。在此之前，CogMatrix 会拒绝每次运行的 session，通知里会写明需要创建的代码。设备创建之后，可以用上传命令补录这些运行。
-
-设备需要的是提供设备 REST API 的 CogMatrix 版本。
+运行和补传进程都要设置 `COGMATRIX_ENDPOINT`、`COGMATRIX_DEVICE_CLIENT_ID`、`COGMATRIX_DEVICE_KEY_ID` 和 `COGMATRIX_DEVICE_KEY_FILE`。密钥文件使用绝对路径，存放仅服务账号可读的设备 App Ed25519 私钥。补传固定原目标、App ID、session ID 和实验授权，更换目标或 App 会拒绝补传。
 
 ## 摄像头录像
 
-如果 `cogsoma_config` 中有 `camera`，`Camera` 会在游戏循环期间录制设备自己的摄像头（`mxbiflow.cogsoma.camera`）。如果 MediaMTX 无法开始录制，运行会被拒绝，session 先以 `aborted` 结束，然后发出严重级别的通知，并以状态码 1 退出。
+如果启用 `record_video`，`Camera` 会在游戏循环期间录制设备自己的摄像头（`mxbiflow.cogsoma.camera`）。如果 MediaMTX 无法开始录制，运行会被拒绝，系统会发出严重级别的通知，并以状态码 1 退出。
 
 摄像头画面由 MediaMTX 在路径 `live` 上提供，mxbiflow 通过 MediaMTX 的本机 API（`PATCH /v3/config/paths/patch/live`）打开和关闭录制。MediaMTX 把 fMP4 片段写入 `~/recordings/live/`，这由 `cagelab.cogmote` 的 `mediamtx` role 配置。
 

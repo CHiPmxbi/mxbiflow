@@ -73,6 +73,7 @@ class Game:
         self._clock = pygame.time.Clock()
         self._open = False
         self._played = False
+        self._accepted = False
         self._failure_screen = FailureScreen(self._mxbiflow, self._open_window)
 
     def __enter__(self) -> Self:
@@ -158,6 +159,14 @@ class Game:
         own here, before ``play``."""
         return self._commands
 
+    def accept(self) -> None:
+        """Commit only after hardware and required services are ready."""
+        if not self._open:
+            raise RuntimeError("open the game before acceptance")
+        if not self._accepted:
+            self._save_configuration()
+            self._accepted = True
+
     def play(
         self,
         *,
@@ -171,7 +180,7 @@ class Game:
 
         SIGTERM quits it like the quit command.
 
-        ``config/run.json`` gets the run's configuration at the start, and once more
+        ``config/configuration.json`` gets the run's configuration at the start, and once more
         after the run with the subjects' progress: a next start by hand begins there. A
         crashed run leaves the first.
 
@@ -183,7 +192,7 @@ class Game:
         signal.signal(signal.SIGTERM, lambda *_: self._terminate())
         self._mxbiflow.trial_publisher = trial_publisher
         try:
-            self._save_configuration()
+            self.accept()
             while not self._controls.quit_requested:
                 self._run_frame(remote_control)
             # The trial that is still running is saved here.

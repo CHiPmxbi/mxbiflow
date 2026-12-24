@@ -1,22 +1,26 @@
 # Remote Control
 
-`game.play(remote_control=cogmote.remote_control)` registers the command proxy
-`mxbiflow` with the local cogmoteGO (`pymotego.CommandProxy`) and runs its commands once
-per frame. When it
-connects, it describes every command it accepts: a name, a title, an optional
-description, a JSON Schema for the params, whether to confirm and whether it
-is the run's graceful stop. cogmote lists them from `GET /api/proxies` on cogmoteGO and renders one control per
-command, with a form for its params. Nothing in cogmoteGO or cogmote knows
-mxbiflow's commands.
+Call `connect()` explicitly before entering the frame loop. Each frame polls up to ten commands with nonblocking `get_command()` and replies once per command. Disconnect at shutdown. Reconnect explicitly outside frames. SDK timeouts are milliseconds. Check ok even on HTTP 200. Never automatically replay an uncertain command.
 
-Commands are pydantic models in a `CommandRegistry` (`mxbiflow.commands`).
-The registry builds a discriminated union that validates every command it receives
-before the handler runs; `mxbiflow.cogsoma` describes them to cogmoteGO
-(`model_json_schema()` for the params). mxbiflow's built-in commands and an experiment's own are
-registered the same way and have no privileges over each other.
+## Choosing a reconnect point
 
-When cogmoteGO is not running, the game loop keeps going and `CommandProxy`
-tries to connect every second.
+`Cogmote.started()` attempts the first connection. In a custom experiment entry,
+pass the existing `cogmote.remote_control` to your trial logic. Call this function
+only where a trial can safely wait for a handshake. Pass `None` for local play.
+
+```python
+from mxbiflow.cogsoma.cogmote.remote_control import RemoteControl
+
+
+def between_trials(remote: RemoteControl | None) -> None:
+    if remote is not None:
+        remote.connect()
+```
+
+A live connection keeps its registration. Following an offline start or a
+service restart, only an explicit call reconnects. Scene changes, animal departure
+and idle polling never reconnect. The framework serializes the parameter schema,
+decodes command parameters before dispatch and sends JSON null for default reply data.
 
 ## Sending a command
 

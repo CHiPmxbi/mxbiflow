@@ -1,3 +1,4 @@
+import json
 import unittest
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -35,7 +36,7 @@ class FakeProxy:
             Command(
                 id=str(len(self.commands)),
                 command=command,
-                params=params,
+                params=json.dumps(params),
                 expires_at=datetime.now(UTC) + timedelta(seconds=5),
             )
         )
@@ -52,7 +53,10 @@ class FakeProxy:
     ) -> None:
         self.replies.append((command.command, ok, message, data))
 
-    def close(self) -> None:
+    def connect(self) -> None:
+        self.closed = False
+
+    def disconnect(self) -> None:
         self.closed = True
 
 
@@ -87,7 +91,7 @@ class RegistryTests(unittest.TestCase):
                 {
                     "name": "show_hint",
                     "title": "Show hint",
-                    "params": Hint.model_json_schema(),
+                    "params": json.dumps(Hint.model_json_schema()),
                     "confirm": True,
                     "stop": False,
                 },
@@ -148,10 +152,15 @@ class RemoteControlTests(unittest.TestCase):
         return CommandRegistry(builtin_commands(self.controls, ["detect", "train"]))
 
     def _remote(self) -> RemoteControl:
-        return RemoteControl(
+        remote = RemoteControl(
             self._registry(),
             open_proxy=self._open_proxy,  # type: ignore[arg-type]
         )
+
+        remote.poll()
+        self.assertEqual(self.opened, 0)
+        remote.connect()
+        return remote
 
     def test_describes_builtin_commands(self) -> None:
         self._remote().poll()
@@ -172,9 +181,11 @@ class RemoteControlTests(unittest.TestCase):
         self.assertIsNone(by_name["screenshot"].params)
         self.assertTrue(by_name["quit"].confirm)
         self.assertEqual([c.name for c in by_name.values() if c.stop], ["quit"])
-        stage = (by_name["switch_stage"].params or {})["properties"]
+        stage = json.loads(by_name["switch_stage"].params or "{}")["properties"]
         self.assertEqual(stage["stage"]["enum"], ["detect", "train"])  # type: ignore[index]
-        self.assertEqual((by_name["reward"].params or {})["required"], ["duration_ms"])
+        self.assertEqual(
+            json.loads(by_name["reward"].params or "{}")["required"], ["duration_ms"]
+        )
 
     def test_dispatches_every_command(self) -> None:
         for name in ["level_up", "level_down", "next_stage", "prev_stage"]:
@@ -202,14 +213,14 @@ class RemoteControlTests(unittest.TestCase):
             ],
         )
         self.assertTrue(all(ok for _, ok, _, _ in self.proxy.replies))
-        self.assertIn(("reward", True, "gave it", None), self.proxy.replies)
+        self.assertIn(("reward", True, "gave it", "null"), self.proxy.replies)
 
     def test_an_action_that_is_not_done_says_why(self) -> None:
         self.controls.level_up.return_value = Reply(ok=False, message="no animal")
         self.proxy.push("level_up")
         self._remote().poll()
 
-        self.assertEqual(self.proxy.replies, [("level_up", False, "no animal", None)])
+        self.assertEqual(self.proxy.replies, [("level_up", False, "no animal", "null")])
 
     def test_invalid_commands_reply_not_ok(self) -> None:
         self.proxy.push("explode")
@@ -230,7 +241,7 @@ class RemoteControlTests(unittest.TestCase):
         self._remote().poll()
 
         self.controls.level_down.assert_called_once_with()
-        self.assertEqual(self.proxy.replies[0], ("level_up", False, "boom", None))
+        self.assertEqual(self.proxy.replies[0], ("level_up", False, "boom", "null"))
 
     def test_poll_handles_a_bounded_burst(self) -> None:
         for _ in range(25):
@@ -238,6 +249,99 @@ class RemoteControlTests(unittest.TestCase):
         self._remote().poll()
 
         self.assertEqual(self.controls.level_up.call_count, 10)
+
+    def test_explicit_socket_registration_and_reply(self) -> None:
+        import socket
+        from unittest.mock import patch
+
+        client, peer = socket.socketpair()
+        with (
+            client,
+            peer,
+            patch("socket.create_connection", return_value=client) as dial,
+        ):
+            peer.settimeout(1)
+            peer.sendall(b'{"type":"welcome"}\n')
+            remote = RemoteControl(self._registry())
+            remote.poll()
+            dial.assert_not_called()
+            remote.connect()
+            remote.connect()
+            dial.assert_called_once()
+            self.assertEqual(dial.call_args.kwargs["timeout"], 5)
+            self.assertEqual(json.loads(peer.recv(65536))["type"], "hello")
+            frame = json.dumps(
+                {
+                    "type": "cmd",
+                    "id": "trial",
+                    "expires_at": "2099-01-01T00:00:00Z",
+                    "body": {"command": "level_up", "params": {}},
+                }
+            ).encode()
+            peer.sendall(frame)
+            remote.poll()
+            self.controls.level_up.assert_not_called()
+            peer.sendall(b"\n")
+            remote.poll()
+            reply = json.loads(peer.recv(65536))
+            self.assertEqual(reply["id"], "trial")
+            self.assertIs(reply["body"]["ok"], True)
+            self.assertIn("data", reply["body"])
+            self.assertIsNone(reply["body"]["data"])
+            remote.close()
+            remote.poll()
+            dial.assert_called_once()
+
+    def test_offline_and_restart_require_author_connect(self) -> None:
+        import socket
+        from unittest.mock import patch
+
+        first, old = socket.socketpair()
+        second, new = socket.socketpair()
+        with (
+            first,
+            old,
+            second,
+            new,
+            patch(
+                "socket.create_connection",
+                side_effect=[ConnectionRefusedError(), first, second],
+            ) as dial,
+        ):
+            remote = RemoteControl(self._registry())
+            remote.connect()
+            remote.poll()
+            self.assertEqual(dial.call_count, 1)
+            old.settimeout(1)
+            new.settimeout(1)
+            old.sendall(b'{"type":"welcome"}\n')
+            remote.connect()
+            self.assertEqual(json.loads(old.recv(65536))["type"], "hello")
+            old.sendall(b'{"type":"cmd","id":"old"')
+            remote.poll()
+            old.close()
+            remote.poll()
+            remote.poll()
+            self.assertEqual(dial.call_count, 2)
+            new.sendall(b'{"type":"welcome"}\n')
+            remote.connect()
+            remote.connect()
+            self.assertEqual(json.loads(new.recv(65536))["type"], "hello")
+            self.assertEqual(dial.call_count, 3)
+            self.controls.level_up.return_value = Reply(
+                data={"a.b": [None, {}, [], [9007199254740993]]}
+            )
+            new.sendall(
+                b'{"type":"cmd","id":"fresh","expires_at":"2099-01-01T00:00:00Z","body":{"command":"level_up","params":{}}}\n'
+            )
+            remote.poll()
+            reply = json.loads(new.recv(65536))
+            self.assertEqual(reply["id"], "fresh")
+            self.assertEqual(
+                reply["body"]["data"], self.controls.level_up.return_value.data
+            )
+            self.controls.level_up.assert_called_once()
+            remote.close()
 
     def test_close_closes_the_proxy(self) -> None:
         remote = self._remote()

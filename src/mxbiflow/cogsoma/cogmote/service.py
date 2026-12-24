@@ -4,7 +4,7 @@
 running. ``main`` gives ``Cogmote.trial_publisher`` and
 ``Cogmote.remote_control`` to ``game.play()``: the first sends each trial to cogmote,
 the second takes cogmote's commands.
-``Cogmote.started`` tells systemd that the run started; ``Cogmote.finishing``
+``Cogmote.started`` prepares the run for readiness; ``Cogmote.finishing``
 shows the device finishing, with the run's summary and the steps after the run;
 ``Cogmote.finish`` writes the run's session back to cogmote, with each subject where
 its next run starts, and sends the report. When the ``with`` block ends the device shows
@@ -13,6 +13,8 @@ failed, and a crash is reported to the device's subscribers.
 """
 
 import logging
+import tomllib
+from pathlib import Path
 from types import TracebackType
 from typing import Self
 
@@ -27,13 +29,11 @@ from ...models.session import Session
 from ...utils.logger import logger
 from ..dto.remote import CogmoteConfig
 from ..local_database import update_local_database
-from ..manifest import experiment_name
-from ..systemd import notify_ready
 from .crash_report import send_crash_report
 from .device_status import CogmoteStatus, StatusReporter
 from .remote_control import RemoteControl
 from .session_report import build_session_report, send_session_report
-from .trial_publisher import TrialPublisher, clear_trials
+from .trial_publisher import TrialPublisher
 
 WRITE_BACK = Step("write_back", "Save the configuration in cogmote")
 SEND_REPORT = Step("send_report", "Send the report")
@@ -51,7 +51,9 @@ class Cogmote:
     cogmote shows them from ``finishing`` on.
     """
 
-    def __init__(self, game: Game, config: CogmoteConfig, progress: Progress) -> None:
+    def __init__(
+        self, game: Game, config: CogmoteConfig | None, progress: Progress
+    ) -> None:
         self._game = game
         self._config = config
         self._progress = progress
@@ -61,9 +63,7 @@ class Cogmote:
         # as ours.
         logging.getLogger("pymotego").setLevel(logger.getEffectiveLevel())
         self._status = CogmoteStatus()
-        clear_trials()
         self._status.show_running(game.session)
-        self._status.clear_summary()
         session = game.session.config
         update_local_database(
             animals={s.name: s.rfid_tag for s in session.subjects},
@@ -78,7 +78,7 @@ class Cogmote:
 
     @property
     def device_name(self) -> str:
-        return self._config.device_name
+        return self._config.device_name if self._config else "local"
 
     @property
     def finished(self) -> bool:
@@ -96,6 +96,7 @@ class Cogmote:
         """Show the device idle, or failed when a step failed; after an error, the run
         failed. A block that ends without an error but without ``finish`` raises."""
         self._disconnect()
+        self._status.clear_summary()
         if error is None and not self._finished:
             unfinished = RuntimeError(
                 "main opened Cogmote but did not call cogmote.finish() after the run: "
@@ -109,8 +110,9 @@ class Cogmote:
         self._report_steps().close()
 
     def started(self) -> None:
-        """Tell systemd that the run started; call it right before ``game.play()``."""
-        notify_ready()
+        """Prepare the run for readiness; call it right before ``game.play()``."""
+        self.remote_control.connect()
+        self._game.accept()
 
     def finishing(self) -> None:
         """Show the device finishing, with the run's summary and, from now on, every
@@ -155,14 +157,18 @@ class Cogmote:
         if self._reporter is None:
             raise RuntimeError("call cogmote.finishing() before cogmote.finish()")
         progress = self._progress
-        with progress.step(WRITE_BACK):
-            self._write_back()
-        if self._config.send_report:
+        if self._config is not None:
+            with progress.step(WRITE_BACK):
+                self._write_back()
+        if self.session.config.send_report:
             with progress.step(SEND_REPORT):
-                progress.done(SEND_REPORT, url=self._send_report())
+                progress.done(
+                    SEND_REPORT, url=send_report(self._game, self.device_name)
+                )
         self._finished = True
 
     def _write_back(self) -> None:
+        assert self._config is not None
         session = self.session.config.model_copy(
             update={"subjects": self.session.subjects()}
         )
@@ -170,15 +176,20 @@ class Cogmote:
             run.write_back(
                 configuration_id=self._config.configuration_id,
                 revision=self._config.revision,
-                session=session.model_dump(mode="json"),
+                configuration=session.model_dump_json(),
             )
 
-    def _send_report(self) -> str:
-        mxbiflow = self._game.mxbiflow
-        report = build_session_report(
-            mxbiflow.session,
-            mxbiflow.trials,
-            experiment_name(get_base_path()),
-            device_name=self.device_name,
-        )
-        return send_session_report(report)
+
+def experiment_name(base_path: Path) -> str:
+    with (base_path / "pyproject.toml").open("rb") as project:
+        return str(tomllib.load(project)["project"]["name"])
+
+
+def send_report(game: Game, device_name: str) -> str:
+    report = build_session_report(
+        game.session,
+        game.mxbiflow.trials,
+        experiment_name(get_base_path()),
+        device_name=device_name,
+    )
+    return send_session_report(report)

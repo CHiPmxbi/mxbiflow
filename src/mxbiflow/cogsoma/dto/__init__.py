@@ -1,1 +1,1 @@
-"""Data mxbiflow exchanges with cogmote: the configuration and the manifest."""
+"""Data mxbiflow exchanges with cogmote."""

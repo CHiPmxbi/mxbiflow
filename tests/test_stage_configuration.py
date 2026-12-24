@@ -1,18 +1,13 @@
-import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 from pydantic import Field, ValidationError
 
-from mxbiflow.cogsoma import print_manifest
 from mxbiflow.cogsoma.dto.remote import CogsomaConfig
-from mxbiflow.core.path import set_base_path
-from mxbiflow.driver import MXBIModel
 from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import (
@@ -22,7 +17,7 @@ from mxbiflow.models.stage_config import (
     merge_overrides,
     overrides_of,
 )
-from mxbiflow.scene import Scene, SceneManager
+from mxbiflow.scene import Scene
 
 TEMPLATE: dict[str, Any] = {
     "default": {
@@ -58,14 +53,6 @@ class Touch(Scene):
     def handle_event(self, event: object) -> None: ...
     def update(self, dt_s: float) -> None: ...
     def draw(self, screen: object) -> None: ...
-
-
-class Plain(Touch):
-    title = ""
-    description = ""
-    config_model = None
-    config_template = None
-    progress = None
 
 
 class StageConfigTests(unittest.TestCase):
@@ -155,42 +142,7 @@ class StageConfigTests(unittest.TestCase):
                 Touch.config_default({})
 
 
-class DescribeTests(unittest.TestCase):
-    def test_the_manifest_is_printed_without_a_run(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            (base / "pyproject.toml").write_text(
-                '[project]\nname = "touch-task"\nversion = "1.4.0"\n'
-            )
-            Touch.config_template = base / "config.json"
-            Touch.config_template.write_text(json.dumps(STAGE_TEMPLATE))
-            set_base_path(base)
-            scenes = SceneManager()
-            scenes.register([Touch, Plain])
-            out = io.StringIO()
-            with redirect_stdout(out):
-                print_manifest(scenes)
-
-        manifest = json.loads(out.getvalue())
-        self.assertEqual(manifest["manifest_version"], 6)
-        self.assertEqual(manifest["framework"], "mxbiflow")
-        self.assertEqual(manifest["session"], SessionConfig.model_json_schema())
-        self.assertEqual(manifest["hardware"], MXBIModel.model_json_schema())
-        self.assertEqual(manifest["cogsoma_config"], CogsomaConfig.model_json_schema())
-        self.assertEqual(
-            (manifest["name"], manifest["version"]), ("touch-task", "1.4.0")
-        )
-        touch, plain = manifest["stages"]
-        self.assertEqual(touch["name"], "touch")
-        self.assertEqual(touch["title"], "Touchscreen training")
-        self.assertEqual(touch["description"], "Touch a single target.")
-        self.assertEqual(touch["levels"], [{"id": 1}, {"id": 2}])
-        self.assertEqual(touch["schema"], TouchConfig.model_json_schema())
-        self.assertEqual(touch["template"], STAGE_TEMPLATE["default"])
-        self.assertEqual(plain["title"], "Plain")
-        self.assertEqual(plain["levels"], [])
-        self.assertIsNone(plain["schema"])
-
+class SchemaTests(unittest.TestCase):
     def test_the_session_schema_marks_what_is_picked(self) -> None:
         schema = SessionConfig.model_json_schema()
         markers = {
@@ -210,26 +162,15 @@ class DescribeTests(unittest.TestCase):
             },
         )
 
-    def test_the_remote_schema_says_which_fields_cogmote_fills_in(self) -> None:
-        definitions = CogsomaConfig.model_json_schema()["$defs"]
-
-        def fields(model: str, keyword: str) -> dict[str, object]:
-            return {
-                name: field[keyword]
-                for name, field in definitions[model]["properties"].items()
-                if keyword in field
-            }
-
+    def test_context_contains_only_writeback_and_grant(self) -> None:
+        schema = CogsomaConfig.model_json_schema()
+        self.assertEqual(set(schema["properties"]), {"cogmote", "cogmatrix"})
         self.assertEqual(
-            fields("CogmoteConfig", "readOnly"),
-            {"configuration_id": True, "revision": True, "device_name": True},
+            set(schema["$defs"]["CogMatrixConfig"]["properties"]), {"experimentGrantId"}
         )
         self.assertEqual(
-            fields("CogMatrixConfig", "readOnly"), {"url": True, "operator": True}
-        )
-        self.assertEqual(
-            fields("CogMatrixConfig", "x-cogmatrix"),
-            {"protocol": "protocol", "repository": "repository"},
+            set(schema["$defs"]["CogmoteConfig"]["properties"]),
+            {"configuration_id", "revision", "device_name"},
         )
 
 

@@ -1,12 +1,21 @@
 # 远程控制
 
-`game.play(remote_control=cogmote.remote_control)` 在本机的 cogmoteGO 上注册名为 `mxbiflow` 的命令代理（`pymotego.CommandProxy`），并在每一帧执行收到的命令。
+在进入帧循环前显式调用 `connect()`。每帧通过 `get_command()` 非阻塞取出至多十条命令，执行后逐条回复，退出时 `disconnect()`。断线后只能在帧外显式重连。SDK 超时单位是毫秒。HTTP 200 仍需检查 ok，执行结果未知时不要自动重发。
 
-连接时，命令代理会描述它接受的每个命令：名字、标题、可选的描述、参数的 JSON Schema、是否需要确认，以及它是否用来正常停止运行。cogmote 通过 cogmoteGO 的 `GET /api/proxies` 取得这些命令，为每个命令显示一个控件，并为它的参数显示一个表单。cogmoteGO 和 cogmote 都不需要知道 mxbiflow 有哪些命令。
+## 实验作者选择重连时机
 
-命令是 `CommandRegistry`（`mxbiflow.commands`）中的 pydantic 模型。它把所有命令组成一个可辨识联合（discriminated union），在调用处理函数之前校验收到的每个命令。`mxbiflow.cogsoma` 负责向 cogmoteGO 描述这些命令，其中参数用 `model_json_schema()` 描述。mxbiflow 的内置命令和实验自己的命令以同样的方式注册，谁都没有特权。
+启用远控时，`Cogmote.started()` 首次连接。自定义实验入口把已有的 `cogmote.remote_control` 交给实验自己的 trial 逻辑。仅在本轮允许等待握手时调用下例，未启用时传 `None`。
 
-cogmoteGO 没有运行时，游戏循环照常进行，`CommandProxy` 每秒尝试连接一次。
+```python
+from mxbiflow.cogsoma.cogmote.remote_control import RemoteControl
+
+
+def between_trials(remote: RemoteControl | None) -> None:
+    if remote is not None:
+        remote.connect()
+```
+
+连接仍有效时不会重复注册。启动离线或设备服务重启后，只有显式调用才会重新连接。切换场景、动物离场及空闲轮询均不会触发连接。框架将命令模型生成的 Schema 编码为 JSON 文本，分派前解码参数，回复时将默认 data 编码为 JSON null。
 
 ## 发送命令
 

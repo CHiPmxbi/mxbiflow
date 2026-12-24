@@ -1,10 +1,11 @@
 """What CogMatrix needs of a run's configuration."""
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
-from ..dto.remote import CogMatrixConfig, OperatorIdentity, RecordRef
+from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
 
 
@@ -13,36 +14,26 @@ class CogMatrixTarget:
     """What a run is recorded in CogMatrix with."""
 
     url: str
-    operator: OperatorIdentity
-    protocol_id: UUID
-    repository_id: UUID
+    experiment_grant_id: UUID
     subject_ids: tuple[UUID, ...]
 
 
 def cogmatrix_target(
-    config: CogMatrixConfig, subjects: Mapping[str, UUID]
+    config: CogMatrixConfig | None, subjects: Mapping[str, UUID]
 ) -> CogMatrixTarget:
     """``subjects`` are the subjects' CogMatrix IDs by name (``subject_ids``).
 
     Raises ``CogmoteConfigError`` when the run cannot be recorded.
     """
-    if config.url is None or config.operator is None:
+    if config is None:
         raise CogmoteConfigError(
-            "cannot record the run in CogMatrix: the configuration needs "
-            "cogsoma_config.cogmatrix.url and cogsoma_config.cogmatrix.operator"
+            "record_cogmatrix requires context.cogmatrix.experimentGrantId"
         )
+    endpoint = os.getenv("COGMATRIX_ENDPOINT")
+    if not endpoint:
+        raise CogmoteConfigError("record_cogmatrix requires local COGMATRIX_ENDPOINT")
     return CogMatrixTarget(
-        url=config.url,
-        operator=config.operator,
-        protocol_id=_record_id("protocol", config.protocol),
-        repository_id=_record_id("repository", config.repository),
+        url=endpoint,
+        experiment_grant_id=config.experiment_grant_id,
         subject_ids=tuple(subjects.values()),
     )
-
-
-def _record_id(label: str, record: RecordRef | None) -> UUID:
-    if record is None:
-        raise CogmoteConfigError(
-            f"cannot record the run in CogMatrix: choose a {label} in cogmote"
-        )
-    return record.id

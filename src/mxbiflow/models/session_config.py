@@ -20,6 +20,9 @@ class SessionConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    record_video: bool = Field(default=False, strict=True)
+    send_report: bool = Field(default=False, strict=True)
+    record_cogmatrix: bool = Field(default=False, strict=True)
     experimenter: str = "auto"
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
     note: str = Field(default="", max_length=1000)

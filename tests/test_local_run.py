@@ -11,10 +11,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
-import httpx
 import pygame
 from pygame import Event, Surface
-from pymotego import Operator
 from PySide6.QtWidgets import QApplication
 from subjects import make_subject
 
@@ -23,7 +21,6 @@ from mxbiflow.cogsoma import (
     failures,
     load_config,
     report_failures,
-    rig,
     start,
 )
 from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
@@ -31,6 +28,7 @@ from mxbiflow.cogsoma.rig import SavedLocally
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.context import MXBIFlow
+from mxbiflow.core.hardware import hardware_path
 from mxbiflow.core.path import (
     get_data_dir_path,
     get_database_path,
@@ -58,28 +56,16 @@ HARDWARE: dict[str, Any] = {
 CONFIGURATION = {"session": SESSION.model_dump(mode="json"), "hardware": HARDWARE}
 
 
-def signed_out_cogmote(request: httpx.Request) -> httpx.Response:
-    """cogmoteGO with nobody signed in."""
-    assert request.url.path == "/api/operator", request.url.path
-    return httpx.Response(200, json={"state": "signed_out"})
-
-
 class TemporaryHome(unittest.TestCase):
     def setUp(self) -> None:
-        # cogmoteGO says nobody is signed in: the panels are offline.
-        signed_out = patch.object(
-            rig,
-            "Operator",
-            lambda: Operator(transport=httpx.MockTransport(signed_out_cogmote)),
-        )
-        signed_out.start()
-        self.addCleanup(signed_out.stop)
+        self.enterContext(patch.dict(os.environ, {"COGMOTE_URL": ""}))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         home = patch.dict(os.environ, {"HOME": directory.name})
         home.start()
         self.addCleanup(home.stop)
         set_base_path(Path(directory.name) / "experiment")
+        self.write(hardware_path(), HARDWARE)
 
     @staticmethod
     def write(path: Path, data: object) -> None:
@@ -257,7 +243,7 @@ class SavedConfigurationTests(TemporaryHome):
 
 class LocalRunTests(TemporaryHome):
     def test_a_session_completes_without_any_request(self) -> None:
-        self.write(get_run_config_path(), CONFIGURATION)
+        self.write(get_run_config_path(), CONFIGURATION["session"])
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Train})
         manager.default_scene = "idle"
@@ -342,7 +328,7 @@ class Panels(TemporaryHome):
 class SessionLoadingTests(Panels):
     def setUp(self) -> None:
         super().setUp()
-        self.write(get_run_config_path(), CONFIGURATION)
+        self.write(get_run_config_path(), CONFIGURATION["session"])
 
     def open_panel(self) -> ExperimentPanel:
         manager = SceneManager()
@@ -398,7 +384,9 @@ class SessionLoadingTests(Panels):
     def test_an_invalid_session_file_refuses_the_panel(self) -> None:
         get_run_config_path().write_text("{", encoding="utf-8")
 
-        with self.assertRaisesRegex(InvalidConfigError, "run.json is invalid"):
+        with self.assertRaisesRegex(
+            InvalidConfigError, "configuration.json is invalid"
+        ):
             self.open_panel()
 
     def test_an_animal_card_without_an_animal_is_refused(self) -> None:

@@ -1,8 +1,7 @@
 """CogMatrix, as an experiment's ``main`` uses it.
 
 ``main`` opens ``CogMatrix`` in a ``with`` statement. Opening it creates the run's
-session there; ``CogMatrix.finish`` ends it and uploads the files ``main`` lists. When CogMatrix cannot be reached at the
-start, the session is created at the end.
+session there; ``CogMatrix.finish`` ends it and uploads the files ``main`` lists. Registration must succeed before readiness.
 
 ``cogmatrix.pending_session`` does the requests and keeps the session's record on
 the rig. What still fails after a few attempts is told to the device's subscribers, and
@@ -22,7 +21,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from cogmatrix import DeclaredOperatorInput, ExperimentSessionStatus
+from cogmatrix import ExperimentSessionStatus
+from cogmatrix.errors import CogMatrixError, DeviceAPIError
 from cogmatrix.git import code_version
 from cogmatrix.pending_session import PendingSession, SessionRecord
 
@@ -66,7 +66,7 @@ class CogMatrix:
     def __init__(
         self,
         session: Session,
-        config: CogMatrixConfig,
+        config: CogMatrixConfig | None,
         progress: Progress,
         *,
         title: str,
@@ -76,16 +76,39 @@ class CogMatrix:
         self._finished = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
-        self._cogmatrix_session, self._session_data = _create_pending_session(
-            session, target=target, title=title
-        )
+        try:
+            self._cogmatrix_session, self._session_data = _create_pending_session(
+                session, target=target, title=title
+            )
+        except (ValueError, OSError, RuntimeError, CogMatrixError) as error:
+            raise CogmoteConfigError(f"cannot prepare recording: {error}") from error
         # The requests are logged by cogmatrix-python: into the same log, as far as ours.
         logging.getLogger("cogmatrix").setLevel(logger.getEffectiveLevel())
         try:
             # Once: the animals do not wait for it.
             self._cogmatrix_session.create_session(attempts=1)
-        except Exception as error:  # noqa: BLE001 - the end of the run creates it
-            logger.warning("CogMatrix session not created yet: %s", error)
+        except Exception as error:
+            # Only a definitive rejection of the first PUT rules out creation.
+            # A rejection of uploader registration follows a successful PUT.
+            pending = self._cogmatrix_session
+            if (
+                isinstance(error, DeviceAPIError)
+                and error.status_code in {400, 401, 403, 404, 422}
+                and not pending.record.created
+            ):
+                try:
+                    pending.forget()
+                finally:
+                    pending.release()
+                raise CogmoteConfigError(
+                    f"CogMatrix refused registration: {error}"
+                ) from error
+            # A lost response can hide a successful create. Reconcile the same
+            # session as aborted, never as a completed run.
+            self._abort()
+            raise CogmoteConfigError(
+                f"CogMatrix registration unconfirmed: {error}"
+            ) from error
 
     def __enter__(self) -> Self:
         return self
@@ -197,11 +220,7 @@ def _create_pending_session(
     record = SessionRecord(
         endpoint=target.url,
         subject_ids=target.subject_ids,
-        operator=DeclaredOperatorInput(
-            issuer=target.operator.issuer, subject=target.operator.subject
-        ),
-        protocol_id=target.protocol_id,
-        repository_id=target.repository_id,
+        experiment_grant_id=target.experiment_grant_id,
         code=code,
         started_at=session.start_at,
         title=title,
@@ -210,9 +229,15 @@ def _create_pending_session(
     name = str(session.data_path).replace("/", "-")
     cogmatrix_session = PendingSession(get_cogmatrix_state_path() / name, record)
     session_data = SessionData(data_root=session.data_root, data_path=session.data_path)
+    # Never overwrite or later forget a pending record from an earlier run.
+    cogmatrix_session.directory.mkdir(parents=True, exist_ok=False)
     cogmatrix_session.lock()
-    session_data.save(cogmatrix_session.directory)
-    cogmatrix_session.save()
+    try:
+        session_data.save(cogmatrix_session.directory)
+        cogmatrix_session.save()
+    except BaseException:
+        cogmatrix_session.release()
+        raise
     return cogmatrix_session, session_data
 
 

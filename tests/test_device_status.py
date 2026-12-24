@@ -208,7 +208,7 @@ class CogmoteStatusTests(unittest.TestCase):
     def test_clears_the_last_summary(self, broadcast: Mock) -> None:
         CogmoteStatus().clear_summary()
 
-        broadcast.return_value.__enter__.return_value.delete.assert_called_once_with(
+        broadcast.return_value.__enter__.return_value.remove.assert_called_once_with(
             SUMMARY_BROADCAST
         )
 

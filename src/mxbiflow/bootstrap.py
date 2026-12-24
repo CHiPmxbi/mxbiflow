@@ -6,6 +6,7 @@ from .core.configuration import Configuration
 from .core.path import get_data_dir_path, get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
+from .errors import RunRefused
 from .gameloop.detector_bridge import DetectorBridge
 from .gameloop.game import Game
 from .models.session import Session
@@ -45,6 +46,8 @@ def init_gameloop(
         The configuration does not fit the hardware or the registered stages. It
         is checked before any hardware opens.
     """
+    if not session_config.subjects:
+        raise RunRefused("at least one subject is required")
     check_hardware(hardware)
     check_session_config(session_config, scene_manager)
     mxbi = build_mxbi(hardware)
