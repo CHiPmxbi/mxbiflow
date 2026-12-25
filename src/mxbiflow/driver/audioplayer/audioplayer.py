@@ -74,7 +74,12 @@ class AudioPlayer:
         ) -> None:
             if status:
                 logger.warning("audio output: %s", status)
-            mixer.render(out)
+            try:
+                mixer.render(out)
+            except Exception as error:
+                out.fill(0)
+                mixer.fail(error)
+                raise sounddevice.CallbackAbort from error
 
         self._stream = sounddevice.OutputStream(
             samplerate=sample_rate_hz,
@@ -97,12 +102,16 @@ class AudioPlayer:
         return mixer
 
     def close(self) -> None:
-        if self._stream is not None:
-            self._stream.close()
-        if self._mixer is not None:
-            self._mixer.close()
-        self._stream = None
-        self._mixer = None
+        try:
+            if self._stream is not None:
+                self._stream.close()
+        finally:
+            try:
+                if self._mixer is not None:
+                    self._mixer.close()
+            finally:
+                self._stream = None
+                self._mixer = None
 
     def prepare(self, sound: Sound) -> Sound:
         """The sound in the output's format, ready to play."""

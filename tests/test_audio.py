@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 import numpy as np
+import sounddevice
 import soundfile
 from numpy.typing import NDArray
 
@@ -193,6 +194,52 @@ class AudioPlayerTests(unittest.TestCase):
         self.assertEqual(
             [task.result for task in tasks], [TaskResult(TaskStatus.CANCELLED)] * 2
         )
+
+    def test_render_failure_ends_all_voices_on_the_game_thread(self) -> None:
+        player = AudioPlayer(sample_rate_hz=1000)
+        stimulus = player.prepare(sound(0.5))
+        first, second = player.play(stimulus), player.play(stimulus)
+        error = RuntimeError("render failed")
+        seen: list[TaskResult] = []
+
+        def report(result: TaskResult) -> None:
+            seen.append(result)
+            raise RuntimeError("stimulus failed")
+
+        first.on_done(report)
+        second.on_done(seen.append)
+        out = np.ones((1, 2), dtype=np.float32)
+        callback: Any = self.opened.call_args.kwargs["callback"]
+        with (
+            patch.object(Mixer, "render", side_effect=error),
+            self.assertRaises(sounddevice.CallbackAbort),
+        ):
+            callback(out, 1, None, None)
+        self.assertFalse(out.any())
+        self.assertEqual(seen, [])
+        with self.assertRaisesRegex(RuntimeError, "stimulus failed"):
+            player.update()
+        player.update()
+        player.cancel_all()
+        failure = TaskResult(TaskStatus.ERROR, error)
+        self.assertEqual(seen, [failure, failure])
+        self.assertEqual([first.result, second.result], seen)
+        with self.assertRaises(RuntimeError):
+            player.play(stimulus)
+        player.close()
+
+    def test_failed_block_cannot_report_a_finished_voice(self) -> None:
+        player = AudioPlayer(sample_rate_hz=1000)
+        task = player.play(player.prepare(sound(0.5)))
+        error = RuntimeError("block failed")
+        with (
+            patch("mxbiflow.driver.audioplayer.mixer.np.abs", side_effect=error),
+            self.assertRaises(sounddevice.CallbackAbort),
+        ):
+            self.render(1)
+        player.cancel_all()
+        self.assertEqual(task.result, TaskResult(TaskStatus.ERROR, error))
+        player.close()
 
     def test_trial_exit_drains_pending_completions_and_keeps_the_stream(self) -> None:
         player = AudioPlayer(sample_rate_hz=1000)

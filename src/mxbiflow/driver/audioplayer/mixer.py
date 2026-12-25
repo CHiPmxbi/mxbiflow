@@ -37,6 +37,7 @@ class Mixer:
         self._voices: list[_Voice] = []
         self._ended: SimpleQueue[tuple[Task, TaskStatus]] = SimpleQueue()
         self._clipped_blocks = 0
+        self._failure: Exception | None = None
 
     def add(self, *, sound: Sound, gain: float) -> Task:
         """Start ``sound`` with the next block; it must be in the mixer's format."""
@@ -47,20 +48,40 @@ class Mixer:
             )
         task = Task()
         with self._lock:
+            if self._failure is not None:
+                raise RuntimeError("audio output failed") from self._failure
             self._voices.append(_Voice(task=task, sound=sound, gain=gain))
         return task
+
+    def fail(self, error: Exception) -> None:
+        """Mark a fatal output failure without invoking game callbacks here."""
+        with self._lock:
+            self._failure = error
 
     def cancel_all(self) -> None:
         """Detach this trial's voices and settle pending callbacks on the game thread."""
         with self._lock:
             voices, self._voices = self._voices, []
             pending, self._ended = self._ended, SimpleQueue()
-        tasks = [voice.task for voice in voices]
+            failure = self._failure
+        cancelled = TaskResult(TaskStatus.CANCELLED)
+        result = (
+            TaskResult(TaskStatus.ERROR, failure) if failure is not None else cancelled
+        )
+        tasks = [(voice.task, result) for voice in voices]
         while not pending.empty():
             task, _ = pending.get_nowait()
-            tasks.append(task)
-        for task in tasks:
-            task.complete(TaskResult(TaskStatus.CANCELLED))
+            tasks.append((task, cancelled))
+        # A stimulus handler may raise to stop the trial. Settle the others first.
+        first_error: Exception | None = None
+        for task, outcome in tasks:
+            try:
+                task.complete(outcome)
+            except Exception as error:  # noqa: BLE001 - re-raise after all tasks settle
+                if first_error is None:
+                    first_error = error
+        if first_error is not None:
+            raise first_error
 
     def close(self) -> None:
         self.cancel_all()
@@ -71,21 +92,25 @@ class Mixer:
         frames = out.shape[0]
         with self._lock:
             playing: list[_Voice] = []
+            ended: list[tuple[Task, TaskStatus]] = []
             for voice in self._voices:
                 if voice.task.cancel_requested:
-                    self._ended.put((voice.task, TaskStatus.CANCELLED))
+                    ended.append((voice.task, TaskStatus.CANCELLED))
                     continue
                 block = voice.sound.samples[voice.cursor : voice.cursor + frames]
                 out[: block.shape[0]] += block * voice.gain
                 voice.cursor += frames
                 if voice.cursor >= voice.sound.frames:
-                    self._ended.put((voice.task, TaskStatus.FINISHED))
+                    ended.append((voice.task, TaskStatus.FINISHED))
                 else:
                     playing.append(voice)
+            if np.abs(out).max(initial=0) > 1:
+                self._clipped_blocks += 1
+                np.clip(out, -1, 1, out=out)
+            # Publish completions only after the entire block rendered successfully.
             self._voices = playing
-        if np.abs(out).max(initial=0) > 1:
-            self._clipped_blocks += 1
-            np.clip(out, -1, 1, out=out)
+            for completion in ended:
+                self._ended.put(completion)
 
     def update(self) -> None:
         """End the tasks of finished sounds, and say when the sum was too loud."""
@@ -95,6 +120,8 @@ class Mixer:
             except Empty:
                 break
             task.complete(TaskResult(status))
+        if self._failure is not None and self._voices:
+            self.cancel_all()
         if self._clipped_blocks:
             clipped, self._clipped_blocks = self._clipped_blocks, 0
             logger.warning(
