@@ -7,6 +7,7 @@ authors = [{ name = "HuYang", email = "huyangcommit@gmail.com" }]
 requires-python = ">=3.14"
 dependencies = [
     "cogmatrix",
+    "cogmote",
     "cyclopts>=5.3.3",
     "gpiozero>=2.0.1.post3",
     "httpx>=0.28.1",
@@ -40,9 +41,9 @@ typeCheckingMode = "basic"
 reportPrivateUsage = "error"
 
 [tool.uv.sources]
-pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "697b93563d7d1ab4f1260825c3c8a9d07f2c5b8e" }
-cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "24880ab98340153b0b5fc2c10818bd050137bea7" }
-
+cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "89d992e2785c094432aca4de6ec9cbd998d12fec" }
+cogmote = { git = "https://github.com/cagelab/cogmote.git", subdirectory = "sdk/python", rev = "c731cb2d882a2a2f95539c3fa8e342c24732a0ee" }
+pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "93018bc65a9373ead5b0f3149afc876b64442f60" }
 
 [project.scripts]
 mxbiflow = "mxbiflow.__main__:main"

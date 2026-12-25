@@ -82,7 +82,7 @@ session.set_stage_config(config.model_copy(update={"reward_duration_ms": 80}))
 
 运行正常结束后，每只动物的配置都会写回：
 
-- 所有运行都写回 `config/run.json`；
+- 所有运行都写回 `config/configuration.json`；
 - 从 cogmote 启动的运行，还会通过 cogmoteGO 把整个 session 发给 cogmote（`PUT /run/config`）。这是运行结束后的第一个步骤。
 
 中止或崩溃的运行不写回任何内容，所以下一次运行的起点和这次相同。

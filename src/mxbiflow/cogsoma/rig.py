@@ -1,31 +1,15 @@
-"""A run started by hand at the rig: offline, or connected once the operator signs in.
-
-The wizard's device and experiment panels open offline, on the experiment's own file.
-The device panel's Sign in opens ``SignInDialog``: cogmoteGO runs the operator's
-CogID sign-in and keeps the tokens, and the dialog shows its code and URL, as text and
-as a QR code. Signed in, both panels read the device's configuration from cogmote and
-save it there as the operator (``CogmotePanelSource``), and the run is a run from
-cogmote. A sign-in cogmoteGO already holds when the panels open counts.
-
-cogmote creates the run's CogMatrix session for the operator of the last save.
-"""
+"""Personal configuration at the rig. Only the configuration wizard uses a personal session."""
 
 import io
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from html import escape
 
-import httpx
 import segno
-from cogmatrix import DeviceAPI, DeviceAPIError, DeviceSubject
-from cogmatrix.auth import AuthenticationError
+from cogmote import Configuration, Error, Operator, RigClient
+from cogmote import Subject as Candidate
 from pydantic import ValidationError
-from pymotego import (
-    CogmoteError,
-    Operator,
-    OperatorConfigRevision,
-    OperatorSignIn,
-    ProblemError,
-)
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -39,16 +23,10 @@ from ..ui.components.animal import AnimalOption
 from ..ui.panel_source import LocalPanelSource, PanelError, PanelSource
 from ..ui.wizard import run_wizard
 from ..utils.logger import logger
-from .dto.remote import RemoteSessionConfig
 from .local_database import update_local_database
 
-POLL_MS = 2000
-"""How often the sign-in dialog asks cogmoteGO about a pending sign-in."""
-
 ERROR_STYLE = "color: #F44336;"
-
-RFID_SCHEME = "rfid"
-"""The CogMatrix identifier scheme that holds an MXBI animal's RFID tag."""
+SESSION_ENDED = "Session ended. Sign in again or reopen the wizard to work offline."
 
 CONTROL_LEVELS = ("control", "manage")
 """Access to the device in cogmote that saves the panels and starts a run."""
@@ -58,17 +36,19 @@ CONTROL_LEVELS = ("control", "manage")
 class SavedToCogmote:
     """The panels were saved to cogmote; the run uses the configuration it answered with."""
 
-    configuration: RemoteSessionConfig
+    configuration: SessionConfig
 
 
 @dataclass(frozen=True)
 class SavedLocally:
-    """The panels were saved to the experiment's own file."""
+    """Pending edits stay in memory until the game accepts the run."""
+
+    pending: SessionConfig | None = None
 
 
-def operator_name(operator: OperatorSignIn) -> str:
-    """The operator's name for people: the name, else the email, else the CogID subject."""
-    return operator.name or operator.email or operator.subject or "unknown"
+def operator_name(operator: Operator) -> str:
+    """The operator's name for people: the name, else the email, else the cogmote ID."""
+    return operator.name or operator.email or operator.id
 
 
 @dataclass(frozen=True)
@@ -76,15 +56,15 @@ class OperatorConfiguration:
     """The device's configuration in cogmote, and the revision a save has to name."""
 
     revision: str
-    configuration: RemoteSessionConfig
+    configuration: SessionConfig
 
     @classmethod
-    def of(cls, answer: OperatorConfigRevision) -> OperatorConfiguration:
+    def of(cls, answer: Configuration) -> OperatorConfiguration:
         """Read cogmote's ``answer``; raises ``PanelError`` when it is invalid."""
         if answer.configuration is None:
             raise PanelError("the device has no configuration in cogmote")
         try:
-            configuration = RemoteSessionConfig.model_validate(
+            configuration = SessionConfig.model_validate(
                 answer.configuration, extra="forbid"
             )
         except ValidationError as error:
@@ -97,23 +77,22 @@ class OperatorConfiguration:
 class CogmotePanelSource:
     """The device configuration in cogmote, saved as the signed-in operator.
 
-    The panels load the current configuration (``GET /operator/config``) and save it whole
-    with one request (``PUT /operator/config``): the hardware preset, the run settings and
-    the subjects, or nothing. The experimenter is the operator. Animals that
-    may take part are the configuration's subjects and CogMatrix's, which the rig
-    lists with its own identity.
+    The controller checks the operator's permissions and configuration revision.
     """
 
-    def __init__(self, operator_api: Operator, operator: OperatorSignIn) -> None:
+    def __init__(
+        self, operator_api: RigClient, operator: Operator, hardware: LocalPanelSource
+    ) -> None:
         self._operator_api = operator_api
+        self._hardware = hardware
         self._operator = operator
         self._operator_configuration: OperatorConfiguration | None = None
-        self._run_configuration: RemoteSessionConfig | None = None
+        self._run_configuration: SessionConfig | None = None
         self._animal_options: tuple[AnimalOption, ...] | None = None
         self._notice = ""
 
     @property
-    def operator(self) -> OperatorSignIn:
+    def operator(self) -> Operator:
         return self._operator
 
     @property
@@ -136,7 +115,7 @@ class CogmotePanelSource:
         return self._notice
 
     @property
-    def run_configuration(self) -> RemoteSessionConfig:
+    def run_configuration(self) -> SessionConfig:
         """The configuration after the last save, which the run starts from."""
         assert self._run_configuration is not None, (
             "the panels continued without a save"
@@ -144,10 +123,12 @@ class CogmotePanelSource:
         return self._run_configuration
 
     def _load(self) -> OperatorConfiguration:
+        if self._operator_api.operator is not self._operator:
+            raise PanelError(SESSION_ENDED)
         if self._operator_configuration is None:
             try:
                 answer = self._operator_api.load_config()
-            except CogmoteError as error:
+            except Error as error:
                 raise PanelError(
                     f"cannot read the cogmote configuration: {error}"
                 ) from error
@@ -155,18 +136,16 @@ class CogmotePanelSource:
         return self._operator_configuration
 
     def hardware(self) -> MXBIModel:
-        return self._load().configuration.experiment_config.hardware
+        return self._hardware.hardware()
 
     def save_hardware(self, hardware: MXBIModel) -> None:
-        self._save(
-            self._load().configuration.experiment_config.session, hardware=hardware
-        )
+        self._hardware.save_hardware(hardware)
 
     def experimenters(self) -> list[str]:
         return [operator_name(self._operator)]
 
     def session(self) -> SessionConfig:
-        session = self._load().configuration.experiment_config.session
+        session = self._load().configuration
         return session.model_copy(
             update={"experimenter": operator_name(self._operator)}
         )
@@ -179,10 +158,21 @@ class CogmotePanelSource:
         """
         if self._animal_options is None:
             configuration = self._load().configuration
-            subjects = configuration.experiment_config.session.subjects
-            candidates, unavailable = _cogmatrix_subjects(
-                configuration.cogsoma_config.cogmatrix.url
-            )
+            subjects = configuration.subjects
+            unavailable = ""
+            try:
+                candidates = self._operator_api.search_subjects()
+                if len(candidates) == 50:
+                    unavailable = "Showing the first 50 CogMatrix results."
+            except Error as error:
+                if self._operator_api.operator is None:
+                    raise PanelError(SESSION_ENDED) from error
+                candidates = []
+                unavailable = (
+                    "Connect CogMatrix in cogmote to add other animals."
+                    if error.code == "cogmatrix_not_connected"
+                    else f"cannot list other animals to add: {error}"
+                )
             self._animal_options, skipped = _offered(subjects, candidates)
             self._notice = " ".join(text for text in (unavailable, skipped) if text)
             update_local_database(
@@ -193,13 +183,7 @@ class CogmotePanelSource:
         return self._animal_options
 
     def save_session(self, config: SessionConfig) -> None:
-        self._save(config)
-
-    def _save(
-        self, session: SessionConfig, *, hardware: MXBIModel | None = None
-    ) -> None:
-        """Save as the operator; cogmote keeps its protocol, repository and experimenter."""
-        missing = [subject.name for subject in session.subjects if subject.id is None]
+        missing = [subject.name for subject in config.subjects if subject.id is None]
         if missing:
             raise PanelError(
                 f"not saved: {', '.join(missing)} not in {self.animals_origin}"
@@ -207,37 +191,24 @@ class CogmotePanelSource:
         try:
             answer = self._operator_api.save_config(
                 revision=self._load().revision,
-                session=session.model_dump(mode="json"),
-                hardware=None if hardware is None else hardware.model_dump(mode="json"),
+                configuration=config.model_dump(mode="json"),
             )
-        except ProblemError as error:
+        except Error as error:
             if error.code == "revision_stale":
                 self._operator_configuration = None
                 self._animal_options = None
+            if self._operator_api.operator is None:
+                raise PanelError(
+                    f"Not saved. {SESSION_ENDED}", reloaded=True
+                ) from error
             raise _not_saved(error) from error
-        except CogmoteError as error:
-            raise PanelError(f"not saved: cannot reach cogmoteGO: {error}") from error
         self._operator_configuration = OperatorConfiguration.of(answer)
         self._run_configuration = self._operator_configuration.configuration
         self._animal_options = None
 
 
-def _cogmatrix_subjects(url: str | None) -> tuple[list[DeviceSubject], str]:
-    """CogMatrix's subjects, and why there are none."""
-    if url is None:
-        return (
-            [],
-            "Without CogMatrix, animals are added to the configuration in cogmote.",
-        )
-    try:
-        with DeviceAPI(url) as device_api:
-            return device_api.list_subjects(), ""
-    except (DeviceAPIError, AuthenticationError, httpx.HTTPError) as error:
-        return [], f"cannot list other animals to add: {error}"
-
-
 def _offered(
-    subjects: Sequence[Subject], candidates: Sequence[DeviceSubject]
+    subjects: Sequence[Subject], candidates: Sequence[Candidate]
 ) -> tuple[tuple[AnimalOption, ...], str]:
     """``subjects`` and the ``candidates`` that can be added to them, and why the
     others cannot."""
@@ -249,8 +220,8 @@ def _offered(
     unnamed = 0
     for candidate in candidates:
         name = candidate.name
-        tags = [i.value for i in candidate.identifiers if i.scheme == RFID_SCHEME]
-        if name is None:
+        tags = candidate.rfid_tags
+        if not name.strip():
             unnamed += 1
         elif name in options:
             if options[name].id != candidate.id:
@@ -268,9 +239,13 @@ def _offered(
     return tuple(options.values()), notice
 
 
-def _not_saved(error: ProblemError) -> PanelError:
+def _not_saved(error: Error) -> PanelError:
     """Why cogmote did not save, for the operator."""
     match error.code, error.status:
+        case "unreachable", _:
+            return PanelError(
+                "Cannot reach cogmote. Save unconfirmed. Check the configuration before retrying."
+            )
         case "revision_stale", _:
             return PanelError(
                 "not saved: the configuration changed in cogmote since it was "
@@ -281,14 +256,9 @@ def _not_saved(error: ProblemError) -> PanelError:
             return PanelError(
                 "not saved: a run is active on this device; save after it ends"
             )
-        case "cogid_sign_in_required", _:
+        case "cogmatrix_not_connected", _:
             return PanelError(
-                "not saved: sign in to cogmote in a browser once, then save again"
-            )
-        case _, 401:
-            return PanelError(
-                f"not saved: cogmote did not accept your sign-in ({error}). "
-                "Sign out, sign in again, then save."
+                "not saved: connect CogMatrix in cogmote, then save again"
             )
         case _, 403:
             return PanelError(
@@ -299,55 +269,46 @@ def _not_saved(error: ProblemError) -> PanelError:
 
 
 class CogmoteRig:
-    """The operator's sign-in at the rig, through cogmoteGO.
+    """Keep personal configuration separate from the local experiment files."""
 
-    Signed in, the panels use ``CogmotePanelSource``; otherwise the
-    experiment's own files. When cogmoteGO cannot be reached the panels are
-    offline and say why.
-    """
-
-    def __init__(self, operator_api: Operator) -> None:
+    def __init__(self, operator_api: RigClient | None = None, note: str = "") -> None:
         self._operator_api = operator_api
         self._local_source = LocalPanelSource()
         self._cogmote_source: CogmotePanelSource | None = None
-        self._note = ""
-        try:
-            operator = operator_api.get()
-        except CogmoteError as error:
-            self._note = f"cogmoteGO cannot be reached ({error})."
-        else:
-            self._take(operator)
-
-    def _take(self, operator: OperatorSignIn) -> None:
-        if operator.state == "signed_in":
-            self._cogmote_source = CogmotePanelSource(self._operator_api, operator)
-            self._note = ""
-        else:
-            self._cogmote_source = None
-            if operator.error:
-                self._note = f"The last sign-in ended: {operator.error}"
+        self._note = note
+        if operator_api and operator_api.operator:
+            self._cogmote_source = CogmotePanelSource(
+                operator_api, operator_api.operator, self._local_source
+            )
 
     @property
     def source(self) -> PanelSource:
-        return (
-            self._cogmote_source
-            if self._cogmote_source is not None
-            else self._local_source
-        )
+        # Only explicit sign-out switches an online wizard back to local files.
+        return self._cogmote_source or self._local_source
+
+    @property
+    def can_sign_in(self) -> bool:
+        return self._operator_api is not None
 
     @property
     def signed_in(self) -> bool:
-        return self._cogmote_source is not None
+        return (
+            self._operator_api is not None and self._operator_api.operator is not None
+        )
 
     @property
     def saved(self) -> SavedToCogmote | SavedLocally:
         """Where the panels saved, once both of them continued."""
         if self._cogmote_source is None:
-            return SavedLocally()
+            return SavedLocally(self._local_source.pending)
+        if not self.signed_in:
+            raise PanelError("Session ended before the configuration was saved.")
         return SavedToCogmote(self._cogmote_source.run_configuration)
 
     def status(self) -> str:
         if self._cogmote_source is not None:
+            if not self.signed_in:
+                return SESSION_ENDED
             name = operator_name(self._cogmote_source.operator)
             return f"Signed in: {name}, connected to cogmote"
         return " ".join(
@@ -357,31 +318,35 @@ class CogmoteRig:
         )
 
     def sign_in(self, parent: QWidget) -> None:
+        if self._operator_api is None:
+            return
         dialog = SignInDialog(self._operator_api, parent)
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.operator is not None:
-            self._take(dialog.operator)
+            self._cogmote_source = CogmotePanelSource(
+                self._operator_api, dialog.operator, self._local_source
+            )
 
     def sign_out(self) -> None:
-        try:
-            self._operator_api.sign_out()
-        except CogmoteError as error:
-            raise PanelError(f"cannot sign out: {error}") from error
+        if self._operator_api is None:
+            return
         self._cogmote_source = None
         self._note = ""
+        try:
+            self._operator_api.sign_out()
+        except Error as error:
+            raise PanelError(
+                f"Signed out locally. Revocation failed: {error}"
+            ) from error
 
 
 class SignInDialog(QDialog):
-    """Start the operator's sign-in and wait until it is approved.
+    """Display only the public grant. The SDK schedules token requests."""
 
-    Accepted means cogmoteGO holds a sign-in (``operator``). Cancel while
-    waiting cancels the sign-in in cogmoteGO.
-    """
-
-    def __init__(self, operator_api: Operator, parent: QWidget | None = None) -> None:
+    def __init__(self, operator_api: RigClient, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Sign in")
+        self.setWindowTitle("Sign in to cogmote")
         self._operator_api = operator_api
-        self.operator: OperatorSignIn | None = None
+        self.operator: Operator | None = None
 
         layout = QVBoxLayout(self)
         self.label_code = QLabel(self, wordWrap=True)
@@ -398,7 +363,7 @@ class SignInDialog(QDialog):
         layout.addWidget(self.button_cancel)
 
         self._poll = QTimer(self)
-        self._poll.setInterval(POLL_MS)
+        self._poll.setInterval(500)
         self._poll.timeout.connect(self.refresh)
         self.button_retry.clicked.connect(self.start)
         self.button_cancel.clicked.connect(self.reject)
@@ -406,39 +371,32 @@ class SignInDialog(QDialog):
         self.start()
 
     def start(self) -> None:
-        """Start a sign-in in cogmoteGO and show its code."""
         self.label_error.clear()
         self.button_retry.hide()
         try:
-            self._operator_api.sign_in()
-        except CogmoteError as error:
+            grant = self._operator_api.sign_in()
+        except Error as error:
             self._failed(f"cannot start the sign-in: {error}")
             return
-        self.refresh()
+        uri = escape(grant.verification_uri)
+        self.label_code.setText(
+            f"Scan the code with your phone, or open <a href='{uri}'>{uri}</a> "
+            f"and enter <b>{escape(grant.user_code)}</b>."
+        )
+        self.label_qr.setPixmap(
+            _qr_code(grant.verification_uri_complete or grant.verification_uri)
+        )
+        self.label_qr.show()
+        self._poll.start()
 
     def refresh(self) -> None:
-        """Show the sign-in as cogmoteGO has it now; accept once it is approved."""
         try:
-            operator = self._operator_api.get()
-        except CogmoteError as error:
-            self._failed(f"cannot ask cogmoteGO about the sign-in: {error}")
+            self.operator = self._operator_api.poll()
+        except Error as error:
+            self._failed(f"the sign-in ended: {error}")
             return
-        if operator.state == "signed_in":
-            self.operator = operator
+        if self.operator is not None:
             self.accept()
-            return
-        if operator.state == "pending" and operator.pending is not None:
-            grant = operator.pending
-            url = grant.verification_uri_complete or grant.verification_uri
-            self.label_code.setText(
-                f"Scan the code with your phone, or open <a href='{grant.verification_uri}'>"
-                f"{grant.verification_uri}</a> and enter <b>{grant.user_code}</b>."
-            )
-            self.label_qr.setPixmap(_qr_code(url))
-            self.label_qr.show()
-            self._poll.start()
-            return
-        self._failed(f"the sign-in ended: {operator.error or 'no reason given'}")
 
     def _failed(self, message: str) -> None:
         self._poll.stop()
@@ -452,7 +410,7 @@ class SignInDialog(QDialog):
         if self._poll.isActive():
             try:
                 self._operator_api.sign_out()
-            except CogmoteError as error:
+            except Error as error:
                 logger.warning("cannot cancel the pending sign-in: %s", error)
         super().reject()
 
@@ -477,8 +435,17 @@ def run_rig_wizard(
     The panels save to cogmote when the operator is signed in at the end, else
     to the experiment's own files.
     """
-    with Operator() as operator_api:
-        rig = CogmoteRig(operator_api)
-        if not run_wizard(scene_manager, rig):
-            return None
-        return rig.saved
+    origin = os.getenv("COGMOTE_URL")
+    client_id = os.getenv("COGMOTE_CLIENT_ID")
+    device = os.getenv("COGMOTE_DEVICE_CODE")
+    if not (origin and client_id and device):
+        rig = CogmoteRig(note="Sign-in unavailable: cogmote is not configured.")
+        return rig.saved if run_wizard(scene_manager, rig) else None
+    try:
+        client = RigClient(origin, client_id, device)
+    except Error as error:
+        rig = CogmoteRig(note=f"Sign-in unavailable: {error}")
+        return rig.saved if run_wizard(scene_manager, rig) else None
+    with client:
+        rig = CogmoteRig(client)
+        return rig.saved if run_wizard(scene_manager, rig) else None

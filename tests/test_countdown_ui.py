@@ -10,13 +10,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QSpinBox
 
-from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import (
     get_mxbi_panel_config_path,
     get_run_config_path,
     set_base_path,
 )
-from mxbiflow.driver import MXBIModel
 from mxbiflow.models.panel import MXBIPanelConfig
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.scene import SceneManager
@@ -113,9 +111,7 @@ class PanelCountdownTests(unittest.TestCase):
         config_path = get_run_config_path()
         config_path.parent.mkdir(parents=True, exist_ok=True)
         config_path.write_text(
-            Configuration(
-                session=SessionConfig(), hardware=MXBIModel()
-            ).model_dump_json(),
+            SessionConfig().model_dump_json(),
             encoding="utf-8",
         )
 

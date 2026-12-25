@@ -36,7 +36,7 @@ class Subject(BaseModel):
     id: UUID | None = Field(
         default=None, json_schema_extra={COGMATRIX_MARKER: "subject"}
     )
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, pattern=r"\S")
     # An MXBI animal carries exactly one RFID tag.
-    rfid_tag: str = Field(min_length=1)
+    rfid_tag: str = Field(min_length=1, pattern=r"\S")
     config: SubjectConfig = Field(default_factory=SubjectConfig)

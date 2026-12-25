@@ -2,7 +2,7 @@ from pathlib import Path
 
 _base_path: Path | None = None
 
-RUN_CONFIG_FILENAME = "run.json"
+RUN_CONFIG_FILENAME = "configuration.json"
 DATABASE_FILENAME = "db.json"
 MXBI_PANEL_CONFIG_FILENAME = "mxbi_panel.json"
 DEFAULT_LOG_FILENAME = "mxbi.log"

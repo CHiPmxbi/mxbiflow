@@ -1,5 +1,8 @@
 import json
+from decimal import Decimal
+from math import isfinite
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel
 
@@ -10,10 +13,22 @@ class InvalidConfigError(RunRefused):
     """A configuration file exists but cannot be read; the message names it."""
 
 
+def _checked_float(token: str) -> float:
+    value = float(token)
+    if not isfinite(value) or Decimal(str(value)) != Decimal(token):
+        raise ValueError("configuration number cannot round-trip through a float")
+    return value
+
+
+def decode_configuration(data: str | bytes) -> object:
+    """Reject decimal precision loss before editing arbitrary stage settings."""
+    return json.loads(data, parse_float=_checked_float, parse_constant=_checked_float)
+
+
 def read_json_file(path: Path) -> object:
     """Return what the JSON file ``path`` holds; raises ``InvalidConfigError``."""
     try:
-        return json.loads(path.read_bytes())
+        return decode_configuration(path.read_bytes())
     except OSError as error:
         raise InvalidConfigError(
             f"cannot read the configuration {path}: {error.strerror}"
@@ -83,3 +98,15 @@ class ConfigStore[T: BaseModel]:
             raise RuntimeError(
                 f"Failed to save config file {self._config_path}: {e}"
             ) from e
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        temp = Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.close()
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)

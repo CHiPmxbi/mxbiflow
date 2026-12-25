@@ -16,14 +16,16 @@ plays which stage, and the data files.
 
 ## Installation
 
-It needs Python 3.14 and is installed from git, pinned to a commit:
+Use Python 3.14 or later and uv. From the mxbiflow checkout, use a Git account
+with read access to `cagelab/cogmatrix-python`, `cagelab/cogmote` and
+`cagelab/pymoteGO` while those repositories are private. The SDKs are pinned
+to full Git revisions in `pyproject.toml` and `uv.lock`. No sibling checkouts
+are required.
 
 ```shell
-uv add "mxbiflow[log] @ git+https://github.com/CHiPmxbi/mxbiflow.git@<commit>"
+uv sync --locked
+uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
 ```
-
-Two dependencies (pymoteGO, cogmatrix-python) are private repositories, so the machine
-needs read access to them.
 
 ## A small experiment
 
@@ -35,11 +37,8 @@ from pathlib import Path
 
 from pygame import MOUSEBUTTONDOWN, Event, Surface
 
-from mxbiflow import Scene, SceneManager, init_gameloop, set_base_path
-from mxbiflow.core.configuration import Configuration
-from mxbiflow.core.path import get_run_config_path
-from mxbiflow.ui.run_end_window import show_summary
-from mxbiflow.ui.wizard import run_wizard
+from mxbiflow import Scene, SceneManager, set_base_path
+from mxbiflow.cogsoma import parse_flags, report_failures, run_experiment
 from mxbiflow.utils.logger import setup_logging
 
 
@@ -61,19 +60,14 @@ class Touch(Scene):
         screen.fill("darkgreen")
 
 
+@report_failures
 def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
     scenes.register([Touch])
 
-    if not run_wizard(scenes):  # the panels were closed
-        return
-    config = Configuration.read(get_run_config_path())
-    game = init_gameloop(scenes, config.session, config.hardware)
-    with game:  # opens the rig and starts the session
-        game.play()
-    show_summary(game)
+    run_experiment(scenes, parse_flags())
 
 
 if __name__ == "__main__":
@@ -99,9 +93,7 @@ With the mock detector, `0` brings the first animal to the device, `l` takes it 
 
 ## Running from cogmote
 
-This experiment runs on one machine alone. To start it from cogmote and record it in
-CogMatrix, `main` also uses `mxbiflow.cogsoma`. [docs/main.md](docs/en/main.md) has the
-complete `main`, which also runs locally.
+Use the same entry for local `--config` and a single-use `--request` from cogmoteGO. Hardware lives in `~/.config/mxbi/hardware.json`. Video, reports and CogMatrix recording default to off. See [Writing main](docs/en/main.md).
 
 ## Documentation
 
@@ -123,7 +115,7 @@ Running it:
 
 With cogmote and CogMatrix:
 
-- [Deploying](docs/en/deploy.md): the default commands, the manifest and the systemd service
+- [Deploying](docs/en/deploy.md): entry points and the systemd service
 - [Remote control](docs/en/remote-control.md): the commands, and adding your own
 - [CogMatrix sessions](docs/en/cogmatrix.md): what uploads, failed uploads, camera recording
 - [Data exchanged with cogmote](docs/en/cogmote.md)

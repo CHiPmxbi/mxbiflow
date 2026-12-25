@@ -12,13 +12,12 @@ mxbiflow 是为 MXBI、cagelab-2 等笼内训练设备设计的实验框架。
 
 ## 安装
 
-mxbiflow 需要 Python 3.14，从 git 安装，并固定到一个 commit：
+使用 Python 3.14 或更高版本和 uv。在 mxbiflow 仓库目录中执行以下命令。三个 SDK 的完整 Git 提交号已锁定在 `pyproject.toml` 和 `uv.lock` 中，无需相邻工作树。仓库仍为私有时，Git 账号需要具备 `cagelab/cogmatrix-python`、`cagelab/cogmote` 和 `cagelab/pymoteGO` 的读取权限。
 
 ```shell
-uv add "mxbiflow[log] @ git+https://github.com/CHiPmxbi/mxbiflow.git@<commit>"
+uv sync --locked
+uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
 ```
-
-它有两个依赖（pymoteGO、cogmatrix-python）是私有仓库，所以安装的机器需要有这两个仓库的读取权限。
 
 ## 一个小实验
 
@@ -29,11 +28,8 @@ from pathlib import Path
 
 from pygame import MOUSEBUTTONDOWN, Event, Surface
 
-from mxbiflow import Scene, SceneManager, init_gameloop, set_base_path
-from mxbiflow.core.configuration import Configuration
-from mxbiflow.core.path import get_run_config_path
-from mxbiflow.ui.run_end_window import show_summary
-from mxbiflow.ui.wizard import run_wizard
+from mxbiflow import Scene, SceneManager, set_base_path
+from mxbiflow.cogsoma import parse_flags, report_failures, run_experiment
 from mxbiflow.utils.logger import setup_logging
 
 
@@ -55,19 +51,14 @@ class Touch(Scene):
         screen.fill("darkgreen")
 
 
+@report_failures
 def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
     scenes.register([Touch])
 
-    if not run_wizard(scenes):  # the panels were closed
-        return
-    config = Configuration.read(get_run_config_path())
-    game = init_gameloop(scenes, config.session, config.hardware)
-    with game:  # opens the rig and starts the session
-        game.play()
-    show_summary(game)
+    run_experiment(scenes, parse_flags())
 
 
 if __name__ == "__main__":
@@ -90,7 +81,7 @@ uv run main.py
 
 ## 从 cogmote 启动
 
-上面的实验只在一台机器上运行。如果要从 cogmote 启动它，并把它记录到 CogMatrix，`main` 还需要使用 `mxbiflow.cogsoma`。[编写 `main`](docs/zh/main.md) 里有完整的 `main`，它同样可以在本地运行。
+同一入口支持本地 `--config` 和 cogmoteGO 的单次 `--request`。硬件保存在 `~/.config/mxbi/hardware.json`。录像、发送报告、记录到 CogMatrix 三项默认关闭。详见[编写 main](docs/zh/main.md)。
 
 ## 文档
 
@@ -111,7 +102,7 @@ uv run main.py
 
 配合 cogmote 和 CogMatrix：
 
-- [部署](docs/zh/deploy.md)：默认命令、manifest 和 systemd 服务
+- [部署](docs/zh/deploy.md)：入口和 systemd 服务
 - [远程控制](docs/zh/remote-control.md)：内置命令，以及添加自己的命令
 - [CogMatrix session](docs/zh/cogmatrix.md)：上传哪些内容、上传失败怎么办、摄像头录像
 - [与 cogmote 交换的数据](docs/zh/cogmote.md)

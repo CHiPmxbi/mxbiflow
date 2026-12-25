@@ -5,12 +5,12 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
+from ...driver.mxbi.factory import CameraConfig
 from ...errors import RunRefused
 from ...gameloop.game import Game
 from ...infra.progress import Progress, Step
 from ...models.trial import TrialMark, stage_label
 from ...utils.logger import logger
-from ..dto.remote import CameraConfig
 from .captions import Caption
 from .export import export_video
 from .mediamtx import CameraRecording, CameraStartError, CameraVideo

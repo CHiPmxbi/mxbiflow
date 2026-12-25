@@ -47,6 +47,9 @@ class BaseConfigTests(unittest.TestCase):
         # One the panel offers; which ones depends on the machine.
         screen = get_screen_size()[-1]
         size = (screen.width, screen.height)
+        from mxbiflow.core.hardware import save_hardware
+
+        save_hardware(MXBIModel(screen_size=size), None)
         Configuration(
             session=SessionConfig(note="kept"),
             hardware=MXBIModel(screen_size=size),
@@ -60,7 +63,7 @@ class BaseConfigTests(unittest.TestCase):
         self.assertEqual(saved.session.note, "kept")
         panel.close()
 
-    def test_a_missing_configuration_is_written_on_continue(self) -> None:
+    def test_only_hardware_is_written_on_continue(self) -> None:
         # Regression: on a fresh machine without config/run.json, the
         # wizard must be able to generate a default config instead of
         # crashing on required fields.
@@ -68,7 +71,10 @@ class BaseConfigTests(unittest.TestCase):
         config_path = get_run_config_path()
         self.assertFalse(config_path.exists())
         panel.continue_button.click()
-        Configuration.read(config_path)
+        from mxbiflow.core.hardware import read_hardware
+
+        read_hardware()
+        self.assertFalse(config_path.exists())
         panel.close()
 
     def test_legacy_database_options_are_ignored(self) -> None:

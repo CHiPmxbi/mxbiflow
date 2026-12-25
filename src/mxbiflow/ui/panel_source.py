@@ -4,14 +4,19 @@ That is the experiment's own file (``LocalPanelSource``), or the source a
 ``Rig`` gives once the operator signed in.
 """
 
-from collections.abc import Mapping
 from typing import Protocol
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from PySide6.QtWidgets import QWidget
 
-from ..core.config_store import ConfigStore, InvalidConfigError
-from ..core.configuration import Configuration
+from ..core.config_store import (
+    ConfigStore,
+    InvalidConfigError,
+    read_json_file,
+    replace_file,
+    validate_config,
+)
+from ..core.hardware import read_hardware, save_hardware
 from ..core.path import get_database_path, get_run_config_path
 from ..driver import MXBIModel
 from ..driver.audioplayer.frequency_response_table import FrequencyResponseTable
@@ -76,6 +81,9 @@ class Rig(Protocol):
     def source(self) -> PanelSource: ...
 
     @property
+    def can_sign_in(self) -> bool: ...
+
+    @property
     def signed_in(self) -> bool: ...
 
     def status(self) -> str:
@@ -92,7 +100,7 @@ class Rig(Protocol):
 
 
 class LocalPanelSource:
-    """The experiment's own ``config/run.json``, with the animals of ``db.json``.
+    """The experiment's own ``config/configuration.json``, with the animals of ``db.json``.
 
     The frequency response table comes from its own file, shared by the
     experiments, when there is one.
@@ -103,11 +111,13 @@ class LocalPanelSource:
 
     def __init__(self) -> None:
         self._path = get_run_config_path()
-        self._configuration = (
-            Configuration.read(self._path)
+        self._session = (
+            validate_config(SessionConfig, read_json_file(self._path), self._path)
             if self._path.exists()
-            else Configuration(session=SessionConfig(), hardware=MXBIModel())
+            else SessionConfig()
         )
+        self.pending: SessionConfig | None = None
+        self._hardware, self._version = read_hardware(create=True)
         try:
             self._table = FrequencyResponseTable.from_file()
         except ValueError as error:
@@ -129,7 +139,7 @@ class LocalPanelSource:
         return ""
 
     def hardware(self) -> MXBIModel:
-        return self._configuration.hardware
+        return self._hardware
 
     def save_hardware(self, hardware: MXBIModel) -> None:
         if self._table is not None:
@@ -144,7 +154,11 @@ class LocalPanelSource:
                 raise PanelError(
                     f"the frequency response table is invalid: {error}"
                 ) from error
-        self._save({"hardware": hardware})
+        try:
+            self._version = save_hardware(hardware, self._version)
+        except (OSError, InvalidConfigError) as error:
+            raise PanelError(str(error)) from error
+        self._hardware = hardware
 
     def experimenters(self) -> list[str]:
         return list(self._database.experimenter)
@@ -157,11 +171,11 @@ class LocalPanelSource:
         )
 
     def session(self) -> SessionConfig:
-        return self._configuration.session
+        return self._session
 
     def save_session(self, config: SessionConfig) -> None:
-        self._save({"session": config})
-
-    def _save(self, changed: Mapping[str, BaseModel]) -> None:
-        self._configuration = self._configuration.model_copy(update=changed)
-        self._configuration.write(self._path)
+        try:
+            replace_file(self._path, config.model_dump_json(indent=2).encode())
+        except OSError as error:
+            raise PanelError(str(error)) from error
+        self._session = config

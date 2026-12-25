@@ -23,6 +23,8 @@ def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
                 f"cannot upload {path}: it is not in this run's data, "
                 f"{session.data_path} or <animal>/{session.data_path}"
             )
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"unsafe run path: {path}")
         found = session.data_root / path
         if found.is_dir():
             members = sorted(p for p in found.rglob("*") if p.is_file())
@@ -31,6 +33,8 @@ def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
         if not members:
             missing.append(str(path))
         for file in members:
+            if not file.resolve().is_relative_to(session.data_root.resolve()):
+                raise ValueError(f"asset outside the data directory: {file}")
             parts = file.relative_to(session.data_root).parts
             at = 0 if parts[:2] == run else 1
             files["/".join(parts[:at] + parts[at + 2 :])] = file

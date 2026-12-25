@@ -49,7 +49,10 @@ class PresetTableTests(unittest.TestCase):
 
     def save_in_the_panel(self) -> dict[int, int]:
         """Save the hardware unchanged; return the table the run then has."""
-        self.write(get_run_config_path(), {"session": {}, "hardware": PRESET})
+        from mxbiflow.core.hardware import hardware_path
+
+        self.write(hardware_path(), PRESET)
+        self.write(get_run_config_path(), {})
         source = LocalPanelSource()
         source.save_hardware(source.hardware())
         saved = Configuration.read(get_run_config_path())

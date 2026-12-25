@@ -1,24 +1,19 @@
-"""How a run starts: its flags and where its configuration comes from.
-
-``main.py --config <path>`` takes the whole configuration from a file, as cogmote starts
-a run. Without it the wizard opens (``run_rig_wizard``):
-offline the panels use the experiment's own ``config/run.json``, and once the operator
-signs in, cogmote's configuration. Every run leaves its configuration in
-``config/run.json`` (``play``).
-"""
+"""Explicit, mutually exclusive run inputs. No content-based dispatch."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from cyclopts import App, Parameter
+from pymotego import Startup
 
-from ..core.config_store import read_json_file, validate_config
+from ..core.config_store import InvalidConfigError, decode_configuration
 from ..core.configuration import Configuration
-from ..core.path import get_base_path, get_run_config_path
+from ..core.hardware import read_hardware
+from ..core.path import get_run_config_path
+from ..models.session_config import SessionConfig
 from ..scene import SceneManager
-from .dto.remote import RemoteSessionConfig
-from .manifest import experiment_manifest
+from .dto.remote import CogsomaConfig, RemoteSessionConfig
 from .rig import SavedLocally, SavedToCogmote, run_rig_wizard
 
 
@@ -28,10 +23,10 @@ class RunFlags:
     """The command-line flags of a run."""
 
     config: Path | None = None
-    """Take the whole configuration from this file, without the panels."""
+    """Read reusable experiment parameters without hardware or authorization."""
 
-    manifest: bool = False
-    """Print the experiment manifest as JSON and exit, without a run."""
+    request: Path | None = None
+    """Read a single-use request from cogmoteGO."""
 
 
 NO_FLAGS = RunFlags()
@@ -59,41 +54,45 @@ def parse_flags(argv: Sequence[str] | None = None) -> RunFlags:
     return flags
 
 
-def print_manifest(scene_manager: SceneManager) -> None:
-    """Print what cogmote needs to know of the experiment, as JSON."""
-    manifest = experiment_manifest(scene_manager, get_base_path())
-    print(manifest.model_dump_json(by_alias=True, indent=2))
+def check_flags(config: Path | None, request: Path | None) -> None:
+    if config is not None and request is not None:
+        raise InvalidConfigError("--config and --request are mutually exclusive")
 
 
-def read_config(path: Path) -> Configuration | RemoteSessionConfig:
-    """Return the configuration in the file ``path``.
-
-    It is from cogmote when it has a ``cogsoma_config``, else the experiment's own.
-    Raises ``InvalidConfigError``.
-    """
-    data = read_json_file(path)
-    if isinstance(data, dict) and "cogsoma_config" in data:
-        return validate_config(RemoteSessionConfig, data, path)
-    return validate_config(Configuration, data, path)
+def read_request(path: Path) -> RemoteSessionConfig:
+    try:
+        request = Startup().read_request(path)
+        return RemoteSessionConfig(
+            configuration=SessionConfig.model_validate(
+                decode_configuration(request.configuration), extra="forbid"
+            ),
+            context=CogsomaConfig.model_validate(request.context or {}, extra="forbid"),
+        )
+    except (OSError, ValueError) as error:
+        raise InvalidConfigError(
+            f"cannot read the configuration {path}: {error.strerror if isinstance(error, OSError) else error}"
+        ) from error
 
 
 def load_config(
-    scene_manager: SceneManager, config_file: Path | None = None
+    scene_manager: SceneManager,
+    config_file: Path | None = None,
+    *,
+    request: Path | None = None,
 ) -> Configuration | RemoteSessionConfig | None:
-    """Return the run's configuration, or ``None`` when the panels are closed.
-
-    It comes from ``config_file``, else from the panels. A local run
-    has a ``Configuration``, a run from cogmote a
-    ``RemoteSessionConfig``, which ``main`` runs with
-    ``Cogmote``. Raises
-    ``InvalidConfigError``.
-    """
+    check_flags(config_file, request)
+    if request is not None:
+        return read_request(request)
     if config_file is not None:
-        return read_config(config_file)
+        return Configuration.read(config_file)
     match run_rig_wizard(scene_manager):
         case None:
             return None
+        case SavedLocally(pending=pending) if pending is not None:
+            return Configuration(session=pending, hardware=read_hardware()[0])
         case SavedLocally():
             return Configuration.read(get_run_config_path())
-        case SavedToCogmote() as saved_to_cogmote:
-            return saved_to_cogmote.configuration
+        case SavedToCogmote() as saved:
+            return Configuration(
+                session=saved.configuration, hardware=read_hardware()[0]
+            )

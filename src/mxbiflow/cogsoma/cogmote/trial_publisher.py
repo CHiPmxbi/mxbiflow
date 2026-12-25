@@ -10,7 +10,6 @@ import os
 from collections.abc import Callable, Mapping
 from queue import SimpleQueue
 from threading import Thread
-from typing import Any
 
 from pydantic import BaseModel
 from pymotego import Broadcast, DeviceStatus, StatusPatch
@@ -42,7 +41,7 @@ def clear_trials(broadcast: Broadcast | None = None) -> None:
     try:
         for name in (BROADCAST_NAME, HINT_BROADCAST_NAME):
             try:
-                broadcast.delete(name)
+                broadcast.remove(name)
             except Exception as error:  # noqa: BLE001 - cogmoteGO may be absent
                 logger.warning("cannot clear the %s broadcast: %s", name, error)
     finally:
@@ -95,7 +94,7 @@ class TrialPublisher:
         animal: Animal,
         record: BaseModel | Mapping[str, object],
         correct: bool | None,
-    ) -> dict[str, Any]:
+    ) -> str:
         if isinstance(record, BaseModel):
             base_info, data = split_record(record)
         else:
@@ -107,7 +106,7 @@ class TrialPublisher:
             correct=correct,
             session_id=self._session.session_id,
             record=data,
-        ).model_dump(mode="json")
+        ).model_dump_json()
 
     def _send_status(self, animal: Animal) -> None:
         stage = animal.current_stage
@@ -126,10 +125,10 @@ class TrialPublisher:
         if hint == self._hint:
             return
         self._hint = hint
-        body = hint.model_dump(mode="json", exclude_none=True)
+        body = hint.model_dump_json(exclude_none=True)
         self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, body))
 
-    def _send_event(self, event: dict[str, Any]) -> None:
+    def _send_event(self, event: str) -> None:
         self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
 
     def close(self) -> None:
@@ -146,6 +145,7 @@ class TrialPublisher:
         self._jobs.put(
             lambda: self._device_status.patch(subject=None, task=None, started_at=None)
         )
+        self._jobs.put(lambda: clear_trials(self._broadcast))
         self._jobs.put(None)
         self._thread.join(_CLOSE_TIMEOUT_S)
         if self._thread.is_alive():

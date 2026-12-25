@@ -6,8 +6,8 @@ from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
-from mxbiflow.cogsoma import systemd
-from mxbiflow.cogsoma.systemd import notify_failed, notify_ready
+from mxbiflow.cogsoma.failures import ManagedStartup, report_failures
+from mxbiflow.errors import RunRefused
 
 
 class NotifyTests(unittest.TestCase):
@@ -31,45 +31,59 @@ class NotifyTests(unittest.TestCase):
         for fd in fds:
             os.close(fd)
 
-    def test_the_message_is_read_before_the_process_goes_on(self) -> None:
-        for notify, message in (
-            (notify_ready, b"READY=1"),
-            (lambda: notify_failed("two\n  lines"), b"STATUS=two lines"),
-        ):
-            with self.subTest(message):
-                self.received.clear()
-                reader = Thread(target=self.receive)
-                reader.start()
-                notify()
-                self.assertEqual(self.received, [message, b"BARRIER=1"])
-                reader.join()
-
-    def test_a_long_reason_is_cut_to_what_systemd_reads(self) -> None:
-        # macOS sends at most 2048 bytes; the limit on the rig is systemd's 4096.
-        self.assertLess(systemd.STATUS_LIMIT, 4000)
+    def test_ready_then_crash_does_not_reject(self) -> None:
         reader = Thread(target=self.receive, daemon=True)
         reader.start()
-        with patch.object(systemd, "STATUS_LIMIT", 501):
-            notify_failed("ü" * 1000)
-        reader.join(5)
+        with self.assertRaisesRegex(RuntimeError, "crash"), ManagedStartup() as startup:
+            startup.ready()
+            with self.assertRaises(RuntimeError):
+                startup.ready()
+            raise RuntimeError("crash")
+        reader.join(2)
+        self.assertEqual(self.received, [b"READY=1", b"BARRIER=1"])
+        self.systemd.setblocking(False)
+        with self.assertRaises(BlockingIOError):
+            self.systemd.recv(32)
 
-        status = self.received[0].decode()
-        self.assertEqual(status, f"STATUS={'ü' * 250} ... (cut; the log has the rest)")
+    @patch("mxbiflow.cogsoma.failures.notify")
+    def test_reject_before_exit(self, notify: object) -> None:
+        reader = Thread(target=self.receive, daemon=True)
+        reader.start()
 
-    def test_an_unanswered_barrier_only_warns(self) -> None:
+        @report_failures
+        def launch() -> None:
+            with ManagedStartup():
+                raise RunRefused("invalid\n  input")
+
+        with self.assertRaises(SystemExit) as error:
+            launch()
+        self.assertEqual(error.exception.code, 1)
+        reader.join(2)
+        self.assertEqual(self.received, [b"STATUS=invalid input", b"BARRIER=1"])
+
+    def test_long_unicode_reason_is_formatted_by_sdk(self) -> None:
+        from pymotego import Startup
+
+        # macOS datagram limits are lower than the target's 4096 byte limit.
         with (
-            patch.object(systemd, "BARRIER_TIMEOUT_S", 0.01),
-            patch.object(systemd.logger, "warning") as warning,
+            patch("socket.socket") as sock,
+            patch("socket.send_fds"),
+            patch("select.select", return_value=([1], [], [])),
         ):
-            notify_ready()
+            Startup().reject("实验\n" * 2000)
+        payload = sock.return_value.__enter__.return_value.send.call_args.args[0]
+        self.assertLess(len(payload), 4096)
+        text = payload.decode()
+        self.assertTrue(text.startswith("STATUS=实验 实验"))
+        self.assertNotIn("\n", text)
 
-        warning.assert_called_once()
-
-    def test_without_systemd_nothing_happens(self) -> None:
-        with patch.dict(os.environ):
-            del os.environ["NOTIFY_SOCKET"]
-            notify_ready()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_send_error_preserves_original_failure(self) -> None:
+        del os.environ["NOTIFY_SOCKET"]
+        with (
+            self.assertLogs("mxbiflow", "ERROR"),
+            self.assertRaisesRegex(ValueError, "original"),
+            ManagedStartup(),
+        ):
+            raise ValueError("original")
+        with self.assertRaises(OSError), ManagedStartup() as startup:
+            startup.ready()

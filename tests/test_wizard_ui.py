@@ -211,6 +211,9 @@ class LocalExperimentPanelTests(unittest.TestCase):
     def open_panel(
         self, session: SessionConfig, animals: dict[str, str]
     ) -> ExperimentPanel:
+        from mxbiflow.core.hardware import save_hardware
+
+        save_hardware(MXBIModel(), None)
         Configuration(session=session, hardware=MXBIModel()).write(
             get_run_config_path()
         )

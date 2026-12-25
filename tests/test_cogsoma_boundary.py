@@ -2,7 +2,7 @@
 
 Everything that talks to cogmote, cogmoteGO or CogMatrix is in
 ``mxbiflow.cogsoma``: the layer between the framework and the libraries that talk to them,
-pymoteGO and cogmatrix-python. It translates, so the libraries do not know mxbiflow.
+cogmote, pymoteGO and cogmatrix-python. It translates, so the libraries do not know mxbiflow.
 """
 
 import ast
@@ -75,9 +75,22 @@ class CogsomaBoundaryTests(unittest.TestCase):
     def test_the_core_does_not_import_the_sdks(self) -> None:
         self.assertEqual(
             violations(
-                lambda module: not is_cogsoma(module), within("pymotego", "cogmatrix")
+                lambda module: not is_cogsoma(module),
+                within("cogmote", "pymotego", "cogmatrix"),
             ),
             [],
+        )
+
+    def test_personal_configuration_uses_only_the_controller_sdk(self) -> None:
+        self.assertEqual(
+            violations(within(f"{COGSOMA}.rig"), within("pymotego", "cogmatrix")), []
+        )
+        self.assertEqual(
+            violations(within(f"{COGSOMA}.cogmatrix"), within("pymotego", "cogmote")),
+            [],
+        )
+        self.assertEqual(
+            violations(within(f"{COGSOMA}.cogmote"), within("cogmatrix", "cogmote")), []
         )
 
     def test_cogmote_and_cogmatrix_do_not_know_each_other(self) -> None:
