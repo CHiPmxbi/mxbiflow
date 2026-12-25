@@ -4,6 +4,7 @@ Example local `--config` file
 
 ```json
 {
+  "enable_audio": false,
   "record_video": false,
   "send_report": false,
   "record_cogmatrix": false,
@@ -12,7 +13,7 @@ Example local `--config` file
 }
 ```
 
-A run requires at least one animal. All three independent switches default to false. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. A `--request` file contains `configuration` (the object above) and optional `context`. The `context.cogmote` object provides configuration_id, revision and device_name. The only field in `context.cogmatrix` is experimentGrantId. Hardware is read separately.
+A run requires at least one animal. All four independent switches default to false. Set `enable_audio` to true for auditory stimuli. The output must open before the session starts. Disabled sessions never open it. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. A `--request` file contains `configuration` (the object above) and optional `context`. The `context.cogmote` object provides configuration_id, revision and device_name. The only field in `context.cogmatrix` is experimentGrantId. Hardware is read separately.
 
 ## Subjects
 

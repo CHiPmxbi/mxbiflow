@@ -58,13 +58,13 @@ def press_q() -> None:
 
 class GameTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.enterContext(
+        self.query_audio = self.enterContext(
             patch(
                 "sounddevice.query_devices",
                 return_value={"default_samplerate": 48000.0},
             )
         )
-        self.enterContext(patch("sounddevice.OutputStream"))
+        self.audio_stream = self.enterContext(patch("sounddevice.OutputStream"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.addCleanup(pygame.display.quit)
@@ -105,6 +105,34 @@ class GameTests(unittest.TestCase):
         self.rewarder.close.assert_called_once_with()
         self.detector.quit.assert_called_once_with()
         self.assertFalse(pygame.display.get_init())
+
+    def test_default_session_never_queries_the_audio_device(self) -> None:
+        with self.game() as game, self.assertRaisesRegex(RuntimeError, "enable_audio"):
+            _ = game.mxbiflow.mxbi.aplayer.format
+        self.query_audio.assert_not_called()
+        self.audio_stream.assert_not_called()
+
+    def enable_audio(self) -> None:
+        config = SessionConfig(enable_audio=True)
+        self.configuration = Configuration(session=config, hardware=MXBIModel())
+        self.session = session_of(config, data_root=get_data_dir_path())
+
+    def test_audio_session_opens_one_output_and_closes_it_at_exit(self) -> None:
+        self.enable_audio()
+        with self.game() as game:
+            self.assertEqual(game.mxbiflow.mxbi.aplayer.format.sample_rate_hz, 48000)
+            game.mxbiflow.mxbi.aplayer.cancel_all()
+            self.audio_stream.return_value.close.assert_not_called()
+        self.audio_stream.assert_called_once()
+        self.audio_stream.return_value.close.assert_called_once()
+
+    def test_audio_failure_refuses_session_before_start(self) -> None:
+        self.enable_audio()
+        self.audio_stream.side_effect = RuntimeError("no audio device")
+        with self.assertRaisesRegex(RunRefused, "no audio device"), self.game():
+            self.fail("session should not start")
+        self.assertIsNone(self.session.start_at)
+        self.assert_closed()
 
     def test_creating_it_opens_nothing(self) -> None:
         self.game()

@@ -20,6 +20,7 @@ class SessionConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    enable_audio: bool = Field(default=False, strict=True)
     record_video: bool = Field(default=False, strict=True)
     send_report: bool = Field(default=False, strict=True)
     record_cogmatrix: bool = Field(default=False, strict=True)

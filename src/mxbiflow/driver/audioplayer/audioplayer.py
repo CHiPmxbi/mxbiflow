@@ -38,6 +38,7 @@ class AudioPlayer:
     ) -> None:
         if blocksize <= 0:
             raise ValueError("blocksize must be positive")
+        self._enabled = True
         self._sample_rate_hz = sample_rate_hz
         self._channels = channels
         self._blocksize = blocksize
@@ -54,11 +55,17 @@ class AudioPlayer:
         """The format every sound is played in."""
         return self._open().format
 
-    def open(self) -> None:
-        """Open the output; a format the device does not take fails here."""
-        self._open()
+    def open(self, *, enabled: bool = True) -> None:
+        """Apply the session policy before any scene can request the output."""
+        self._enabled = enabled
+        if enabled:
+            self._open()
 
     def _open(self) -> Mixer:
+        if not self._enabled:
+            raise RuntimeError(
+                "Audio disabled for this session. Set enable_audio to true."
+            )
         if self._mixer is not None:
             return self._mixer
         sample_rate_hz = self._sample_rate_hz
