@@ -267,10 +267,14 @@ class AudioPlayerTests(unittest.TestCase):
         timer = FrameTimer()
         show = Mock()
         task = player.play(player.prepare(sound(0.5)))
-        task.on_done(lambda _: timer.after(0, show))
+
+        def schedule_visual(_: TaskResult) -> None:
+            timer.after(0, show)
+
+        task.on_done(schedule_visual)
         timer.cancel_all()
         player.cancel_all()
-        task.on_done(lambda _: timer.after(0, show))
+        task.on_done(schedule_visual)
         timer.update()
         show.assert_not_called()
         self.assertTrue(task.done)
