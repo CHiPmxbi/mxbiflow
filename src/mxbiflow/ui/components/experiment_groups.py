@@ -61,12 +61,14 @@ class ExperimentConfigGroup(QGroupBox):
         self.line_notes.setPlaceholderText("Notes")
         layout.addWidget(self.line_notes, 3, 1, 1, 3)
 
+        self.audio = QCheckBox("Enable audio", self)
         self.video = QCheckBox("Record video", self)
         self.report = QCheckBox("Send report", self)
         self.matrix = QCheckBox("Record in CogMatrix", self)
         layout.addWidget(self.video, 4, 0)
         layout.addWidget(self.report, 4, 1)
-        layout.addWidget(self.matrix, 4, 2, 1, 2)
+        layout.addWidget(self.matrix, 4, 2)
+        layout.addWidget(self.audio, 4, 3)
 
     def load_config(self, config: SessionConfig) -> None:
         if config.experimenter in self._experimenters:
@@ -83,6 +85,7 @@ class ExperimentConfigGroup(QGroupBox):
         self.check_fullscreen.setChecked(config.fullscreen)
         self.spin_max_fps.setValue(config.max_fps)
         self.line_notes.setText(config.note)
+        self.audio.setChecked(config.enable_audio)
         self.video.setChecked(config.record_video)
         self.report.setChecked(config.send_report)
         self.matrix.setChecked(config.record_cogmatrix)
@@ -92,6 +95,7 @@ class ExperimentConfigGroup(QGroupBox):
             experimenter=self.combo_experimenter.currentText(),
             reward_type=RewardEnum(self.combo_reward_type.currentText()),
             note=self.line_notes.text(),
+            enable_audio=self.audio.isChecked(),
             record_video=self.video.isChecked(),
             send_report=self.report.isChecked(),
             record_cogmatrix=self.matrix.isChecked(),

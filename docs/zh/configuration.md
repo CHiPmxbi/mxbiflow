@@ -4,6 +4,7 @@
 
 ```json
 {
+  "enable_audio": false,
   "record_video": false,
   "send_report": false,
   "record_cogmatrix": false,
@@ -12,7 +13,7 @@
 }
 ```
 
-启动至少需要一只动物。三个独立开关默认关闭。启用录像和 CogMatrix 记录时必须在启动前分别确认录像和注册成功。报告在运行结束时发送。外部 `--request` 文件包含 `configuration`（上面的对象）及可选的 `context`。其中 `context.cogmote` 提供 configuration_id、revision 和 device_name，`context.cogmatrix` 仅提供 experimentGrantId。硬件单独从本机读取。
+启动至少需要一只动物。四个独立开关默认关闭。听觉实验需要显式设置 `enable_audio` 为 true，音频设备打开失败时拒绝启动。关闭时不打开音频输出。启用录像和 CogMatrix 记录时必须在启动前分别确认录像和注册成功。报告在运行结束时发送。外部 `--request` 文件包含 `configuration`（上面的对象）及可选的 `context`。其中 `context.cogmote` 提供 configuration_id、revision 和 device_name，`context.cogmatrix` 仅提供 experimentGrantId。硬件单独从本机读取。
 
 ## 动物
 

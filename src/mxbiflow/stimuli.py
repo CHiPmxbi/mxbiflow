@@ -1,8 +1,15 @@
+"""Generate auditory stimuli independently of the playback device."""
+
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 from numpy.typing import NDArray
+
+from .driver.audioplayer import Sound
+
+__all__ = ["PureToneGenerator", "PureToneUnit", "tone_train"]
 
 
 @dataclass
@@ -117,3 +124,22 @@ class PureToneGenerator:
                 break
 
         return sequence
+
+
+def tone_train(units: Sequence[PureToneUnit], *, sample_rate_hz: int) -> Sound:
+    """The tones one after another, each at its unit's volume.
+
+    The units carry their samples (``PureToneGenerator.gen_stimulus_unit``), made at
+    ``sample_rate_hz``.
+    """
+    parts: list[NDArray[np.float32]] = []
+    for unit in units:
+        if unit.stimulus is None:
+            raise ValueError("a tone has no samples: generate them before playing")
+        gain = 1.0
+        for volume in (unit.master_volume, unit.digital_volume):
+            if volume is not None:
+                gain *= max(0.0, min(1.0, volume / 100))
+        parts.append((unit.stimulus / 32768 * gain).astype(np.float32))
+    samples = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+    return Sound(samples=samples.reshape(-1, 1), sample_rate_hz=sample_rate_hz)

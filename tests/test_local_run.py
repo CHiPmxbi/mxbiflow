@@ -58,6 +58,13 @@ CONFIGURATION = {"session": SESSION.model_dump(mode="json"), "hardware": HARDWAR
 
 class TemporaryHome(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(
+            patch(
+                "sounddevice.query_devices",
+                return_value={"default_samplerate": 48000.0},
+            )
+        )
+        self.enterContext(patch("sounddevice.OutputStream"))
         self.enterContext(patch.dict(os.environ, {"COGMOTE_URL": ""}))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
