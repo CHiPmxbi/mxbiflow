@@ -34,13 +34,13 @@ jobs:
       # A fork has no App: it sets a CAGELAB_TOKEN secret that can read them.
       - id: cagelab-token
         if: vars.CI_APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ vars.CI_APP_CLIENT_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: cagelab
           repositories: cogmatrix-python,cogmote,pymoteGO
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Install locked dependencies with temporary Git access
         env:
           CAGELAB_TOKEN: ${{ steps.cagelab-token.outputs.token || secrets.CAGELAB_TOKEN }}
