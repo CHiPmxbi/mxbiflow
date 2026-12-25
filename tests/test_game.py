@@ -58,6 +58,13 @@ def press_q() -> None:
 
 class GameTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(
+            patch(
+                "sounddevice.query_devices",
+                return_value={"default_samplerate": 48000.0},
+            )
+        )
+        self.enterContext(patch("sounddevice.OutputStream"))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.addCleanup(pygame.display.quit)

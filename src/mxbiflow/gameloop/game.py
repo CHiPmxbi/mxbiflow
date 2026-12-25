@@ -130,6 +130,7 @@ class Game:
     def _open_hardware(self) -> None:
         try:
             self._mxbi.begin()
+            self._aplayer.open()
         except Exception as error:
             logger.exception("the hardware does not open")
             raise RunRefused(f"the hardware does not open: {error}") from error

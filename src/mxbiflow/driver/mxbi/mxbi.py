@@ -19,6 +19,7 @@ class MXBI:
         detectors: Mapping[int, Detector],
         eyetrackers: Mapping[int, Eyetracker],
         frequency_response_table: FrequencyResponseTable | None = None,
+        aplayer: AudioPlayer | None = None,
     ) -> None:
         self._screen_size = screen_size
         self._rewarders = rewarders
@@ -26,7 +27,9 @@ class MXBI:
         self._eyetrackers = eyetrackers
         self._open_rewarders: list[Rewarder] = []
         self._open_eyetrackers: list[Eyetracker] = []
-        self._aplayer = AudioPlayer(frequency_response_table=frequency_response_table)
+        self._aplayer = aplayer or AudioPlayer(
+            frequency_response_table=frequency_response_table
+        )
 
     @property
     def rewarder(self) -> Rewarder:
@@ -89,6 +92,7 @@ class MXBI:
         Every device is closed, even when another one fails to.
         """
         with ExitStack() as closing:
+            closing.callback(self._aplayer.close)
             for rewarder in self._open_rewarders:
                 closing.callback(rewarder.close)
             # All of them: a detector that failed to begin can hold one of its devices.

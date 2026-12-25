@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, Field
 
+from ..audioplayer import AudioPlayer
 from ..audioplayer.frequency_response_table import FrequencyResponseTable
 from ..detector import (
     BeambreakContinuousDetector,
@@ -38,9 +39,17 @@ class CameraConfig(BaseModel):
     capture_latency_ms: int = Field(default=0, ge=0)
 
 
+class AudioModel(BaseModel):
+    """Format shared by all sounds on the rig."""
+
+    sample_rate_hz: int | None = Field(default=None, gt=0)
+    channels: int = Field(default=2, gt=0)
+
+
 class MXBIModel(BaseModel):
     """The rig hardware."""
 
+    audio: AudioModel = Field(default_factory=AudioModel)
     camera: CameraConfig = CameraConfig()
     screen_size: tuple[int, int] = Field(default=(1024, 600), title="Screen size")
     rewarders: list[RewarderModel] = Field(default_factory=list, title="Rewarders")
@@ -62,9 +71,15 @@ def build_mxbi(config: MXBIModel, logger=None) -> MXBI:
         detectors=_build_detectors(config.detectors),
         eyetrackers=_build_eyetrackers(config.eyetrackers),
         # An empty table is no table: stages test for None before looking up a volume.
-        frequency_response_table=FrequencyResponseTable(config.frequency_response_table)
-        if config.frequency_response_table
-        else None,
+        aplayer=AudioPlayer(
+            sample_rate_hz=config.audio.sample_rate_hz,
+            channels=config.audio.channels,
+            frequency_response_table=FrequencyResponseTable(
+                config.frequency_response_table
+            )
+            if config.frequency_response_table
+            else None,
+        ),
     )
 
 

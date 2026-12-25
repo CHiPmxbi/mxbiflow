@@ -1,7 +1,6 @@
 import json
 import os
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,7 +14,7 @@ from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel, build_mxbi
-from mxbiflow.driver.audioplayer import AudioPlayer, PlayStatus, PureToneUnit
+from mxbiflow.driver.audioplayer import PureToneUnit, tone_train
 from mxbiflow.ui.panel_source import LocalPanelSource
 
 DEVICES = {
@@ -95,25 +94,10 @@ class NoTableTests(unittest.TestCase):
         self.assertIsNone(build_mxbi(config).aplayer.frequency_response_table)
 
     def test_a_tone_plays_at_the_volume_of_its_unit(self) -> None:
-        player = AudioPlayer()
         tone = np.full(4, 1000, dtype=np.int16)
-        played: list[bytes] = []
-
-        def play(_task: object, pcm: bytes, **_kwargs: object) -> PlayStatus:
-            played.append(pcm)
-            return PlayStatus.FINISHED
-
         unit = PureToneUnit(frequency_hz=1000, duration_ms=1, stimulus=tone)
-        with patch.object(player, "_play_pcm_bytes_with_callback", play):
-            task = player.play_puretone_sequence([unit])
-            for _ in range(200):
-                player.update()
-                if task.done():
-                    break
-                time.sleep(0.01)
-
-        self.assertTrue(task.done())
-        self.assertEqual(played, [tone.tobytes()])
+        sound = tone_train([unit], sample_rate_hz=44100)
+        np.testing.assert_allclose(sound.samples[:, 0], tone / 32768)
 
 
 if __name__ == "__main__":
