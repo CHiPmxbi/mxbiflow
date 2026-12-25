@@ -14,7 +14,7 @@ from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_run_config_path, set_base_path
 from mxbiflow.driver import MXBIModel, build_mxbi
-from mxbiflow.driver.audioplayer import PureToneUnit, tone_train
+from mxbiflow.stimuli import PureToneUnit, tone_train
 from mxbiflow.ui.panel_source import LocalPanelSource
 
 DEVICES = {

@@ -1,9 +1,5 @@
-"""Sounds as samples, wherever they come from: a file, tones.
+"""Raw and prepared samples and conversion to the output format."""
 
-A :class:`Sound` holds a file or generated waveform in its own format; :func:`convert` brings it to the output's, once, before it is played.
-"""
-
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
@@ -12,8 +8,6 @@ import numpy as np
 import soundfile
 import soxr
 from numpy.typing import NDArray
-
-from .puretone_generator import PureToneUnit
 
 
 @dataclass(frozen=True)
@@ -61,25 +55,6 @@ class Sound:
         """Decode a file in its native format without opening a device."""
         samples, rate = soundfile.read(path, dtype="float32", always_2d=True)
         return cls(samples=np.asarray(samples, dtype=np.float32), sample_rate_hz=rate)
-
-
-def tone_train(units: Sequence[PureToneUnit], *, sample_rate_hz: int) -> Sound:
-    """The tones one after another, each at its unit's volume.
-
-    The units carry their samples (``PureToneGenerator.gen_stimulus_unit``), made at
-    ``sample_rate_hz``.
-    """
-    parts: list[NDArray[np.float32]] = []
-    for unit in units:
-        if unit.stimulus is None:
-            raise ValueError("a tone has no samples: generate them before playing")
-        gain = 1.0
-        for volume in (unit.master_volume, unit.digital_volume):
-            if volume is not None:
-                gain *= max(0.0, min(1.0, volume / 100))
-        parts.append((unit.stimulus / 32768 * gain).astype(np.float32))
-    samples = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
-    return Sound(samples=samples.reshape(-1, 1), sample_rate_hz=sample_rate_hz)
 
 
 def convert(sound: Sound, *, to: AudioFormat) -> Sound:
