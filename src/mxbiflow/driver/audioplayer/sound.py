@@ -1,7 +1,6 @@
 """Sounds as samples, wherever they come from: a file, tones.
 
-A :class:`Sound` is what the audio player plays. A file's or a tone train's sound is
-in its own format; :func:`convert` brings it to the output's, once, before it is played.
+A :class:`Sound` holds a file or generated waveform in its own format; :func:`convert` brings it to the output's, once, before it is played.
 """
 
 from collections.abc import Sequence
@@ -111,3 +110,21 @@ def convert(sound: Sound, *, to: AudioFormat) -> Sound:
         samples=np.ascontiguousarray(samples, dtype=np.float32),
         sample_rate_hz=to.sample_rate_hz,
     )
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class PreparedSound:
+    """Output-ready samples returned by AudioPlayer.prepare."""
+
+    sound: Sound
+
+    def __init__(self, source: Sound, *, output: AudioFormat) -> None:
+        object.__setattr__(self, "sound", convert(source, to=output))
+
+    @property
+    def format(self) -> AudioFormat:
+        return self.sound.format
+
+    @property
+    def frames(self) -> int:
+        return self.sound.frames

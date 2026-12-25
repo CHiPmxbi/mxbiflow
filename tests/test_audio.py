@@ -14,6 +14,7 @@ from mxbiflow.assets import CLICKER_PATH
 from mxbiflow.driver.audioplayer import (
     AudioFormat,
     AudioPlayer,
+    PreparedSound,
     Sound,
     convert,
 )
@@ -153,6 +154,29 @@ class AudioPlayerTests(unittest.TestCase):
         out = np.empty((frames, 2), dtype=np.float32)
         callback(out, frames, None, None)
         return out
+
+    def test_matching_raw_samples_still_require_prepare(self) -> None:
+        player = AudioPlayer(sample_rate_hz=1000, channels=1)
+        source = sound(0.25)
+        with self.assertRaisesRegex(TypeError, "prepare"):
+            player.play(source)  # pyright: ignore[reportArgumentType]
+        self.opened.assert_not_called()
+        stimulus = player.prepare(source)
+        self.assertIsInstance(stimulus, PreparedSound)
+        self.assertIs(stimulus.sound.samples, source.samples)
+        with patch("mxbiflow.driver.audioplayer.sound.convert") as convert_samples:
+            player.play(stimulus)
+            convert_samples.assert_not_called()
+        player.close()
+
+    def test_prepared_sound_must_match_the_destination_format(self) -> None:
+        first = AudioPlayer(sample_rate_hz=1000, channels=1)
+        second = AudioPlayer(sample_rate_hz=2000, channels=2)
+        prepared = first.prepare(sound(0.5))
+        with self.assertRaisesRegex(ValueError, "format|output"):
+            second.play(prepared)
+        first.close()
+        second.close()
 
     def test_files_of_different_formats_play_together_on_one_stream(self) -> None:
         player = AudioPlayer(sample_rate_hz=96000)

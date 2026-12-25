@@ -11,7 +11,7 @@ from mxbiflow.task import Task
 
 from .frequency_response_table import FrequencyResponseTable
 from .mixer import Mixer
-from .sound import AudioFormat, Sound, convert
+from .sound import AudioFormat, PreparedSound, Sound
 
 logger = logging.getLogger(__name__)
 
@@ -120,13 +120,15 @@ class AudioPlayer:
                 self._stream = None
                 self._mixer = None
 
-    def prepare(self, sound: Sound) -> Sound:
+    def prepare(self, sound: Sound) -> PreparedSound:
         """The sound in the output's format, ready to play."""
-        return convert(sound, to=self.format)
+        return PreparedSound(sound, output=self.format)
 
-    def play(self, sound: Sound, *, gain: float = 1.0) -> Task:
+    def play(self, sound: PreparedSound, *, gain: float = 1.0) -> Task:
         """Start a prepared sound with the output's next block."""
-        return self._open().add(sound=sound, gain=gain)
+        if not isinstance(sound, PreparedSound):
+            raise TypeError("Call player.prepare(sound) before playback")
+        return self._open().add(sound=sound.sound, gain=gain)
 
     def cancel_all(self) -> None:
         if self._mixer is not None:
