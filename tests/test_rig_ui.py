@@ -443,14 +443,19 @@ class ConnectedPanelTests(Panels):
         panel = self.experiment_panel(self.rig())
         group = panel.group_config
         self.assertFalse(
-            any(box.isChecked() for box in (group.video, group.report, group.matrix))
+            any(
+                box.isChecked()
+                for box in (group.audio, group.video, group.report, group.matrix)
+            )
         )
+        group.audio.setChecked(True)
         group.video.setChecked(True)
         group.matrix.setChecked(True)
         panel.button_continue.click()
         [body] = self.fake.saved
         self.assertEqual(set(body), {"revision", "configuration"})
         config = body["configuration"]
+        self.assertTrue(config["enable_audio"])
         self.assertTrue(config["record_video"])
         self.assertFalse(config["send_report"])
         self.assertTrue(config["record_cogmatrix"])

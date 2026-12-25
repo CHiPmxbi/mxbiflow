@@ -34,6 +34,7 @@ class ConfigurationFileTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=home))
         self.path = Path(home) / "configuration.json"
         self.session = SessionConfig(
+            enable_audio=True,
             subjects=(make_subject("Mira", "t1", id=UUID(MIRA)),),
             unknown_animal_as="Mira",
         )
@@ -71,6 +72,7 @@ class ConfigurationFileTests(unittest.TestCase):
             {"experiment_config": {}, "cogsoma_config": {}},
             {"configuration": {}, "context": None},
             {"configuration": {"record_video": 1}},
+            {"configuration": {"enable_audio": 1}},
             {"configuration": {}, "context": {"cogmatrix": {"url": "unexpected"}}},
         ]:
             self.path.write_text(json.dumps(data))
