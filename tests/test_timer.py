@@ -38,7 +38,9 @@ class FrameTimerTests(unittest.TestCase):
         task.cancel()
         self.at(200)
 
-        self.assertEqual((self.calls, seen), ([], [TaskStatus.CANCELLED]))
+        task.on_done(lambda result: seen.append(result.status))
+        self.assertEqual((self.calls, seen), ([], []))
+        self.assertEqual(task.result, TaskResult(TaskStatus.CANCELLED))
 
     def test_a_repeating_delay_goes_on_until_it_is_cancelled(self) -> None:
         task = self.timer.every(interval_ms=50, callback=lambda: self.calls.append("a"))
@@ -59,6 +61,8 @@ class FrameTimerTests(unittest.TestCase):
             self.timer.every(interval_ms=10, callback=lambda: self.calls.append("b")),
         ]
 
+        for task in tasks:
+            task.on_done(lambda _: self.calls.append("unexpected"))
         self.timer.cancel_all()
         self.at(500)
 

@@ -51,11 +51,11 @@ class Task:
         return self._result is not None
 
     def on_done(self, callback: DoneCallback) -> None:
-        """Call ``callback`` with the result when the task ends; at once if it has."""
-        if self._result is not None:
-            callback(self._result)
-        else:
+        """Report success or failure, including late registration. Cancellation is silent."""
+        if self._result is None:
             self._callbacks.append(callback)
+        elif self._result.status is not TaskStatus.CANCELLED:
+            callback(self._result)
 
     def complete(self, result: TaskResult) -> None:
         """End the task; for its owner, on the game loop's thread."""
@@ -63,5 +63,7 @@ class Task:
             return
         self._result = result
         callbacks, self._callbacks = self._callbacks, []
+        if result.status is TaskStatus.CANCELLED:
+            return
         for callback in callbacks:
             callback(result)

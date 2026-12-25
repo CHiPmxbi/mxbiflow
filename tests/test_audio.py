@@ -18,6 +18,7 @@ from mxbiflow.driver.audioplayer import (
     convert,
 )
 from mxbiflow.driver.audioplayer.mixer import Mixer
+from mxbiflow.infra import FrameTimer
 from mxbiflow.task import TaskResult, TaskStatus
 
 MONO = AudioFormat(sample_rate_hz=1000, channels=1)
@@ -115,7 +116,9 @@ class MixerTests(unittest.TestCase):
 
         self.assertEqual(block(mixer, 2), [0.1, 0.1])
         mixer.update()
-        self.assertEqual(seen, [TaskStatus.CANCELLED])
+        goes.on_done(lambda result: seen.append(result.status))
+        self.assertEqual(seen, [])
+        self.assertEqual(goes.result, TaskResult(TaskStatus.CANCELLED))
         self.assertEqual(stays.result, TaskResult(TaskStatus.FINISHED))
 
     def test_a_sum_that_is_too_loud_is_clipped_and_said(self) -> None:
@@ -245,17 +248,34 @@ class AudioPlayerTests(unittest.TestCase):
         player = AudioPlayer(sample_rate_hz=1000)
         stimulus = player.prepare(sound(0.5))
         seen: list[TaskResult] = []
-        player.play(stimulus).on_done(seen.append)
+        old = player.play(stimulus)
+        old.on_done(seen.append)
         self.render(1)
         player.cancel_all()
-        self.assertEqual(seen, [TaskResult(TaskStatus.CANCELLED)])
+        self.assertEqual(old.result, TaskResult(TaskStatus.CANCELLED))
+        self.assertEqual(seen, [])
         next_task = player.play(stimulus)
         self.render(1)
         player.update()
         self.assertEqual(next_task.result, TaskResult(TaskStatus.FINISHED))
-        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen, [])
         self.opened.assert_called_once()
         self.stream.close.assert_not_called()
+
+    def test_trial_cleanup_cannot_schedule_visual_onset(self) -> None:
+        player = AudioPlayer(sample_rate_hz=1000)
+        timer = FrameTimer()
+        show = Mock()
+        task = player.play(player.prepare(sound(0.5)))
+        task.on_done(lambda _: timer.after(0, show))
+        timer.cancel_all()
+        player.cancel_all()
+        task.on_done(lambda _: timer.after(0, show))
+        timer.update()
+        show.assert_not_called()
+        self.assertTrue(task.done)
+        self.assertEqual(task.result, TaskResult(TaskStatus.CANCELLED))
+        player.close()
 
     def test_failed_start_releases_the_stream(self) -> None:
         player = AudioPlayer(sample_rate_hz=1000)
