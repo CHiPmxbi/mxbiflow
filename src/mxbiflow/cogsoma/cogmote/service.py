@@ -64,6 +64,7 @@ class Cogmote:
         logging.getLogger("pymotego").setLevel(logger.getEffectiveLevel())
         self._status = CogmoteStatus()
         self._status.show_running(game.session)
+        self._status.clear_summary()
         session = game.session.config
         update_local_database(
             animals={s.name: s.rfid_tag for s in session.subjects},
@@ -96,7 +97,6 @@ class Cogmote:
         """Show the device idle, or failed when a step failed; after an error, the run
         failed. A block that ends without an error but without ``finish`` raises."""
         self._disconnect()
-        self._status.clear_summary()
         if error is None and not self._finished:
             unfinished = RuntimeError(
                 "main opened Cogmote but did not call cogmote.finish() after the run: "

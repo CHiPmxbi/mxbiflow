@@ -424,6 +424,7 @@ class RemoteRunTests(MainTests):
 
     def test_cogmote_is_disconnected_before_the_summary(self) -> None:
         def publish_summary(_: object) -> None:
+            self.status.clear_summary.assert_called_once_with()
             self.trial_publisher.close.assert_called_once_with()
             self.remote_control.close.assert_called_once_with()
 
@@ -432,6 +433,7 @@ class RemoteRunTests(MainTests):
         self.run_main()
 
         self.status.publish_summary.assert_called_once()
+        self.status.clear_summary.assert_called_once_with()
 
     def test_a_crash_while_playing_disconnects_cogmote(self) -> None:
         self.game.play.side_effect = RuntimeError("boom")

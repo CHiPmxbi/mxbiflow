@@ -42,7 +42,7 @@
 
 **步骤。** 状态显示为 `state: finishing`，并列出运行结束后的各个步骤，每个步骤是 `{name, label, state, done, total, unit, reason, url}`。其中 `state` 是 `waiting`、`running`、`done` 或 `failed`，上传时 `unit` 是 `bytes`。步骤来自 `main` 结束的每个服务，顺序与 `main` 中一致。`Cogmote` 的 `with` 块结束时，如果有步骤失败，状态变为 `failed`，否则变为 `idle`。这些步骤会一直保留到下一次运行开始。
 
-**进度写回** 正常结束后通过本地 `PUT /run/config` 发送原 configuration_id、原 revision 和完整 configuration，其中包括更新后的逐只进度。服务端核对动物名单、身份和授权。没有写回上下文、中止或崩溃时不写回。收尾时删除 trials、trials.schema 和 run-summary 广播。
+**进度写回** 正常结束后通过本地 `PUT /run/config` 发送原 configuration_id、原 revision 和完整 configuration，其中包括更新后的逐只进度。服务端核对动物名单、身份和授权。没有写回上下文、中止或崩溃时不写回。收尾时删除 trials 和 trials.schema 广播，保留 run-summary 到下一次运行开始。
 
 **Session 报告。** 如果开启了 `send_report`，`cogmote.finish()` 会发送报告，内容是 session 的各项数字、动物的表格和 session 的详细信息，所有实验都一样。cogmote 返回一个链接，显示在发送报告的步骤里，并把报告通过邮件发给设备的订阅者。数据分析应该放在 CogMatrix 的分析流程中，而不是放在报告里。
 

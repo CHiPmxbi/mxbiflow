@@ -63,7 +63,7 @@ session number, duration, and per animal its trials, accuracy and stage levels.
 `main` finishes, in its order. When the `with` block of `Cogmote` ends, the state becomes
 `failed` if a step failed, else `idle`. The steps stay until the next run starts.
 
-**Write-back** After normal completion, local `PUT /run/config` carries the original configuration_id and revision and the complete configuration with updated per-animal progress. The controller checks roster, identity and authorization. Without write-back context, on abort or on crash there is no write-back. Finalization removes trials, trials.schema and run-summary.
+**Write-back** After normal completion, local `PUT /run/config` carries the original configuration_id and revision and the complete configuration with updated per-animal progress. The controller checks roster, identity and authorization. Without write-back context, on abort or on crash there is no write-back. Finalization removes trials and trials.schema. The next run clears run-summary at startup.
 
 **Session report.** With `send_report`, `cogmote.finish()` sends the report: the
 session's figures, a table of the animals and the session details, the same for every
