@@ -69,7 +69,29 @@ def within(*packages: str) -> Callable[[str], bool]:
 class CogsomaBoundaryTests(unittest.TestCase):
     def test_the_core_does_not_import_the_cogsoma_integration(self) -> None:
         self.assertEqual(
-            violations(lambda module: not is_cogsoma(module), is_cogsoma), []
+            violations(
+                lambda module: not is_cogsoma(module) and module != "mxbiflow.__main__",
+                is_cogsoma,
+            ),
+            [],
+        )
+
+    def test_cli_only_imports_run_entry_and_flags(self) -> None:
+        self.assertEqual(
+            violations(
+                within("mxbiflow.__main__"),
+                lambda name: (
+                    is_cogsoma(name)
+                    and name
+                    not in {
+                        f"{COGSOMA}.launch",
+                        f"{COGSOMA}.launch.run_experiment",
+                        f"{COGSOMA}.start",
+                        f"{COGSOMA}.start.RunFlags",
+                    }
+                ),
+            ),
+            [],
         )
 
     def test_the_core_does_not_import_the_sdks(self) -> None:

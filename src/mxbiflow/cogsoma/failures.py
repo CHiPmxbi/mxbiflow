@@ -27,8 +27,12 @@ def report_failures(main: Callable[[], None]) -> Callable[[], None]:
     return reported
 
 
+def managed_launch() -> bool:
+    return Startup().managed
+
+
 class ManagedStartup:
-    """One decision for a --request launch. Only the SDK talks to systemd."""
+    """One decision for a managed launch. Only the SDK talks to systemd."""
 
     def __init__(self) -> None:
         self._startup = Startup()

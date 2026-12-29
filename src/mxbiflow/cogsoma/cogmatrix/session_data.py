@@ -1,6 +1,5 @@
 """What CogMatrix does not know of a pending session: where its data is on the rig."""
 
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
@@ -47,12 +46,3 @@ class SessionData(BaseModel):
             f"{self.data_root / self.data_path}\n"
             f"{self.data_root / '<animal>' / self.data_path}"
         )
-
-    def last_write(self) -> datetime | None:
-        """When the session last wrote data, ``None`` when it wrote nothing."""
-        written = (
-            *self.data_root.glob(f"{self.data_path}/*"),
-            *self.data_root.glob(f"*/{self.data_path}/*/*"),
-        )
-        last = max((p.stat().st_mtime for p in written if p.is_file()), default=None)
-        return datetime.fromtimestamp(last, UTC) if last else None

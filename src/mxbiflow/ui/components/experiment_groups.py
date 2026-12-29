@@ -15,7 +15,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...models.session_config import MAX_FPS_LIMIT, RewardEnum, SessionConfig
+from ...models.session_config import (
+    MAX_FPS_LIMIT,
+    CogMatrixConfig,
+    RewardEnum,
+    SessionConfig,
+)
 from ...models.subject import Subject
 from .animal import AnimalCard, AnimalOption
 
@@ -64,6 +69,7 @@ class ExperimentConfigGroup(QGroupBox):
         self.audio = QCheckBox("Enable audio", self)
         self.video = QCheckBox("Record video", self)
         self.report = QCheckBox("Send report", self)
+        self._matrix_config = CogMatrixConfig()
         self.matrix = QCheckBox("Record in CogMatrix", self)
         layout.addWidget(self.video, 4, 0)
         layout.addWidget(self.report, 4, 1)
@@ -88,7 +94,8 @@ class ExperimentConfigGroup(QGroupBox):
         self.audio.setChecked(config.enable_audio)
         self.video.setChecked(config.record_video)
         self.report.setChecked(config.send_report)
-        self.matrix.setChecked(config.record_cogmatrix)
+        self._matrix_config = config.cogmatrix
+        self.matrix.setChecked(config.cogmatrix.enabled)
 
     def result(self) -> SessionConfig:
         return SessionConfig(
@@ -98,7 +105,9 @@ class ExperimentConfigGroup(QGroupBox):
             enable_audio=self.audio.isChecked(),
             record_video=self.video.isChecked(),
             send_report=self.report.isChecked(),
-            record_cogmatrix=self.matrix.isChecked(),
+            cogmatrix=self._matrix_config.model_copy(
+                update={"enabled": self.matrix.isChecked()}
+            ),
             hide_cursor=self.check_hide_cursor.isChecked(),
             fullscreen=self.check_fullscreen.isChecked(),
             max_fps=self.spin_max_fps.value(),

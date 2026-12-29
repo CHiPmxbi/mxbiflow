@@ -9,9 +9,7 @@ from uuid import UUID
 from subjects import make_subject
 
 from mxbiflow.cogsoma.cogmatrix.target import cogmatrix_target
-from mxbiflow.cogsoma.dto.remote import CogMatrixConfig
 from mxbiflow.cogsoma.errors import CogmoteConfigError
-from mxbiflow.cogsoma.start import check_flags, read_request
 from mxbiflow.cogsoma.subject_ids import subject_ids
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
@@ -23,7 +21,7 @@ from mxbiflow.core.hardware import (
 )
 from mxbiflow.driver import MXBIModel
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
-from mxbiflow.models.session_config import SessionConfig
+from mxbiflow.models.session_config import CogMatrixConfig, SessionConfig
 
 MIRA = str(UUID(int=3))
 
@@ -51,44 +49,17 @@ class ConfigurationFileTests(unittest.TestCase):
             Configuration.read(self.path)
         save_hardware(config.hardware, None)
         self.assertEqual(Configuration.read(self.path), config)
-        with self.assertRaises(InvalidConfigError):
-            read_request(self.path)
-
-    def test_single_use_context(self) -> None:
-        for context in ({}, {"context": {"cogmatrix": {"experimentGrantId": MIRA}}}):
-            self.path.write_text(
-                json.dumps(
-                    {"configuration": self.session.model_dump(mode="json"), **context}
-                )
-            )
-            self.assertEqual(read_request(self.path).configuration, self.session)
+        for invalid in (
+            {"configuration": {}},
+            {"context": {}},
+            {"record_cogmatrix": True},
+        ):
+            self.path.write_text(json.dumps(invalid))
             with self.assertRaises(InvalidConfigError):
                 Configuration.read(self.path)
-        with self.assertRaises(InvalidConfigError):
-            check_flags(Path("a"), Path("b"))
 
-    def test_old_or_malformed_envelopes_fail(self) -> None:
-        for data in [
-            {"experiment_config": {}, "cogsoma_config": {}},
-            {"configuration": {}, "context": None},
-            {"configuration": {"record_video": 1}},
-            {"configuration": {"enable_audio": 1}},
-            {"configuration": {}, "context": {"cogmatrix": {"url": "unexpected"}}},
-        ]:
-            self.path.write_text(json.dumps(data))
-            with self.assertRaises(InvalidConfigError):
-                read_request(self.path)
-
-    def test_single_and_multiple_subject_edits_over_the_sdk(self) -> None:
-        import httpx
-        from pymotego import Run
-
-        observed: list[bytes] = []
-
-        def accept(request: httpx.Request) -> httpx.Response:
-            observed.append(request.content)
-            return httpx.Response(204)
-
+    def test_single_and_multiple_subject_edits(self) -> None:
+        save_hardware(MXBIModel(), None)
         special = {
             "a.b": [[], {}, None, [9007199254740993]],
             "α β": {"n": 18446744073709551615},
@@ -106,24 +77,17 @@ class ConfigurationFileTests(unittest.TestCase):
             self.path.write_text(
                 json.dumps(
                     {
-                        "configuration": {
-                            "unknown_animal_as": "A0",
-                            "subjects": subjects,
-                            "stage_configs": {"idle": special},
-                        }
+                        "unknown_animal_as": "A0",
+                        "subjects": subjects,
+                        "stage_configs": {"idle": special},
                     }
                 )
             )
-            edited = read_request(self.path).configuration.model_copy(
+            edited = Configuration.read(self.path).session.model_copy(
                 update={"note": "edited"}
             )
-            with Run(transport=httpx.MockTransport(accept)) as run:
-                run.write_back(
-                    configuration_id="trial",
-                    revision="rev",
-                    configuration=edited.model_dump_json(),
-                )
-            result = json.loads(observed[-1])["configuration"]
+            Configuration(session=edited, hardware=MXBIModel()).write(self.path)
+            result = json.loads(self.path.read_text())
             self.assertEqual(result["note"], "edited")
             self.assertNotIn("context", result)
             self.assertEqual(result["stage_configs"]["idle"], special)
@@ -137,7 +101,7 @@ class ConfigurationFileTests(unittest.TestCase):
             '{"configuration":{"stage_configs":{"idle":{"value":0.12345678901234567890123}}}}'
         )
         with self.assertRaisesRegex(InvalidConfigError, "round-trip"):
-            read_request(self.path)
+            Configuration.read(self.path)
 
     def test_precision_loss_does_not_change_local_or_hardware_files(self) -> None:
         data = '{"stage_configs":{"idle":{"x":1e999}}}'
@@ -181,18 +145,32 @@ class ConfigurationFileTests(unittest.TestCase):
         with self.assertRaises(InvalidConfigError):
             read_hardware(create=True)
 
-    def test_grant_and_local_endpoint(self) -> None:
+    def test_project_and_local_endpoint(self) -> None:
         with patch.dict(
             os.environ, COGMATRIX_ENDPOINT="https://matrix.example/api/graphql"
         ):
             with self.assertRaises(CogmoteConfigError):
                 cogmatrix_target(None, subject_ids(self.session))
             target = cogmatrix_target(
-                CogMatrixConfig(experimentGrantId=UUID(int=4)),
+                CogMatrixConfig(
+                    enabled=True, repository_id=UUID(int=6), protocol_id=UUID(int=5)
+                ),
                 subject_ids(self.session),
             )
             self.assertEqual(target.subject_ids, (UUID(MIRA),))
-            self.assertEqual(target.experiment_grant_id, UUID(int=4))
+            self.assertIsNone(target.project_id)
+            self.assertEqual(target.repository_id, UUID(int=6))
+            for missing in ("protocol_id", "repository_id"):
+                fields = {"protocol_id": UUID(int=5), "repository_id": UUID(int=6)}
+                del fields[missing]
+                with (
+                    self.subTest(missing=missing),
+                    self.assertRaisesRegex(CogmoteConfigError, missing),
+                ):
+                    cogmatrix_target(
+                        CogMatrixConfig.model_validate({"enabled": True, **fields}),
+                        subject_ids(self.session),
+                    )
 
     def test_every_subject_needs_its_id_to_be_written_back(self) -> None:
         with self.assertRaisesRegex(CogmoteConfigError, "no CogMatrix ID for Kiwi"):

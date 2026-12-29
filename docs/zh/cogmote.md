@@ -1,6 +1,6 @@
 # 与 cogmote 交换的数据
 
-部署入口使用 `--request`，只读一次实验配置和可选的本次上下文。硬件始终从设备本机读取。参见[配置](configuration.md)。实验负责校验阶段和动物进度。
+两种入口都读取 `--config PATH`。硬件始终从设备本机读取。参见[配置](configuration.md)。实验负责校验阶段和动物进度。
 
 **设备上的面板。** 将 `COGMOTE_URL` 设为控制器根地址，`COGMOTE_CLIENT_ID` 设为已登记的公共客户端 ID，`COGMOTE_DEVICE_CODE` 设为设备编号。SDK 使用 Device Flow 登录，通过 `GET /api/devices/{code}/config` 读取配置，通过 `PUT /api/devices/{code}/operator/config` 提交revision 和完整 configuration。版本过期或设备正在运行时，服务端拒绝保存。面板保留已配置的动物，通过个人委托访问 `GET /api/subjects` 获取最多 50 个候选项，要求有名字且恰有一个 `rfid` 标签。
 
@@ -32,7 +32,7 @@
 
 字段用点分隔的路径表示。列来自字段的 `json_schema_extra` 中的 `COLUMN`，标题来自字段的 `title`，`unit` 和 `decimals` 来自 `json_schema_extra`。不在 `expanded` 中的对象默认折叠。
 
-与 trial 有关的请求在后台线程中发送，所以 cogmoteGO 变慢或不存在，都不会让游戏循环停住，失败的请求会写进日志。
+实验在反馈结束后主动同步发布 Trial。请求使用短超时，失败时记日志。
 
 **命令。** 游戏循环注册命令代理 `mxbiflow`，并附上每个命令的描述：名字、标题、描述、参数的 JSON Schema、是否需要确认，以及是否用来正常停止运行。cogmoteGO 按 schema 检查参数，回复是 `{ok, message, data}`。参见[远程控制](remote-control.md)。
 
@@ -42,7 +42,7 @@
 
 **步骤。** 状态显示为 `state: finishing`，并列出运行结束后的各个步骤，每个步骤是 `{name, label, state, done, total, unit, reason, url}`。其中 `state` 是 `waiting`、`running`、`done` 或 `failed`，上传时 `unit` 是 `bytes`。步骤来自 `main` 结束的每个服务，顺序与 `main` 中一致。`Cogmote` 的 `with` 块结束时，如果有步骤失败，状态变为 `failed`，否则变为 `idle`。这些步骤会一直保留到下一次运行开始。
 
-**进度写回** 正常结束后通过本地 `PUT /run/config` 发送原 configuration_id、原 revision 和完整 configuration，其中包括更新后的逐只进度。服务端核对动物名单、身份和授权。没有写回上下文、中止或崩溃时不写回。收尾时删除 trials 和 trials.schema 广播，保留 run-summary 到下一次运行开始。
+**进度写回** 框架只更新原文件。正常退出后，cogmoteGO 仅对绑定版本的启动执行远程写回。本地运行不写回远程。
 
 **Session 报告。** 如果开启了 `send_report`，`cogmote.finish()` 会发送报告，内容是 session 的各项数字、动物的表格和 session 的详细信息，所有实验都一样。cogmote 返回一个链接，显示在发送报告的步骤里，并把报告通过邮件发给设备的订阅者。数据分析应该放在 CogMatrix 的分析流程中，而不是放在报告里。
 

@@ -7,13 +7,13 @@ Example local `--config` file
   "enable_audio": false,
   "record_video": false,
   "send_report": false,
-  "record_cogmatrix": false,
+  "cogmatrix": {"enabled": false},
   "unknown_animal_as": "Mira",
   "subjects": [{"name": "Mira", "rfid_tag": "0001", "config": {"stage": "idle"}}]
 }
 ```
 
-A run requires at least one animal. All four independent switches default to false. Set `enable_audio` to true for auditory stimuli. The output must open before the session starts. Disabled sessions never open it. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. A `--request` file contains `configuration` (the object above) and optional `context`. The `context.cogmote` object provides configuration_id, revision and device_name. The only field in `context.cogmatrix` is experimentGrantId. Hardware is read separately.
+A run requires at least one animal. All four independent switches default to false. Set `enable_audio` to true for auditory stimuli. The output must open before the session starts. Disabled sessions never open it. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. Hardware is read separately.
 
 ## Subjects
 
@@ -44,4 +44,4 @@ is `None`, and tones play at the volume of their unit. The panels of a
 local run take the table from `~/.config/mxbi/frequency_response_table.json` when that
 file exists.
 
-pymoteGO passes configuration as raw JSON text. The framework validates it before editing, preserves nested arrays, empty containers and null, and rejects decimals that cannot round-trip numerically. Completion serializes only the full experiment configuration.
+cogmoteGO supplies the path to the local JSON file. The framework validates it before editing, preserves nested arrays, empty containers and null, and rejects decimals that cannot round-trip numerically. Completion serializes only the full experiment configuration.

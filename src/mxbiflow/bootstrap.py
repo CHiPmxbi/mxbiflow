@@ -1,6 +1,7 @@
 """Build the game loop from a run's configuration."""
 
 from functools import partial
+from pathlib import Path
 
 from .core.configuration import Configuration
 from .core.path import get_data_dir_path, get_runtime_state_path
@@ -22,6 +23,8 @@ def init_gameloop(
     scene_manager: SceneManager,
     session_config: SessionConfig,
     hardware: MXBIModel,
+    *,
+    config_path: Path | None = None,
 ) -> Game:
     """
     Check the configuration and put the run's parts together; ``with game:`` opens them.
@@ -62,7 +65,14 @@ def init_gameloop(
     detector_bridge = DetectorBridge(mxbi.detector, animals_map)
 
     configuration = Configuration(session=session_config, hardware=hardware)
-    return Game(configuration, session, scene_manager, detector_bridge, mxbi)
+    return Game(
+        configuration,
+        session,
+        scene_manager,
+        detector_bridge,
+        mxbi,
+        config_path=config_path,
+    )
 
 
 def build_mxbi(mxbi_config: MXBIModel) -> MXBI:

@@ -1,5 +1,6 @@
 import signal
 from contextlib import ExitStack
+from pathlib import Path
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -50,7 +51,10 @@ class Game:
         scene_manager: SceneManager,
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
+        *,
+        config_path: Path | None = None,
     ) -> None:
+        self._config_path = config_path
         self._configuration = configuration
         self._scene_manager = scene_manager
         if session.config.default_scene:
@@ -165,7 +169,8 @@ class Game:
         if not self._open:
             raise RuntimeError("open the game before acceptance")
         if not self._accepted:
-            self._save_configuration()
+            if self._config_path is None:
+                self._save_configuration()
             self._accepted = True
 
     def play(
@@ -181,9 +186,8 @@ class Game:
 
         SIGTERM quits it like the quit command.
 
-        ``config/configuration.json`` gets the run's configuration at the start, and once more
-        after the run with the subjects' progress: a next start by hand begins there. A
-        crashed run leaves the first.
+        On normal completion save progress to the input file. A wizard run
+        also saves its initial selection on acceptance.
 
         Raises ``DeviceFailed`` in the frame after a rewarder or detector failed.
         """
@@ -261,7 +265,7 @@ class Game:
 
     def _save_configuration(self) -> None:
         self._configuration.with_subjects(self._session.subjects()).write(
-            get_run_config_path()
+            self._config_path or get_run_config_path()
         )
 
     def _handle_event(self, event: Event) -> None:

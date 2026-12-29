@@ -7,7 +7,6 @@ from unittest.mock import Mock
 
 from pydantic import Field, ValidationError
 
-from mxbiflow.cogsoma.dto.remote import CogsomaConfig
 from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import (
@@ -162,15 +161,13 @@ class SchemaTests(unittest.TestCase):
             },
         )
 
-    def test_context_contains_only_writeback_and_grant(self) -> None:
-        schema = CogsomaConfig.model_json_schema()
-        self.assertEqual(set(schema["properties"]), {"cogmote", "cogmatrix"})
+    def test_recording_fields_belong_to_session(self) -> None:
+        schema = SessionConfig.model_json_schema()
+        self.assertNotIn("context", schema["properties"])
+        self.assertIn("cogmatrix", schema["properties"])
         self.assertEqual(
-            set(schema["$defs"]["CogMatrixConfig"]["properties"]), {"experimentGrantId"}
-        )
-        self.assertEqual(
-            set(schema["$defs"]["CogmoteConfig"]["properties"]),
-            {"configuration_id", "revision", "device_name"},
+            set(schema["$defs"]["CogMatrixConfig"]["properties"]),
+            {"enabled", "project_id", "protocol_id", "repository_id"},
         )
 
 

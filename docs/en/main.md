@@ -21,9 +21,9 @@ if __name__ == "__main__":
     main()
 ```
 
-No arguments opens the panels. Use `--config` for experiment parameters alone or `--request` for a single-use launch from cogmoteGO. Passing both or an invalid file refuses startup. See [Configuration](configuration.md).
+No arguments opens the panels. Both launch paths read the same [JSON](configuration.md) via `--config PATH`.
 
-`run_experiment` holds the shared hardware lock through finalization. It validates parameters, animals and hardware, starts requested recording and confirms any requested CogMatrix session before saving the accepted configuration and signalling readiness. Normal completion saves progress, writes back when authorized and handles reports and uploads.
+`run_experiment` holds the shared hardware lock through finalization. It validates parameters, animals and hardware, starts requested recording and confirms any requested CogMatrix session before readiness. Normal completion saves progress to the input file and handles reports and uploads.
 
 ### After a failure
 

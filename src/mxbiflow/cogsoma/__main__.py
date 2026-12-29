@@ -5,10 +5,10 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from .. import set_base_path
+from ..models.session_config import SessionConfig
 from ..scene import SceneManager
 from ..utils.logger import setup_logging
 from . import (
-    RemoteSessionConfig,
     report_failures,
 )
 from .cogmatrix.upload_command import list_runs, upload_run
@@ -27,7 +27,7 @@ app = App(
 @app.command
 def schema() -> None:
     """Print the JSON Schema of the configuration cogmote sends."""
-    print(json.dumps(RemoteSessionConfig.model_json_schema(), indent=2))
+    print(json.dumps(SessionConfig.model_json_schema(), indent=2))
 
 
 @app.command

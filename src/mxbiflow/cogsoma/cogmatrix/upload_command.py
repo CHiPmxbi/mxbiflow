@@ -1,9 +1,7 @@
 """``python -m mxbiflow.cogsoma upload``: what a person runs after an upload to CogMatrix failed.
 
 It does the ``.steps`` again from what is on the rig
-(``cogmatrix.pending_session``, ``.session_data``). It also ends the session of a
-run that never ended, because the rig lost power or the process was killed, as
-``aborted``.
+(``cogmatrix.pending_session``, ``.session_data``). A run without a saved end time remains on disk.
 """
 
 import sys
@@ -13,7 +11,6 @@ from cogmatrix import ExperimentSessionStatus
 from cogmatrix.pending_session import PendingSession, SessionInUse
 
 from ...infra.progress import Progress
-from ..camera.mediamtx import RECORDINGS_DIR
 from .session_data import SessionData, get_cogmatrix_state_path
 from .steps import complete, complete_aborted, export_camera_video
 
@@ -41,7 +38,8 @@ def upload_run(name: str) -> None:
     except (OSError, ValueError) as error:
         sys.exit(f"Cannot read the record in {directory}: {error}")
     if cogmatrix_session.record.ended_at is None:
-        _save_aborted(cogmatrix_session, session_data)
+        cogmatrix_session.release()
+        sys.exit(f"Run {name} has no saved end time. Kept locally.")
     progress = Progress()
     progress.on_change(lambda: _print_step(progress))
     try:
@@ -82,25 +80,8 @@ def _describe(directory: Path) -> str:
     cogmatrix_session.release()
     record = cogmatrix_session.record
     if record.ended_at is None:
-        return (
-            f"{record.title}: never ended, the device lost power or the program "
-            "was killed; uploading ends it as aborted, without its data"
-        )
+        return f"{record.title}: no saved end time. Kept locally."
     return f"{record.title}: {record.error or 'the upload was interrupted'}"
-
-
-def _save_aborted(cogmatrix_session: PendingSession, session_data: SessionData) -> None:
-    """Record the session as aborted, at its last data write."""
-    started = cogmatrix_session.record.started_at
-    ended = max(session_data.last_write() or started, started)
-    cogmatrix_session.save_end(ended, ExperimentSessionStatus.aborted)
-    print(
-        f"Run {cogmatrix_session.directory.name} never ended. Last data written: "
-        f"{ended.astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')}.\n"
-        f"Its session ends as aborted. Its data is not uploaded and stays here:\n"
-        f"{session_data.places()}\n"
-        f"A camera recording is in {RECORDINGS_DIR}, where MediaMTX deletes old ones."
-    )
 
 
 def _print_step(progress: Progress) -> None:

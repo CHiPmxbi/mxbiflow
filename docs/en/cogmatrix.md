@@ -1,11 +1,12 @@
 # CogMatrix sessions
 
-Enable `record_cogmatrix` to register a session using the local endpoint and independent device App B. The device sends the actual subject IDs, time, code version and `context.cogmatrix.experimentGrantId`. CogMatrix resolves the responsible person, protocol and required repository from the grant. Personal configuration ends before the run.
+Enable `cogmatrix.enabled` for device App B recording. Supply the actual subject IDs and start time at registration. Send the actual end time separately.
+
+Set `cogmatrix.protocol_id` and `cogmatrix.repository_id` when recording. The project (`project_id`) is optional. The session keeps its explicit repository across retries. Device credentials stay on the rig.
 
 Registration must be confirmed before readiness. A lost response requires reconciliation and abort under the same session ID. An outage after readiness leaves files for retry against that original session.
 
-After the run, `cogmatrix.finish(files, video)` ends the session and uploads to the
-storage repository picked in cogmote the files `main` lists, then the camera recording.
+After the run, `cogmatrix.finish(files, video)` ends the session and uploads the files `main` lists, then the camera recording.
 
 `files` are paths relative to the data directory, which the session gives:
 
@@ -25,8 +26,8 @@ A run that crashed uploads nothing and ends its session as `aborted`. The crash 
 says where the data is on the rig, with the camera recording in `camera/`. CogMatrix
 shows such a session as still waiting for data, so no analysis starts on it.
 
-A completed run also uploads where each subject's next run starts, as it writes
-back to cogmote, in `subject-configs.json`, one object keyed by subject ID, for the
+A completed run also uploads where each subject's next run starts, as saved
+in the input file, in `subject-configs.json`, one object keyed by subject ID, for the
 record; CogMatrix does not interpret it.
 
 A request that fails because of the network or a server error is tried again after 5,
@@ -43,10 +44,7 @@ uv run python -m mxbiflow.cogsoma upload             # the runs CogMatrix does n
 uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lacks of one
 ```
 
-After a power loss or a killed process nothing is sent: CogMatrix shows the session as
-running until someone runs the command, which lists such runs too. It ends the session
-as `aborted` and prints where the data is. The command only shares the run's record,
-under `.mxbiflow/state/cogmatrix/`, with the experiment.
+After power loss without a saved end time, upload stops and retains the record under `.mxbiflow/state/cogmatrix/`.
 
 Recording also requires an experiment git version.
 
@@ -54,7 +52,7 @@ Both processes need `COGMATRIX_ENDPOINT`, `COGMATRIX_DEVICE_CLIENT_ID`,
 `COGMATRIX_DEVICE_KEY_ID` and `COGMATRIX_DEVICE_KEY_FILE`. The key file holds
 the device App's private Ed25519 key. Use an absolute path and restrict access
 to the service account. A retry keeps the original endpoint, App ID, session
-ID and grant. Changing the App or endpoint blocks the retry.
+ID and timestamps. Changing the App or endpoint blocks the retry.
 
 ## Camera recording
 

@@ -29,10 +29,10 @@ from cogmatrix.pending_session import PendingSession, SessionRecord
 from ...core.path import get_base_path
 from ...infra.progress import Progress
 from ...models.session import Session
+from ...models.session_config import CogMatrixConfig
 from ...utils.logger import logger
 from ..camera.mediamtx import CameraVideo
 from ..camera.service import EXPORT_VIDEO
-from ..dto.remote import CogMatrixConfig
 from ..errors import CogmoteConfigError
 from ..notify import notify
 from ..subject_ids import subject_ids
@@ -144,13 +144,15 @@ class CogMatrix:
         directories.
         """
         # On the rig first, so that the command can do whatever fails below.
+        if self._session.end_at is None:
+            raise RuntimeError("session has no actual end time")
         assets = files_by_asset(self._session, files)
         assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
         # The video before the end: a session that ended has all it needs.
         self._session_data.camera_video = video
         self._session_data.save(self._cogmatrix_session.directory)
         self._cogmatrix_session.save_end(
-            self._session.end_at or datetime.now(UTC),
+            self._session.end_at,
             ExperimentSessionStatus.completed,
             assets,
         )
@@ -220,7 +222,9 @@ def _create_pending_session(
     record = SessionRecord(
         endpoint=target.url,
         subject_ids=target.subject_ids,
-        experiment_grant_id=target.experiment_grant_id,
+        project_id=target.project_id,
+        protocol_id=target.protocol_id,
+        repository_id=target.repository_id,
         code=code,
         started_at=session.start_at,
         title=title,

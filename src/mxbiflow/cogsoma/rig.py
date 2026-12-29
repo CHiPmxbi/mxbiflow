@@ -184,7 +184,7 @@ class CogmotePanelSource:
 
     def save_session(self, config: SessionConfig) -> None:
         missing = [subject.name for subject in config.subjects if subject.id is None]
-        if missing:
+        if config.cogmatrix.enabled and missing:
             raise PanelError(
                 f"not saved: {', '.join(missing)} not in {self.animals_origin}"
             )

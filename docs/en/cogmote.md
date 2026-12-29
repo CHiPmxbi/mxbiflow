@@ -1,6 +1,6 @@
 # Data exchanged with cogmote
 
-The deployed entry reads `--request` once for configuration and optional launch context. Hardware always comes from the device. See [Configuration](configuration.md). The experiment validates stage parameters and animal progress.
+Both entries read `--config PATH`. Hardware always comes from the device. See [Configuration](configuration.md). The experiment validates stage parameters and animal progress.
 
 **Rig panels.** Set `COGMOTE_URL` to the controller origin, `COGMOTE_CLIENT_ID`
 to its registered public client and `COGMOTE_DEVICE_CODE` to the inventory code.
@@ -43,8 +43,7 @@ Fields are named by their dotted path. A column comes from `COLUMN` in a field's
 `json_schema_extra`, a title from the field's `title`, `unit` and `decimals` from
 `json_schema_extra`. An object not in `expanded` starts collapsed.
 
-Trial requests run on a background thread: a slow or absent cogmoteGO never stops the
-game loop, and failures are logged.
+Publish trials explicitly after feedback. Requests finish synchronously with short timeouts. Failures are logged.
 
 **Commands.** The game loop registers the command proxy `mxbiflow` with a description of
 every command: name, title, description, JSON Schema of its params, whether to confirm,
@@ -63,7 +62,7 @@ session number, duration, and per animal its trials, accuracy and stage levels.
 `main` finishes, in its order. When the `with` block of `Cogmote` ends, the state becomes
 `failed` if a step failed, else `idle`. The steps stay until the next run starts.
 
-**Write-back** After normal completion, local `PUT /run/config` carries the original configuration_id and revision and the complete configuration with updated per-animal progress. The controller checks roster, identity and authorization. Without write-back context, on abort or on crash there is no write-back. Finalization removes trials and trials.schema. The next run clears run-summary at startup.
+**Progress** The framework updates only its input file. On successful exit cogmoteGO handles remote write-back for revision-bound launches. Local runs never write back remotely.
 
 **Session report.** With `send_report`, `cogmote.finish()` sends the report: the
 session's figures, a table of the animals and the session details, the same for every

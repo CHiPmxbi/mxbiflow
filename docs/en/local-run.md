@@ -4,7 +4,7 @@
 hardware, the experiment panel the session. A local run needs no cogmoteGO, cogmote or
 CogMatrix, for developing and testing an experiment on your own machine.
 
-Acceptance saves configuration, and normal completion saves updated progress. Refusal preserves the accepted copy. Restoring keeps the switches and discards the transient context. CogMatrix recording requires a new request and grant.
+Normal completion atomically replaces the specified file with updated progress. Refusal or a crash during play leaves the input file intact.
 
 | What | Where |
 | --- | --- |
@@ -26,4 +26,4 @@ RFID tag: a name under more than one tag refuses the run.
 { "experimenter": ["me"], "animals": { "0001": "Mira", "0002": "Kiwi" } }
 ```
 
-Local runs default to no service calls. Enabling recording or reports requires the corresponding local service.
+Local runs try the optional cogmoteGO connection. Enabling recording or reports requires the corresponding local service.

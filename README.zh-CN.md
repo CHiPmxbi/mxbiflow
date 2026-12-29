@@ -81,7 +81,7 @@ uv run main.py
 
 ## 从 cogmote 启动
 
-同一入口支持本地 `--config` 和 cogmoteGO 的单次 `--request`。硬件保存在 `~/.config/mxbi/hardware.json`。录像、发送报告、记录到 CogMatrix 三项默认关闭。详见[编写 main](docs/zh/main.md)。
+同一入口支持本地和 cogmoteGO 传入的 `--config PATH`。硬件保存在 `~/.config/mxbi/hardware.json`。录像、发送报告、记录到 CogMatrix 三项默认关闭。详见[编写 main](docs/zh/main.md)。
 
 ## 文档
 

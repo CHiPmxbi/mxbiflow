@@ -42,6 +42,7 @@ class CogmoteStatus:
         try:
             with DeviceStatus() as device_status:
                 device_status.patch(
+                    timeout=100,
                     state="running",
                     pid=os.getpid(),
                     session_id=str(session.session_id),
@@ -52,10 +53,8 @@ class CogmoteStatus:
             raise CogmoteStatusError(
                 f"cogmoteGO refused the run start: {error}"
             ) from error
-        except Exception as error:
-            raise CogmoteStatusError(
-                f"cannot report the run start to cogmoteGO: {error}"
-            ) from error
+        except Exception as error:  # noqa: BLE001
+            logger.warning("local cogmoteGO unavailable: %s", error)
 
     def clear_summary(self) -> None:
         """Drop the last run's summary."""
@@ -122,9 +121,11 @@ class StatusReporter:
         sent = [_status_step(step) for step in steps]
         try:
             if state == "finishing":
-                self._device_status.patch(state=state, pid=os.getpid(), steps=sent)
+                self._device_status.patch(
+                    timeout=100, state=state, pid=os.getpid(), steps=sent
+                )
             else:
-                self._device_status.patch(state=state, steps=sent)
+                self._device_status.patch(timeout=100, state=state, steps=sent)
         except Exception:  # noqa: BLE001 - cogmoteGO may be absent
             if not self._failing:
                 logger.warning("cannot report the run end steps", exc_info=True)

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread, current_thread, main_thread
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs
 from uuid import UUID, uuid4
 
@@ -34,9 +34,6 @@ from mxbiflow.cogsoma.cogmatrix.session_data import (
     get_cogmatrix_state_path,
 )
 from mxbiflow.cogsoma.cogmatrix.upload_command import list_runs, upload_run
-from mxbiflow.cogsoma.dto.remote import (
-    CogMatrixConfig,
-)
 from mxbiflow.core.path import set_base_path
 from mxbiflow.errors import RunRefused
 from mxbiflow.infra.data_logger import (
@@ -44,13 +41,19 @@ from mxbiflow.infra.data_logger import (
 )
 from mxbiflow.infra.progress import Progress
 from mxbiflow.models.session import Session
+from mxbiflow.models.session_config import (
+    CogMatrixConfig,
+)
 from mxbiflow.utils.logger import logger
 
 PROTOCOL = "44444444-4444-4444-8444-444444444444"
 REPOSITORY = "55555555-5555-4555-8555-555555555555"
 SUBJECT = "66666666-6666-4666-8666-666666666666"
 CONFIG = CogMatrixConfig(
-    experimentGrantId=UUID(int=4),
+    enabled=True,
+    project_id=UUID(int=4),
+    protocol_id=UUID(int=5),
+    repository_id=UUID(int=6),
 )
 TITLE = "rig-3 session 1"
 CODE = CodeVersion(
@@ -76,7 +79,7 @@ class FakeCogMatrix:
         self.fail: set[str] = set()
         self.refuse: set[str] = set()
         self.tries = 0
-        self.reject_grant = False
+        self.reject_device = False
         self.offline = False
         self.arrived: set[str] = set()
         self.mismatch: set[str] = set()
@@ -113,9 +116,9 @@ class FakeCogMatrix:
         assert prefix == "device"
         if kind == "uploads":
             return self.complete(id)
-        if self.reject_grant:
+        if self.reject_device:
             return httpx.Response(
-                403, json={"code": "FORBIDDEN", "message": "Grant revoked"}
+                403, json={"code": "FORBIDDEN", "message": "Device disabled"}
             )
         self.session_ids.add(id)
         content = request.read()
@@ -162,6 +165,40 @@ def refused(name: str) -> httpx.Response:
     return httpx.Response(
         400, json={"code": "BAD_USER_INPUT", "message": f"{name} refused"}
     )
+
+
+class ResumeTimeTests(unittest.TestCase):
+    def test_replay_uses_only_the_saved_end(self) -> None:
+        from mxbiflow.cogsoma.cogmatrix.steps import END_SESSION, end_session
+
+        pending = Mock(spec=PendingSession, url="https://matrix.example/session")
+        ended = datetime(2026, 12, 17, 3, 4, 5, 6000, tzinfo=UTC)
+        pending.record = Mock(ended_at=ended)
+        progress = Progress()
+        progress.add([END_SESSION])
+        end_session(pending, progress)
+        pending.end_session.assert_called_once_with(ended)
+
+    def test_unfinished_run_is_retained_without_upload(self) -> None:
+        pending = Mock(spec=PendingSession)
+        pending.record = Mock(ended_at=None)
+        with (
+            TemporaryDirectory() as root,
+            patch(
+                "mxbiflow.cogsoma.cogmatrix.upload_command._directories",
+                return_value=[Path(root)],
+            ),
+            patch(
+                "mxbiflow.cogsoma.cogmatrix.upload_command._load_locked",
+                return_value=(pending, Mock()),
+            ),
+            self.assertRaisesRegex(SystemExit, "no saved end time"),
+        ):
+            upload_run(Path(root).name)
+        pending.release.assert_called_once()
+        pending.create_session.assert_not_called()
+        pending.end_session.assert_not_called()
+        pending.forget.assert_not_called()
 
 
 class CogMatrixTests(unittest.TestCase):
@@ -251,7 +288,9 @@ class CogMatrixTests(unittest.TestCase):
 
     def record(self) -> SessionRecord:
         [directory] = list(self.state.iterdir())
-        return PendingSession.load(directory).record
+        record = PendingSession.load(directory).record
+        assert isinstance(record, SessionRecord)
+        return record
 
     def upload(self) -> str:
         """Run the upload command for the one run left; gives what it printed."""
@@ -300,13 +339,25 @@ class CogMatrixTests(unittest.TestCase):
         ]
 
     def test_records_a_run_and_forgets_it(self) -> None:
-        self.run_session()
+        session = self.run_session()
 
         self.assertEqual(self.names(), ["create", "files", "end", "files", "close"])
         create = self.fake.calls[0][1]
-        self.assertNotIn("protocolId", create)
+        self.assertEqual(create["repositoryId"], str(UUID(int=6)))
+        self.assertNotIn("endedAt", create)
+        assert session.start_at is not None and session.end_at is not None
+        for moment, stamp in (
+            (session.start_at, create["startedAt"]),
+            (session.end_at, self.fake.calls[2][1]["endedAt"]),
+        ):
+            self.assertEqual(
+                datetime.fromisoformat(stamp),
+                moment.replace(microsecond=moment.microsecond // 1000 * 1000),
+            )
+        self.assertEqual(create["protocolId"], str(UUID(int=5)))
+        self.assertNotIn("experimentGrantId", create)
         self.assertEqual(create["subjectIds"], [SUBJECT])
-        self.assertEqual(create["experimentGrantId"], str(UUID(int=4)))
+        self.assertEqual(create["projectId"], str(UUID(int=4)))
         self.assertNotIn("operator", create)
         self.assertEqual(create["code"]["revision"], CODE.revision)
         self.assertEqual(create["title"], TITLE)
@@ -317,6 +368,39 @@ class CogMatrixTests(unittest.TestCase):
         self.assertEqual([u["name"] for u in self.fake.uploads], files)
         self.assertEqual(len(self.fake.session_ids), 1)
         self.assertEqual(list(self.state.iterdir()), [])
+
+    def test_one_project_can_record_to_two_repositories(self) -> None:
+        for number in (6, 7):
+            session = make_session(
+                id=UUID(SUBJECT), number=number, data_root=self.root / "data"
+            )
+            session.start()
+            recording = CogMatrix(
+                session,
+                CONFIG.model_copy(update={"repository_id": UUID(int=number)}),
+                Progress(),
+                title=TITLE,
+            )
+            self.addCleanup(self.die, recording)
+        creates = [body for method, body in self.fake.calls if method == "create"]
+        self.assertEqual(
+            [(body["projectId"], body["repositoryId"]) for body in creates],
+            [(str(CONFIG.project_id), str(UUID(int=i))) for i in (6, 7)],
+        )
+
+    def test_project_is_optional_but_repository_is_explicit(self) -> None:
+        session = make_session(id=UUID(SUBJECT), number=0, data_root=self.root / "data")
+        session.start()
+        recording = CogMatrix(
+            session,
+            CONFIG.model_copy(update={"project_id": None}),
+            self.steps,
+            title=TITLE,
+        )
+        self.addCleanup(self.die, recording)
+        create = self.fake.calls[0][1]
+        self.assertNotIn("projectId", create)
+        self.assertEqual(create["repositoryId"], str(CONFIG.repository_id))
 
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         self.start()
@@ -359,7 +443,8 @@ class CogMatrixTests(unittest.TestCase):
 
         record = self.record()
         self.assertTrue(record.created)
-        self.assertIsNotNone(record.ended_at)
+        self.assertEqual(record.ended_at, session.end_at)
+        self.assertEqual(record.started_at, session.start_at)
         self.assertIn("offline", record.error or "")
         self.notify.assert_called_once()
         title, body = self.notify.call_args.args
@@ -378,8 +463,8 @@ class CogMatrixTests(unittest.TestCase):
         self.assertIn("has every run", self.listed())
 
     def test_initial_403_refuses_once_without_pending_upload(self) -> None:
-        self.fake.reject_grant = True
-        with self.assertRaisesRegex(RunRefused, "Grant revoked"):
+        self.fake.reject_device = True
+        with self.assertRaisesRegex(RunRefused, "Device disabled"):
             self.start()
         self.assertEqual(self.fake.tries, 1)
         self.assertFalse(self.fake.calls)
@@ -393,7 +478,7 @@ class CogMatrixTests(unittest.TestCase):
         def reject_files(name: str, body: dict[str, Any]) -> httpx.Response:
             if name == "files":
                 return httpx.Response(
-                    403, json={"code": "FORBIDDEN", "message": "Grant revoked"}
+                    403, json={"code": "FORBIDDEN", "message": "Device disabled"}
                 )
             return original(name, body)
 
@@ -411,24 +496,25 @@ class CogMatrixTests(unittest.TestCase):
         self.assertEqual(self.fake.session_ids, {str(record.session_id)})
         self.assertFalse(self.fake.uploads)
 
-    def test_revoked_grant_after_start_keeps_pending_data(self) -> None:
+    def test_disabled_device_after_start_keeps_pending_data(self) -> None:
         self.run_session(offline_after_start=True)
         record = self.record()
         self.fake.offline = False
-        self.fake.reject_grant = True
+        self.fake.reject_device = True
         with self.assertRaises(SystemExit):
             self.upload()
         self.assertEqual(self.record().session_id, record.session_id)
         self.assertEqual(self.record().device_client_id, "synthetic-device")
-        self.assertEqual(self.record().experiment_grant_id, UUID(int=4))
+        self.assertEqual(self.record().project_id, UUID(int=4))
         self.assertFalse(self.fake.uploads)
         self.assertTrue(all(path.exists() for path in record.files.values()))
 
-    def test_retry_is_bound_to_the_original_device_app_and_grant(self) -> None:
+    def test_retry_is_bound_to_the_original_device_app_and_repository(self) -> None:
         self.run_session(offline_after_start=True)
         original = self.record()
         self.assertEqual(original.device_client_id, "synthetic-device")
-        self.assertEqual(original.experiment_grant_id, UUID(int=4))
+        self.assertEqual(original.repository_id, UUID(int=6))
+        self.assertEqual(original.project_id, UUID(int=4))
         self.fake.offline = False
         for changed in (
             {"COGMATRIX_DEVICE_CLIENT_ID": "another-device"},
@@ -443,7 +529,7 @@ class CogMatrixTests(unittest.TestCase):
             self.assertEqual(self.names(), ["create", "files"])
             self.assertEqual(self.record().session_id, original.session_id)
         self.upload()
-        self.assertEqual(self.fake.calls[0][1]["experimentGrantId"], str(UUID(int=4)))
+        self.assertEqual(self.fake.calls[0][1]["projectId"], str(UUID(int=4)))
         self.assertEqual(self.fake.session_ids, {str(original.session_id)})
 
     def test_the_next_run_does_not_touch_an_earlier_one(self) -> None:
@@ -694,27 +780,18 @@ class CogMatrixTests(unittest.TestCase):
         self.die(cogmatrix)
         return session
 
-    def test_the_command_aborts_a_run_that_never_ended(self) -> None:
+    def test_missing_end_time_never_uses_file_timestamps(self) -> None:
         session = self.interrupted()
         session.set_current_animal("animal-1")
         logger = DataLogger(session, animal="animal-1", stage="s", name="result")
         logger.save({"trial": 1})
-
-        self.assertIn("never ended", self.listed())
-        printed = self.upload()
-
-        self.assertEqual(self.names(), ["create", "files", "end"])
-        end = self.fake.calls[2][1]
-        self.assertEqual(end["status"], "aborted")
-        assert session.start_at is not None
-        self.assertGreaterEqual(
-            datetime.fromisoformat(end["endedAt"]),
-            session.start_at.replace(microsecond=0),
-        )
+        self.assertIn("no saved end time", self.listed())
+        with self.assertRaisesRegex(SystemExit, "no saved end time"):
+            self.upload()
+        self.assertEqual(self.names(), ["create", "files"])
         self.assertEqual(self.fake.uploads, [])
         self.assertTrue(logger.path.is_file())
-        self.assertEqual(list(self.state.iterdir()), [])
-        self.assertIn(str(session.absolute_data_path), printed)
+        self.assertIn("no saved end time", self.listed())
 
     def test_the_command_leaves_a_run_that_is_still_playing(self) -> None:
         self.start()

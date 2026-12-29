@@ -93,7 +93,7 @@ With the mock detector, `0` brings the first animal to the device, `l` takes it 
 
 ## Running from cogmote
 
-Use the same entry for local `--config` and a single-use `--request` from cogmoteGO. Hardware lives in `~/.config/mxbi/hardware.json`. Video, reports and CogMatrix recording default to off. See [Writing main](docs/en/main.md).
+Use the same entry for local and cogmoteGO launches with `--config PATH`. Hardware lives in `~/.config/mxbi/hardware.json`. Video, reports and CogMatrix recording default to off. See [Writing main](docs/en/main.md).
 
 ## Documentation
 

@@ -170,8 +170,9 @@ class CogmoteStatusTests(unittest.TestCase):
         self, device_status: Mock
     ) -> None:
         patch_status = device_status.return_value.__enter__.return_value.patch
+        patch_status.side_effect = ConnectionError("refused")
+        CogmoteStatus().show_running(make_session())
         for error, reason in (
-            (ConnectionError("refused"), "cannot report the run start"),
             (
                 ProblemError(
                     Mock(status_code=400),
@@ -197,6 +198,7 @@ class CogmoteStatusTests(unittest.TestCase):
         CogmoteStatus().show_running(session)
 
         device_status.return_value.__enter__.return_value.patch.assert_called_once_with(
+            timeout=100,
             state="running",
             pid=os.getpid(),
             session_id=str(session.session_id),

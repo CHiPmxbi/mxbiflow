@@ -7,7 +7,6 @@ from .camera.service import Camera
 from .cogmatrix.service import CogMatrix
 from .cogmote.crash_report import CrashReports
 from .cogmote.service import Cogmote
-from .dto.remote import RemoteSessionConfig
 from .failures import report_failures
 from .launch import run_experiment
 from .start import load_config, parse_flags
@@ -17,7 +16,6 @@ __all__ = [
     "CogMatrix",
     "Cogmote",
     "CrashReports",
-    "RemoteSessionConfig",
     "load_config",
     "parse_flags",
     "report_failures",

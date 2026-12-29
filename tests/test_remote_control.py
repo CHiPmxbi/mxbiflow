@@ -268,7 +268,7 @@ class RemoteControlTests(unittest.TestCase):
             remote.connect()
             remote.connect()
             dial.assert_called_once()
-            self.assertEqual(dial.call_args.kwargs["timeout"], 5)
+            self.assertEqual(dial.call_args.kwargs["timeout"], 0.1)
             self.assertEqual(json.loads(peer.recv(65536))["type"], "hello")
             frame = json.dumps(
                 {

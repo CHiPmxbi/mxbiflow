@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -9,6 +10,14 @@ from .subject import Subject
 
 # Above what any screen shows; the panel's field ends here too.
 MAX_FPS_LIMIT = 1000
+
+
+class CogMatrixConfig(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    enabled: bool = Field(default=False, strict=True)
+    project_id: UUID | None = None
+    protocol_id: UUID | None = None
+    repository_id: UUID | None = None
 
 
 class SessionConfig(BaseModel):
@@ -23,7 +32,7 @@ class SessionConfig(BaseModel):
     enable_audio: bool = Field(default=False, strict=True)
     record_video: bool = Field(default=False, strict=True)
     send_report: bool = Field(default=False, strict=True)
-    record_cogmatrix: bool = Field(default=False, strict=True)
+    cogmatrix: CogMatrixConfig = CogMatrixConfig()
     experimenter: str = "auto"
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
     note: str = Field(default="", max_length=1000)

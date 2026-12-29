@@ -176,14 +176,16 @@ class Promote(Train):
 class SavedConfigurationTests(TemporaryHome):
     """``play`` leaves the run's configuration for a next start by hand."""
 
-    def play(self) -> None:
+    def play(self, path: Path | None = None) -> None:
         manager = SceneManager()
         manager.register({"idle": Idle, "train": Promote})
         manager.default_scene = "idle"
         configuration = Configuration.model_validate(
             {**CONFIGURATION, "session": self.session}
         )
-        game = init_gameloop(manager, configuration.session, configuration.hardware)
+        game = init_gameloop(
+            manager, configuration.session, configuration.hardware, config_path=path
+        )
         self.addCleanup(pygame.display.quit)
         with game:
             self.assertFalse(get_run_config_path().exists())
@@ -214,6 +216,67 @@ class SavedConfigurationTests(TemporaryHome):
     @staticmethod
     def hardware() -> dict[str, Any]:
         return Configuration.model_validate(CONFIGURATION).hardware.model_dump()
+
+    def test_real_launcher_promotes_offline_with_either_start_signal(self) -> None:
+        from mxbiflow.cogsoma import launch
+
+        path = get_run_config_path().with_name("trial.json")
+        self.addCleanup(pygame.display.quit)
+        for managed in (False, True):
+            self.write(path, self.session)
+            scenes = SceneManager()
+            scenes.register({"idle": Idle, "train": Promote})
+            scenes.default_scene = "idle"
+            with (
+                self.subTest(managed=managed),
+                patch.dict(
+                    os.environ,
+                    COGMOTE_MANAGED="1" if managed else "0",
+                    NOTIFY_SOCKET="@test",
+                ),
+                patch.object(failures.Startup, "ready") as ready,
+                patch.object(failures.Startup, "reject") as reject,
+                patch.object(
+                    socket.socket,
+                    "connect",
+                    side_effect=ConnectionRefusedError("offline"),
+                ) as connect,
+                patch.object(
+                    socket.socket,
+                    "connect_ex",
+                    side_effect=ConnectionRefusedError("offline"),
+                ),
+                patch.object(launch, "show_summary") as summary,
+            ):
+                launch.run_experiment(scenes, start.RunFlags(config=path))
+                self.assertTrue(connect.called)
+                self.assertEqual(ready.call_count, int(managed))
+                reject.assert_not_called()
+                self.assertEqual(summary.called, not managed)
+                self.assertEqual(
+                    json.loads(path.read_bytes())["subjects"][0]["config"]["progress"][
+                        "level"
+                    ],
+                    2,
+                )
+                self.assertFalse(get_run_config_path().exists())
+
+    def test_explicit_file_receives_progress_only_on_success(self) -> None:
+        path = get_run_config_path().with_name("explicit.json")
+        self.write(path, self.session)
+        original = path.read_bytes()
+        with (
+            patch.object(Promote, "crashes", True),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            self.play(path)
+        self.assertEqual(path.read_bytes(), original)
+        self.play(path)
+        self.assertEqual(
+            json.loads(path.read_bytes())["subjects"][0]["config"]["progress"]["level"],
+            2,
+        )
+        self.assertFalse(get_run_config_path().exists())
 
     def test_a_run_leaves_its_configuration_with_the_progress(self) -> None:
         self.play()

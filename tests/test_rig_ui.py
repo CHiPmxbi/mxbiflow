@@ -439,7 +439,16 @@ class ConnectedPanelTests(Panels):
             json.loads(hardware_path().read_text())["rewarders"][0]["type"], "mock"
         )
 
+    def test_nonrecording_local_subject_needs_no_directory_id(self) -> None:
+        self.fake.config["configuration"]["subjects"][0]["id"] = None
+        panel = self.experiment_panel(self.rig())
+        panel.button_continue.click()
+        [body] = self.fake.saved
+        self.assertIsNone(body["configuration"]["subjects"][0]["id"])
+
     def test_independent_switches_saved_without_context_or_hardware(self) -> None:
+        recording = {"protocol_id": str(UUID(int=5)), "repository_id": str(UUID(int=6))}
+        self.fake.config["configuration"]["cogmatrix"] = recording
         panel = self.experiment_panel(self.rig())
         group = panel.group_config
         self.assertFalse(
@@ -458,7 +467,9 @@ class ConnectedPanelTests(Panels):
         self.assertTrue(config["enable_audio"])
         self.assertTrue(config["record_video"])
         self.assertFalse(config["send_report"])
-        self.assertTrue(config["record_cogmatrix"])
+        self.assertTrue(config["cogmatrix"]["enabled"])
+        for key, value in recording.items():
+            self.assertEqual(config["cogmatrix"][key], value)
         self.assertNotIn("context", config)
         self.assertNotIn("hardware", config)
 

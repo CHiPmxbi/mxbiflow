@@ -1,12 +1,14 @@
 # CogMatrix session
 
-`record_cogmatrix` 默认关闭。启用时，设备使用本机 Endpoint 和独立 App B 提交实际动物 ID、时间、代码版本及 `context.cogmatrix.experimentGrantId`。CogMatrix 根据授权确定负责人、实验方案和必需的存储仓库。人员会话在实验开始前结束。
+`cogmatrix.enabled` 默认关闭。启用时由设备 App B 使用实际动物 ID 和开始时间注册，结束时单独提交实际结束时间。
+
+启用记录时必须指定 `cogmatrix.protocol_id` 和 `cogmatrix.repository_id`，`project_id` 可省略。Session 与补传都使用首次明确指定的仓库。设备凭据留在本机。
 
 启动前必须确认注册成功。响应丢失时以原 ID 核对并中止，不能作为成功实验补传。运行后断网则保留文件并补传到原 session。
 
 ## 上传哪些内容
 
-运行结束后，`cogmatrix.finish(files, video)` 结束 session，并把文件上传到在 cogmote 中选择的存储仓库，先上传 `main` 列出的文件，再上传摄像头录像。
+运行结束后，`cogmatrix.finish(files, video)` 结束 session，先上传 `main` 列出的文件，再上传摄像头录像。
 
 `files` 是相对于数据目录的路径，可以从 session 取得：
 
@@ -20,7 +22,7 @@
 
 没有列出的文件留在设备上。列出的路径如果不存在，例如动物没有进行过的阶段，会被跳过并写进日志。不属于本次运行数据的路径会抛出异常。
 
-正常结束的运行还会上传 `subject-configs.json`，其中以动物的 ID 为键，记录每只动物下一次运行的起点，内容与写回 cogmote 的相同。它只用于存档，CogMatrix 不解释其中的内容。
+正常结束的运行还会上传 `subject-configs.json`，其中以动物的 ID 为键，记录每只动物下一次运行的起点，内容与保存到输入文件的相同。它只用于存档，CogMatrix 不解释其中的内容。
 
 ## 运行崩溃怎么办？
 
@@ -37,13 +39,13 @@ uv run python -m mxbiflow.cogsoma upload             # the runs CogMatrix does n
 uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lacks of one
 ```
 
-如果设备断电，或者进程被强制结束，则什么都来不及发送，CogMatrix 会一直显示 session 正在运行。上面的命令也会列出这样的运行。用它处理其中一个时，它以 `aborted` 结束 session，并输出数据所在的位置。这个命令与实验之间只共用运行的记录，它保存在 `.mxbiflow/state/cogmatrix/` 下。
+断电时若没有保存结束时间，补传停止，保留 `.mxbiflow/state/cogmatrix/` 下的原记录。
 
 ## 启动的条件
 
-启用记录时，运行需要有效授权、本地设备身份与服务地址，还需要实验代码的 git 版本。
+启用记录时，运行需要本地设备身份与服务地址，还需要实验代码的 git 版本。
 
-运行和补传进程都要设置 `COGMATRIX_ENDPOINT`、`COGMATRIX_DEVICE_CLIENT_ID`、`COGMATRIX_DEVICE_KEY_ID` 和 `COGMATRIX_DEVICE_KEY_FILE`。密钥文件使用绝对路径，存放仅服务账号可读的设备 App Ed25519 私钥。补传固定原目标、App ID、session ID 和实验授权，更换目标或 App 会拒绝补传。
+运行和补传进程都要设置 `COGMATRIX_ENDPOINT`、`COGMATRIX_DEVICE_CLIENT_ID`、`COGMATRIX_DEVICE_KEY_ID` 和 `COGMATRIX_DEVICE_KEY_FILE`。密钥文件使用绝对路径，存放仅服务账号可读的设备 App Ed25519 私钥。补传固定原目标、App ID、session ID 和时间，更换目标或 App 会拒绝补传。
 
 ## 摄像头录像
 

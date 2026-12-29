@@ -87,6 +87,7 @@ class TrialPublisherTests(unittest.TestCase):
         publisher, device_status, broadcast = make_publisher()
 
         publisher.publish({"result": "correct"}, correct=True)
+        self.assertEqual(len(published(broadcast, BROADCAST_NAME)), 1)
         publisher.publish({"result": "incorrect"}, correct=False)
         publisher.publish(
             {"result": "aborted"},
@@ -98,6 +99,7 @@ class TrialPublisherTests(unittest.TestCase):
         self.assertEqual(
             patches[0],
             {
+                "timeout": 100,
                 "state": "running",
                 "pid": os.getpid(),
                 "subject": "animal-1",
@@ -106,7 +108,8 @@ class TrialPublisherTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            patches[3], {"subject": None, "task": None, "started_at": None}
+            patches[3],
+            {"timeout": 100, "subject": None, "task": None, "started_at": None},
         )
 
         event = published(broadcast, BROADCAST_NAME)[0]
@@ -183,6 +186,7 @@ class TrialPublisherTests(unittest.TestCase):
         publisher.close()
         publisher.close()
 
+        broadcast.publish.assert_not_called()
         device_status.patch.assert_called_once()
         device_status.close.assert_called_once_with()
         self.assertEqual(broadcast.remove.call_count, 2)

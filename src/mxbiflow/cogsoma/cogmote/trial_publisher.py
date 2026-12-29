@@ -1,15 +1,12 @@
 """Live trial status and trial broadcasts through cogmoteGO.
 
 Scenes call ``mxbiflow.core.MXBIFlow.publish_trial`` once per finished
-trial. Requests run on a background thread, so a slow or missing cogmoteGO
-never stalls the game loop; failures are logged and dropped.
+trial. Sends finish inline and transport failures are logged and dropped.
 """
 
 import json
 import os
 from collections.abc import Callable, Mapping
-from queue import SimpleQueue
-from threading import Thread
 
 from pydantic import BaseModel
 from pymotego import Broadcast, DeviceStatus, StatusPatch
@@ -24,10 +21,6 @@ from .trial_event import SchemaHint, TrialEvent, schema_hint
 BROADCAST_NAME = "trials"
 #: Companion broadcast whose latest event is the schema hint for cogmote's table.
 HINT_BROADCAST_NAME = f"{BROADCAST_NAME}.schema"
-
-_CLOSE_TIMEOUT_S = 5.0
-
-type _Job = Callable[[], object]
 
 
 def clear_trials(broadcast: Broadcast | None = None) -> None:
@@ -65,11 +58,8 @@ class TrialPublisher:
         )
         self._broadcast = broadcast if broadcast is not None else Broadcast()
         self._hint: SchemaHint | None = None
-        self._jobs: SimpleQueue[_Job | None] = SimpleQueue()
-        self._failing = False
         self._closed = False
-        self._thread = Thread(target=self._run, name="trial-publisher", daemon=True)
-        self._thread.start()
+        self._failing = False
 
     def publish(
         self,
@@ -77,7 +67,7 @@ class TrialPublisher:
         *,
         correct: bool | None,
     ) -> None:
-        """Queue the status patch and broadcast for the current animal's trial.
+        """Send the status patch and broadcast for the current animal's trial.
 
         ``correct`` is ``None`` for trials that do not count toward accuracy,
         such as aborted ones. A record model also gives the table its schema hint, published again whenever
@@ -118,7 +108,7 @@ class TrialPublisher:
             "task": stage_label(stage.stage_name, level),
             "started_at": self._session.start_at,
         }
-        self._jobs.put(lambda: self._device_status.patch(**status))
+        self._send(lambda: self._device_status.patch(timeout=100, **status))
 
     def _send_changed_hint(self, record: BaseModel | Mapping[str, object]) -> None:
         hint = schema_hint(type(record) if isinstance(record, BaseModel) else None)
@@ -126,13 +116,13 @@ class TrialPublisher:
             return
         self._hint = hint
         body = hint.model_dump_json(exclude_none=True)
-        self._jobs.put(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, body))
+        self._send(lambda: self._broadcast.publish(HINT_BROADCAST_NAME, body))
 
     def _send_event(self, event: str) -> None:
-        self._jobs.put(lambda: self._broadcast.publish(BROADCAST_NAME, event))
+        self._send(lambda: self._broadcast.publish(BROADCAST_NAME, event))
 
     def close(self) -> None:
-        """Clear the trial fields, flush queued requests and release connections; a
+        """Clear the trial fields, release connections; a
         second call does nothing.
 
         The state stays as it is:
@@ -142,29 +132,23 @@ class TrialPublisher:
         if self._closed:
             return
         self._closed = True
-        self._jobs.put(
-            lambda: self._device_status.patch(subject=None, task=None, started_at=None)
-        )
-        self._jobs.put(lambda: clear_trials(self._broadcast))
-        self._jobs.put(None)
-        self._thread.join(_CLOSE_TIMEOUT_S)
-        if self._thread.is_alive():
-            logger.warning(
-                "trial publisher did not finish within %ss", _CLOSE_TIMEOUT_S
+        self._send(
+            lambda: self._device_status.patch(
+                timeout=100, subject=None, task=None, started_at=None
             )
-            return
+        )
+        self._send(lambda: clear_trials(self._broadcast))
         self._device_status.close()
         self._broadcast.close()
 
-    def _run(self) -> None:
-        while (job := self._jobs.get()) is not None:
-            try:
-                job()
-            except Exception:  # noqa: BLE001 - cogmoteGO may be absent
-                if not self._failing:
-                    logger.warning("failed to publish trial status", exc_info=True)
-                self._failing = True
-            else:
-                if self._failing:
-                    logger.info("trial status publishing recovered")
-                self._failing = False
+    def _send(self, job: Callable[[], object]) -> None:
+        try:
+            job()
+        except Exception:  # noqa: BLE001 - optional service
+            if not self._failing:
+                logger.warning("failed to publish trial status", exc_info=True)
+            self._failing = True
+        else:
+            if self._failing:
+                logger.info("trial status publishing recovered")
+            self._failing = False

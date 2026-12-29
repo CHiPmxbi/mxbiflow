@@ -61,7 +61,10 @@ def export_camera_video(
 
 def end_session(cogmatrix_session: PendingSession, progress: Progress) -> None:
     progress.start(END_SESSION)
-    cogmatrix_session.end_session()
+    ended_at = cogmatrix_session.record.ended_at
+    if ended_at is None:
+        raise RuntimeError("session has no saved end time")
+    cogmatrix_session.end_session(ended_at)
     progress.done(END_SESSION, url=cogmatrix_session.url)
 
 
