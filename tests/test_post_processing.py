@@ -23,6 +23,7 @@ from mxbiflow.models.trial import TrialMark
 
 def _summary(animals: list[AnimalSummary]) -> SessionSummary:
     return SessionSummary(
+        experiment="TestTask",
         session_id=3,
         started_at=None,
         ended_at=None,
@@ -40,6 +41,7 @@ class SummarizeTests(unittest.TestCase):
         start_at = datetime(2026, 8, 3, 9, 0, tzinfo=UTC)
         end_at = datetime(2026, 8, 3, 9, 2, tzinfo=UTC)
         session = Mock()
+        session.experiment = "TestTask"
         session.session_id = 3
         session.start_at = start_at
         session.end_at = end_at
@@ -47,6 +49,7 @@ class SummarizeTests(unittest.TestCase):
 
         summary = summarize(session, [])
 
+        self.assertEqual(summary.experiment, "TestTask")
         self.assertEqual(summary.session_id, 3)
         self.assertEqual(summary.duration_seconds, 120)
         self.assertEqual(summary.animals, [])

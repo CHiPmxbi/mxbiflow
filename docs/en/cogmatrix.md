@@ -6,7 +6,9 @@ Set `cogmatrix.repository_id` when recording. The session keeps its explicit rep
 
 Registration must be confirmed before readiness. A lost response requires reconciliation and abort under the same session ID. An outage after readiness leaves files for retry against that original session.
 
-After the run, `cogmatrix.finish(files, video)` ends the session and uploads the files `main` lists, then the camera recording.
+The author sets `experiment` once at startup, for example `run_experiment(scenes, parse_flags(), experiment="TouchTraining")`. With a custom loop, pass the same keyword to `init_gameloop`. The snapshot and run summary keep this name across stages.
+
+Call `matrix.upload([path])` during play for finalized files. It returns false on transfer failure and keeps the failed paths for retry. After play, `matrix.end()` records the real end and sends it independently of transfers. Zero files are valid. Use `matrix.finish(files, video)` for result and camera transfers. Each file is verified independently. A conflicting file cannot overwrite an existing one or prevent unrelated uploads.
 
 `files` are paths relative to the data directory, which the session gives:
 
@@ -22,11 +24,9 @@ CogMatrix that allows paths as data asset names. What is not
 listed stays on the rig. A listed path that does not exist, such as of a stage an
 animal did not play, is skipped and logged. A path outside this run's data raises.
 
-A run that crashed uploads nothing and ends its session as `aborted`. The crash report
-says where the data is on the rig, with the camera recording in `camera/`. CogMatrix
-shows such a session as still waiting for data.
+An aborted session retains earlier uploads. Ending a run never seals its files.
 
-A completed run also uploads where each subject's next run starts, as saved
+The default result upload includes where each subject's next run starts, as saved
 in the input file, in `subject-configs.json`, one object keyed by subject ID, for the
 record; CogMatrix does not interpret it.
 
@@ -40,11 +40,12 @@ notification with the reason. No later run touches it: find the cause first, the
 it by hand in the experiment's directory on the rig:
 
 ```bash
-uv run python -m mxbiflow.cogsoma upload             # the runs CogMatrix does not have completely, and why
-uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lacks of one
+uv run python -m mxbiflow.cogsoma upload             # retained sessions and outstanding work
+uv run python -m mxbiflow.cogsoma upload 20261216-7  # retry pending work
+uv run python -m mxbiflow.cogsoma upload 20261216-7 20261216/7/late.csv  # append a file
 ```
 
-After power loss without a saved end time, upload stops and retains the record under `.mxbiflow/state/cogmatrix/`.
+After a power loss, keep the record under `.mxbiflow/state/cogmatrix/`. Files can still be appended to a confirmed session without inventing an end time.
 
 Git metadata is optional. The framework asks the SDK once at startup for the experiment checkout’s sanitized source URL, revision and dirty flag. Without Git the session omits `code`.
 

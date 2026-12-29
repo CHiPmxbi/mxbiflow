@@ -5,6 +5,8 @@ The end of a run (``.service``) and ``.upload_command`` do the same steps.
 done; this module adds the camera recording and the progress.
 """
 
+from pathlib import Path
+
 from cogmatrix.pending_session import PendingSession
 
 from ...infra.progress import Progress, Step
@@ -17,30 +19,39 @@ UPLOAD_RESULTS = Step("upload_results", "Upload the results")
 UPLOAD_VIDEO = Step("upload_recording", "Upload the camera recording")
 
 
+def queue_files(pending: PendingSession, files: dict[str, Path]) -> None:
+    for name, path in files.items():
+        if name in pending.record.files and pending.record.files[name] != path:
+            raise ValueError(f"another file is pending for {name}")
+    pending.record.files.update(files)
+    pending.save()
+
+
 def complete(
     cogmatrix_session: PendingSession, session_data: SessionData, progress: Progress
 ) -> None:
-    """Give CogMatrix everything it lacks of a session that was played to its end.
-
-    The results come before the recording, which takes longer. Raises what stopped it,
-    with the record saved up to there.
-    """
-    cogmatrix_session.create_session()
-    end_session(cogmatrix_session, progress)
-    upload_results(cogmatrix_session, progress)
-    upload_video(cogmatrix_session, session_data, progress)
-    cogmatrix_session.close()
-    cogmatrix_session.forget()
+    """Attempt remaining files even when the previous end request failed."""
+    if _results(cogmatrix_session):
+        with progress.step(UPLOAD_RESULTS):
+            upload_results(cogmatrix_session, progress)
+    if session_data.camera_video is not None:
+        with progress.step(UPLOAD_VIDEO):
+            upload_video(cogmatrix_session, session_data, progress)
+    errors = [
+        s.reason
+        for s in progress.steps
+        if s.state == "failed" and s.step in (END_SESSION, UPLOAD_RESULTS, UPLOAD_VIDEO)
+    ]
+    if errors:
+        raise RuntimeError("; ".join(str(reason) for reason in errors))
+    cogmatrix_session.record.error = None
+    cogmatrix_session.save()
 
 
 def complete_aborted(cogmatrix_session: PendingSession, progress: Progress) -> None:
-    """End the session and upload nothing.
-
-    Its list of files stays open.
-    """
-    cogmatrix_session.create_session()
+    if not cogmatrix_session.record.created:
+        cogmatrix_session.create_session()
     end_session(cogmatrix_session, progress)
-    cogmatrix_session.forget()
 
 
 def export_camera_video(
@@ -60,7 +71,6 @@ def export_camera_video(
 
 
 def end_session(cogmatrix_session: PendingSession, progress: Progress) -> None:
-    progress.start(END_SESSION)
     ended_at = cogmatrix_session.record.ended_at
     if ended_at is None:
         raise RuntimeError("session has no saved end time")
@@ -68,9 +78,18 @@ def end_session(cogmatrix_session: PendingSession, progress: Progress) -> None:
     progress.done(END_SESSION, url=cogmatrix_session.url)
 
 
+def _results(pending: PendingSession) -> dict[str, Path]:
+    # The SDK saves every attempted path, including exported camera files.
+    return {
+        name: path
+        for name, path in pending.record.files.items()
+        if path.parent != pending.directory / "camera"
+    }
+
+
 def upload_results(cogmatrix_session: PendingSession, progress: Progress) -> None:
     """Upload the files the experiment listed."""
-    files = cogmatrix_session.record.files
+    files = _results(cogmatrix_session)
     progress.start(UPLOAD_RESULTS, total=len(files))
     cogmatrix_session.upload(files)
     progress.advance(UPLOAD_RESULTS, len(files))
@@ -90,10 +109,26 @@ def upload_video(
     progress.start(
         UPLOAD_VIDEO, total=sum(f.stat().st_size for f in exports), in_bytes=True
     )
-    cogmatrix_session.upload(
-        {f"camera-{f.name}": f for f in exports},
-        on_progress=lambda sent: progress.advance(UPLOAD_VIDEO, sent),
-    )
+    files = {f"camera-{path.name}": path for path in exports}
+    missing = [
+        name
+        for name, path in cogmatrix_session.record.files.items()
+        if path.parent == cogmatrix_session.directory / "camera" and name not in files
+    ]
+    queue_files(cogmatrix_session, files)
+    try:
+        cogmatrix_session.upload(
+            files, on_progress=lambda sent: progress.advance(UPLOAD_VIDEO, sent)
+        )
+    finally:
+        # Only the SDK acknowledges individual files. Keep every unconfirmed export.
+        for name, path in files.items():
+            if name not in cogmatrix_session.record.files:
+                path.unlink(missing_ok=True)
+    if missing:
+        raise ExportError(f"missing camera exports: {', '.join(missing)}")
     for segment in session_data.camera_video.segments:
         segment.unlink(missing_ok=True)
+    session_data.camera_video = None
+    session_data.save(cogmatrix_session.directory)
     progress.done(UPLOAD_VIDEO)

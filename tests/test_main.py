@@ -106,6 +106,7 @@ class MainTests(unittest.TestCase):
             start_at=START,
             end_at=START + timedelta(seconds=5),
             note="",
+            experiment="task",
             session_id=7,
             data_root=self.data,
             data_path=SNAPSHOT.parent,
@@ -122,7 +123,6 @@ class MainTests(unittest.TestCase):
                 "run_rig_wizard": {"return_value": SavedLocally()},
                 "send_session_report": {"return_value": "https://mote/r/1"},
                 "build_session_report": {},
-                "experiment_name": {"return_value": "task"},
                 "CogmoteStatus": {},
                 "TrialPublisher": {},
                 "RemoteControl": {},
@@ -133,6 +133,7 @@ class MainTests(unittest.TestCase):
                 "notify": {},
                 "PendingSession": {},
                 "complete": {},
+                "queue_files": {},
                 "complete_aborted": {},
                 "export_camera_video": {},
                 "code_version": {"return_value": CODE},
@@ -327,6 +328,7 @@ class RemoteRunTests(MainTests):
         self.assertEqual(
             record,
             SessionRecord(
+                experiment="task",
                 endpoint="https://matrix.example/api/graphql",
                 repository_id=REPOSITORY,
                 subject_ids=(MIRA,),
@@ -342,12 +344,12 @@ class RemoteRunTests(MainTests):
             [
                 "send_report",
                 "end_session",
-                "upload_results",
+                "prepare_results",
             ],
         )
         configs = self.cogmatrix_session.directory / "subject-configs.json"
         self.assertEqual(
-            self.cogmatrix_session.save_end.call_args.args[2],
+            self.mocks["queue_files"].call_args.args[1],
             {
                 "session.json": self.data / SNAPSHOT,
                 "subject-configs.json": configs,
@@ -511,8 +513,8 @@ class RemoteRunTests(MainTests):
             self.cogmatrix_session, ANY, self.progress
         )
         self.assertEqual(
-            self.step_names()[-4:],
-            ["export_recording", "end_session", "upload_results", "upload_recording"],
+            self.step_names()[-3:],
+            ["end_session", "prepare_results", "export_recording"],
         )
 
 
@@ -844,6 +846,7 @@ class LocalCliTests(MainTests):
             self.scenes,
             SESSION.model_copy(update={"send_report": False}),
             HARDWARE,
+            experiment="Idle",
             config_path=self.config_file,
         )
         self.game.play.assert_called_once_with(
@@ -890,7 +893,9 @@ class LauncherTests(MainTests):
             patch.dict(os.environ, COGMOTE_MANAGED="1", NOTIFY_SOCKET="@test"),
             patch("mxbiflow.cogsoma.launch.init_gameloop", self.init_gameloop),
         ):
-            run_experiment(self.scenes, start.RunFlags(config=self.config_file))
+            run_experiment(
+                self.scenes, start.RunFlags(config=self.config_file), experiment="task"
+            )
 
     def test_same_file_controls_both_local_and_managed_runs(self) -> None:
         for managed in (False, True):
@@ -907,7 +912,9 @@ class LauncherTests(MainTests):
                 self.game.reset_mock()
                 self.remote_control.reset_mock()
                 launch.run_experiment(
-                    self.scenes, start.RunFlags(config=self.config_file)
+                    self.scenes,
+                    start.RunFlags(config=self.config_file),
+                    experiment="task",
                 )
                 self.remote_control.connect.assert_called_once()
                 self.game.play.assert_called_once_with(
@@ -974,6 +981,16 @@ class LauncherTests(MainTests):
         self.game.accept.assert_not_called()
         self.game.play.assert_not_called()
         self.mocks["notify_ready"].assert_not_called()
+
+    def test_camera_stop_failure_preserves_completed_session(self) -> None:
+        self.camera.stop.side_effect = RuntimeError("camera down")
+        self.run_request(
+            SESSION.model_copy(update={"record_video": True, "cogmatrix": MATRIX})
+        )
+        self.assert_ended(ExperimentSessionStatus.completed)
+        self.assert_failed("stop_recording", "camera down")
+        self.mocks["notify_ready"].assert_called_once()
+        self.mocks["notify_failed"].assert_not_called()
 
     def test_camera_failure_before_ready(self) -> None:
         self.camera.start.side_effect = CameraStartError("offline")

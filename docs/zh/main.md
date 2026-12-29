@@ -14,7 +14,7 @@ def main() -> None:
     setup_logging()
     scenes = SceneManager()
     # Register experiment scenes here. Idle is built in.
-    run_experiment(scenes, parse_flags())
+    run_experiment(scenes, parse_flags(), experiment="TouchTraining")
 
 
 if __name__ == "__main__":
@@ -41,17 +41,17 @@ if __name__ == "__main__":
 
 ## 运行结束
 
-`game.play()` 之后紧接着调用 `cogmote.finishing()`，cogmote 就会显示运行正在收尾。然后 `main` 依次结束它打开的各个服务，顺序由 `main` 决定，具体要做哪些事由服务自己负责：
+作者在入口声明非空的 `experiment`，一次运行跨阶段使用同一名称。
 
-- `cogmote.finish()` 先把每只动物下一次运行的起点保存到 cogmote。如果配置中开启了 `send_report`，再发送 session 报告。无论运行是怎样结束的（cogmote 的 Stop、设备上的 `q` 或 SIGTERM），都是如此。
-- `cogmatrix.finish(files, video)` 结束 session 并上传数据。
-
-建议先结束 cogmote，因为上传可能很久，这样动物的进度在上传之前就已经保存好了。每个调用在自己的步骤完成后返回，不需要确认。某个步骤失败，也不会影响后面的步骤。
+1. `game.play()` 正常完成时将进度保存到输入文件。
+2. 启用科研记录时，`matrix.end()` 先保存并尝试提交实际结束时间。请求失败时保留记录供补传。
+3. `controller.finishing()` 发布摘要。通过 `camera.stop_after_play()` 停止录像。
+4. `matrix.finish(files, video)` 逐项处理文件。未启用科研记录时，录像只导出到本地。最后由 `controller.finish()` 按配置发送报告。进程正常退出后由 GO 负责远程配置写回。
 
 这些步骤合在一起显示为一次收尾，所以 `main` 只创建一个 `Progress`，并把它传给打开的每个服务。从 `cogmote.finishing()` 开始，到 `Cogmote` 的 `with` 块结束为止，cogmote 会一直显示：
 
 - **运行摘要**：每只动物的 trial 数、正确率、时长和各阶段的等级，发布到 cogmoteGO 的 `run-summary` 广播；
-- **步骤**：所有服务的步骤，写在设备状态的 `steps` 里。这时状态是 `state: finishing`，结束后如果有步骤失败就变为 `failed`，否则变为 `idle`。
+- **步骤**：所有服务的步骤，写在设备状态的 `steps` 里。这时状态是 `state: finishing`，正常结束后变为 `idle`，传输失败在对应步骤中显示。
 
 如果用 `with FinishWindow(game, progress):` 包住这些 `finish` 调用，设备自己的屏幕上也会显示这些内容。`with` 块正常结束后，窗口再停留 15 秒。没有它，游戏结束后设备上不显示任何内容，步骤一完成，程序就退出。
 

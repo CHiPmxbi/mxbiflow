@@ -55,7 +55,7 @@ def _run(config_file: Path | None) -> None:
             return
         config_file = get_run_config_path()
 
-    run_experiment(scenes, RunFlags(config=config_file))
+    run_experiment(scenes, RunFlags(config=config_file), experiment="Idle")
 
 
 def main(argv: list[str] | None = None) -> None:

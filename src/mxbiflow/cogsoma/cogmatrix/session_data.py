@@ -13,7 +13,7 @@ SESSION_DATA = "mxbiflow.json"
 
 
 def get_cogmatrix_state_path() -> Path:
-    """One directory per session that CogMatrix does not have completely."""
+    """Durable session identities and outstanding transfers."""
     return get_internal_state_path() / "cogmatrix"
 
 

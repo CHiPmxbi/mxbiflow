@@ -3,7 +3,7 @@
 The device is ``running`` while the game loop plays. Once that quits, the run summary
 goes to the ``run-summary`` broadcast and the steps after the run (ending the CogMatrix
 session, uploads, the report) to the device status: ``state`` is ``finishing`` while
-they run, then ``failed`` when one failed, else ``idle``. The steps stay in the status
+they run, then ``failed`` when the run failed, else ``idle``. The steps stay in the status
 until the next run starts (``CogmoteStatus.show_running``). Transport failures are best effort. Explicit startup refusals still block play.
 """
 
@@ -101,7 +101,9 @@ class StatusReporter:
     def close(self) -> None:
         """Send the final state and release the connection."""
         steps = self._progress.steps
-        failed = any(step.state == "failed" for step in steps)
+        failed = any(
+            step.step.name == "run" and step.state == "failed" for step in steps
+        )
         self._send("failed" if failed else "idle", steps)
         self._device_status.close()
 

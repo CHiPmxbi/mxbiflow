@@ -144,7 +144,9 @@ def run_main(manager: SceneManager) -> None:
     def main() -> None:
         config = load_config(manager)
         assert isinstance(config, Configuration)
-        game = init_gameloop(manager, config.session, config.hardware)
+        game = init_gameloop(
+            manager, config.session, config.hardware, experiment="TestTask"
+        )
         with game:
             game.play()
         show_summary(game)
@@ -184,7 +186,11 @@ class SavedConfigurationTests(TemporaryHome):
             {**CONFIGURATION, "session": self.session}
         )
         game = init_gameloop(
-            manager, configuration.session, configuration.hardware, config_path=path
+            manager,
+            configuration.session,
+            configuration.hardware,
+            experiment="TestTask",
+            config_path=path,
         )
         self.addCleanup(pygame.display.quit)
         with game:
@@ -232,6 +238,7 @@ class SavedConfigurationTests(TemporaryHome):
             [s["state"]["entry"] for s in snapshots], ["a/main.py", "b/main.py"]
         )
         for snapshot in snapshots:
+            self.assertEqual(snapshot["state"]["experiment"], "TestTask")
             self.assertEqual(
                 snapshot["config"]["subjects"][0]["config"]["progress"]["level"], 1
             )
@@ -273,7 +280,9 @@ class SavedConfigurationTests(TemporaryHome):
                 ),
                 patch.object(launch, "show_summary") as summary,
             ):
-                launch.run_experiment(scenes, start.RunFlags(config=path))
+                launch.run_experiment(
+                    scenes, start.RunFlags(config=path), experiment="TestTask"
+                )
                 self.assertTrue(connect.called)
                 self.assertEqual(ready.call_count, int(managed))
                 reject.assert_not_called()
@@ -285,6 +294,47 @@ class SavedConfigurationTests(TemporaryHome):
                     2,
                 )
                 self.assertFalse(get_run_config_path().exists())
+
+    def test_recording_failure_keeps_normal_writeback_and_summary(self) -> None:
+        from mxbiflow.cogsoma import launch
+
+        path = get_run_config_path().with_name("camera.json")
+        self.write(path, {**self.session, "record_video": True})
+        scenes = SceneManager()
+        scenes.register({"idle": Idle, "train": Promote})
+        scenes.default_scene = "idle"
+        self.addCleanup(pygame.display.quit)
+        with (
+            patch.dict(os.environ, COGMOTE_MANAGED="1", NOTIFY_SOCKET="@test"),
+            patch.object(failures.Startup, "ready") as ready,
+            patch.object(failures.Startup, "reject") as reject,
+            patch("mxbiflow.cogsoma.camera.service.CameraRecording") as camera,
+            patch("mxbiflow.cogsoma.cogmote.service.CogmoteStatus") as status,
+            patch.object(
+                socket.socket, "connect", side_effect=ConnectionRefusedError("offline")
+            ),
+            patch.object(
+                socket.socket,
+                "connect_ex",
+                side_effect=ConnectionRefusedError("offline"),
+            ),
+        ):
+            camera.return_value.stop.side_effect = RuntimeError("recorder offline")
+            launch.run_experiment(
+                scenes, start.RunFlags(config=path), experiment="TwoChoice"
+            )
+            ready.assert_called_once()
+            reject.assert_not_called()
+            self.assertEqual(
+                status.return_value.publish_summary.call_args.args[0].experiment,
+                "TwoChoice",
+            )
+            self.assertEqual(
+                json.loads(path.read_bytes())["subjects"][0]["config"]["progress"][
+                    "level"
+                ],
+                2,
+            )
 
     def test_explicit_file_receives_progress_only_on_success(self) -> None:
         path = get_run_config_path().with_name("explicit.json")

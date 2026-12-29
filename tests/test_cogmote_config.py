@@ -116,14 +116,6 @@ class ConfigurationFileTests(unittest.TestCase):
             read_hardware()
         self.assertEqual(hardware_path().read_text(), original)
 
-    def test_report_name_comes_from_project(self) -> None:
-        from mxbiflow.cogsoma.cogmote.service import experiment_name
-
-        (self.path.parent / "pyproject.toml").write_text(
-            '[project]\nname = "trial-task"'
-        )
-        self.assertEqual(experiment_name(self.path.parent), "trial-task")
-
     def test_lock_and_exact_version(self) -> None:
         from hashlib import sha256
 

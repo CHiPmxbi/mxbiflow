@@ -38,6 +38,7 @@ def init_gameloop(
     session_config: SessionConfig,
     hardware: MXBIModel,
     *,
+    experiment: str,
     config_path: Path | None = None,
 ) -> Game:
     """
@@ -49,6 +50,8 @@ def init_gameloop(
         The scene manager instance to be used by the game.
     session_config : SessionConfig
         What the run does.
+    experiment : str
+        Stable name declared by the experiment author.
     hardware : MXBIModel
         The rig it runs on.
 
@@ -70,6 +73,7 @@ def init_gameloop(
     mxbi = build_mxbi(hardware)
     session = Session(
         session_config,
+        experiment=experiment,
         stages=stage_definitions(scene_manager, session_config),
         counter=SessionCounter(get_runtime_state_path()),
         data_root=get_data_dir_path(),

@@ -40,7 +40,7 @@
 
 **运行摘要。** 游戏循环结束后，`cogmote.finishing()` 向 `run-summary` 发布一个 `SessionSummary`，包括 session 编号、时长，以及每只动物的 trial 数、正确率和各阶段的等级。
 
-**步骤。** 状态显示为 `state: finishing`，并列出运行结束后的各个步骤，每个步骤是 `{name, label, state, done, total, unit, reason, url}`。其中 `state` 是 `waiting`、`running`、`done` 或 `failed`，上传时 `unit` 是 `bytes`。步骤来自 `main` 结束的每个服务，顺序与 `main` 中一致。`Cogmote` 的 `with` 块结束时，如果有步骤失败，状态变为 `failed`，否则变为 `idle`。这些步骤会一直保留到下一次运行开始。
+**步骤。** 状态显示为 `state: finishing`，并列出运行结束后的各个步骤，每个步骤是 `{name, label, state, done, total, unit, reason, url}`。其中 `state` 是 `waiting`、`running`、`done` 或 `failed`，上传时 `unit` 是 `bytes`。步骤来自 `main` 结束的每个服务，顺序与 `main` 中一致。`Cogmote` 的 `with` 块结束时，实验失败时状态变为 `failed`，正常结束则变为 `idle`。文件错误只标记在相应步骤上。这些步骤会一直保留到下一次运行开始。
 
 **进度写回** 框架只更新原文件。正常退出后，cogmoteGO 仅对绑定版本的启动执行远程写回。本地运行不写回远程。
 

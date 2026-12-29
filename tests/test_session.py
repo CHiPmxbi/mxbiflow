@@ -9,9 +9,10 @@ from unittest.mock import patch
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError, computed_field
-from sessions import session_of
+from sessions import FixedNumber, session_of
 from subjects import make_subject
 
+from mxbiflow.errors import RunRefused
 from mxbiflow.models.animal import Animal, StageSnapshot, StageState
 from mxbiflow.models.levels import Levels
 from mxbiflow.models.session import Session
@@ -61,6 +62,32 @@ def make_session(
 
 
 class SessionModelTests(unittest.TestCase):
+    def test_experiment_is_required_and_trimmed(self) -> None:
+        with self.assertRaises(RunRefused):
+            Session(
+                SessionConfig(),
+                experiment="  ",
+                stages={},
+                counter=FixedNumber(),
+                data_root=Path("unused"),
+            )
+        session = Session(
+            SessionConfig(),
+            experiment="  Two Choice  ",
+            stages={},
+            counter=FixedNumber(),
+            data_root=Path("unused"),
+        )
+        self.assertEqual(session.experiment, "Two Choice")
+
+    def test_experiment_is_fixed_across_scene_changes(self) -> None:
+        session = make_session()
+        session.set_current_scene("one")
+        session.set_current_scene("two")
+        self.assertEqual(session.experiment, "TestTask")
+        with self.assertRaises(ValidationError):
+            session.state.experiment = "renamed"
+
     def test_a_subject_requires_one_rfid_tag(self) -> None:
         for data in ({"name": "a"}, {"name": "a", "rfid_tag": ""}):
             with self.assertRaisesRegex(ValidationError, "rfid_tag"):

@@ -5,9 +5,12 @@ from pathlib import Path
 
 from ...models.session import Session
 from ...utils.logger import logger
+from .session_data import SessionData
 
 
-def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
+def files_by_asset(
+    session: Session | SessionData, paths: Sequence[Path]
+) -> dict[str, Path]:
     """The existing files among ``paths``, in the data root, by asset name.
 
     A directory stands for every file in it. The session already fixes the date and
@@ -37,7 +40,10 @@ def files_by_asset(session: Session, paths: Sequence[Path]) -> dict[str, Path]:
                 raise ValueError(f"asset outside the data directory: {file}")
             parts = file.relative_to(session.data_root).parts
             at = 0 if parts[:2] == run else 1
-            files["/".join(parts[:at] + parts[at + 2 :])] = file
+            name = "/".join(parts[:at] + parts[at + 2 :])
+            if name in files and files[name] != file:
+                raise ValueError(f"duplicate asset path: {name}")
+            files[name] = file
     if missing:
         logger.info("nothing to upload at %s", ", ".join(missing))
     return files

@@ -8,7 +8,9 @@
 
 ## 上传哪些内容
 
-运行结束后，`cogmatrix.finish(files, video)` 结束 session，先上传 `main` 列出的文件，再上传摄像头录像。
+作者在启动入口显式声明实验名，如 `run_experiment(scenes, parse_flags(), experiment="TouchTraining")`。自定义入口向 `init_gameloop` 传同名参数。快照和运行摘要中的名称跨阶段不变。
+
+运行中可以调用 `matrix.upload([path])` 发送已写完的文件。传输失败时返回 False，保留失败路径。运行后先调用 `matrix.end()` 记录并提交结束时间。实验可以没有文件。需要上传时调用 `matrix.finish(files, video)`。逐文件校验，同名冲突不覆盖，不阻止其他文件上传。
 
 `files` 是相对于数据目录的路径，可以从 session 取得：
 
@@ -22,11 +24,11 @@
 
 没有列出的文件留在设备上。列出的路径如果不存在，例如动物没有进行过的阶段，会被跳过并写进日志。不属于本次运行数据的路径会抛出异常。
 
-正常结束的运行还会上传 `subject-configs.json`，其中以动物的 ID 为键，记录每只动物下一次运行的起点，内容与保存到输入文件的相同。它只用于存档，CogMatrix 不解释其中的内容。
+默认结果中还包含 `subject-configs.json`，其中以动物的 ID 为键，记录每只动物下一次运行的起点，内容与保存到输入文件的相同。它只用于存档，CogMatrix 不解释其中的内容。
 
 ## 运行崩溃怎么办？
 
-崩溃的运行不上传任何内容，它的 session 以 `aborted` 结束。崩溃报告会写明数据在设备上的位置，摄像头录像在 `camera/` 中。CogMatrix 显示这个 session 仍在等待数据。
+中止后保留已上传文件。实验结束后仍可继续追加。
 
 ## 上传失败怎么办？
 
@@ -35,11 +37,12 @@
 如果最终还是失败，数据会留在设备上，设备的订阅者会收到一条说明原因的严重级别通知。之后的运行不会动这些数据。需要先找到原因，再到设备上的实验目录中手动上传：
 
 ```bash
-uv run python -m mxbiflow.cogsoma upload             # the runs CogMatrix does not have completely, and why
-uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lacks of one
+uv run python -m mxbiflow.cogsoma upload             # 已记录的实验及待传项
+uv run python -m mxbiflow.cogsoma upload 20261216-7  # 重试待传项
+uv run python -m mxbiflow.cogsoma upload 20261216-7 20261216/7/late.csv  # 追加文件
 ```
 
-断电时若没有保存结束时间，补传停止，保留 `.mxbiflow/state/cogmatrix/` 下的原记录。
+断电后保留 `.mxbiflow/state/cogmatrix/` 下的原记录。已确认创建的 Session 可继续追加文件，即使没有保存结束时间也不会据此猜测实验结束。
 
 ## 启动的条件
 

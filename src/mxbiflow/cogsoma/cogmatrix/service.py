@@ -7,8 +7,7 @@ session there; ``CogMatrix.finish`` ends it and uploads the files ``main`` lists
 the rig. What still fails after a few attempts is told to the device's subscribers, and
 the record stays for ``python -m mxbiflow.cogsoma upload`` (``.upload_command``).
 
-When the ``with`` block ends with an error the session ends as aborted: nothing is
-uploaded, and its list of files stays open.
+An error before the experiment ends aborts its session. Earlier files stay available.
 """
 
 import json
@@ -27,7 +26,7 @@ from cogmatrix.git import code_version
 from cogmatrix.pending_session import PendingSession, SessionRecord
 
 from ...core.path import get_base_path
-from ...infra.progress import Progress
+from ...infra.progress import Progress, Step
 from ...models.session import Session
 from ...models.session_config import CogMatrixConfig
 from ...utils.logger import logger
@@ -40,14 +39,16 @@ from .assets import files_by_asset
 from .session_data import SessionData, get_cogmatrix_state_path
 from .steps import (
     END_SESSION,
-    UPLOAD_RESULTS,
-    UPLOAD_VIDEO,
     complete,
     complete_aborted,
+    end_session,
     export_camera_video,
+    queue_files,
+    upload_results,
 )
 from .target import CogMatrixTarget, cogmatrix_target
 
+PREPARE_RESULTS = Step("prepare_results", "Prepare result files")
 SUBJECT_CONFIGS_ASSET = "subject-configs.json"
 """Where each subject's next run starts, by subject ID, for the record."""
 
@@ -56,8 +57,7 @@ class CogMatrix:
     """Records the run of ``session`` in CogMatrix; its steps after the run go into
     ``progress``.
 
-    A run that crashed uploads nothing: its session ends as aborted and its data stays
-    on the rig.
+    A crash aborts the session without discarding earlier uploads.
 
     Raises ``RunRefused`` when the run cannot be recorded, such as
     without a repository. CogMatrix itself may be out of reach.
@@ -74,6 +74,7 @@ class CogMatrix:
         self._session = session
         self._progress = progress
         self._finished = False
+        self._end_saved = False
         self._subject_ids = subject_ids(session.config)
         target = cogmatrix_target(config, self._subject_ids)
         try:
@@ -89,7 +90,6 @@ class CogMatrix:
             self._cogmatrix_session.create_session(attempts=1)
         except Exception as error:
             # Only a definitive rejection of the first PUT rules out creation.
-            # A rejection of uploader registration follows a successful PUT.
             pending = self._cogmatrix_session
             if (
                 isinstance(error, DeviceAPIError)
@@ -119,56 +119,74 @@ class CogMatrix:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        """End the session as aborted when the block ends with an error or without
-        ``finish``; the latter raises."""
+        """Abort only if the experiment has not ended."""
         if self._finished:
+            return
+        if self._end_saved:
+            self._cogmatrix_session.release()
             return
         self._abort()
         if error is None:
             raise RuntimeError(
-                "main opened CogMatrix but did not call cogmatrix.finish() after the "
-                "run: nothing was uploaded"
+                "main opened CogMatrix but did not call cogmatrix.finish() or cogmatrix.end()"
             )
 
-    def finish(self, files: Sequence[Path], video: CameraVideo | None = None) -> None:
-        """End the session and upload ``files``, then ``video``.
-
-        ``files`` are paths in the session's data directory, as
-        ``animal_data_path`` gives; a directory
-        stands for every file in it, and one that does not exist is skipped. A file
-        uploads under its path without the date and session number.
-
-        A request that fails for the network is tried again a few times. What fails
-        then stays on the rig, and the device's subscribers are told to run
-        ``python -m mxbiflow.cogsoma upload``. Raises ``ValueError`` for a path outside this run's
-        directories.
-        """
-        # On the rig first, so that the command can do whatever fails below.
+    def end(self) -> None:
+        """Save and send the experiment end before preparing any files."""
+        if self._end_saved:
+            return
         if self._session.end_at is None:
             raise RuntimeError("session has no actual end time")
-        assets = files_by_asset(self._session, files)
-        assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
-        # The video before the end: a session that ended has all it needs.
-        self._session_data.camera_video = video
-        self._session_data.save(self._cogmatrix_session.directory)
         self._cogmatrix_session.save_end(
-            self._session.end_at,
-            ExperimentSessionStatus.completed,
-            assets,
+            self._session.end_at, ExperimentSessionStatus.completed
         )
+        self._end_saved = True
+        with self._progress.step(END_SESSION):
+            end_session(self._cogmatrix_session, self._progress)
 
+    def upload(self, files: Sequence[Path]) -> bool:
+        """Send finalized files during play, keeping failures for retry."""
+        if self._finished:
+            raise RuntimeError("use the upload command after leaving the session")
+        pending = self._cogmatrix_session
+        try:
+            assets = files_by_asset(self._session, files)
+            if files and not assets:
+                raise ValueError("no finished files found")
+            queue_files(pending, assets)
+            upload_results(pending, Progress())
+        except Exception as error:  # noqa: BLE001 - file failures never abort play
+            pending.save_error(error)
+            logger.warning("files pending: %s", error)
+            return False
+        return True
+
+    def finish(
+        self, files: Sequence[Path] = (), video: CameraVideo | None = None
+    ) -> None:
+        """Persist progress and attempt independent transfers, including a zero-file run."""
+        if self._finished:
+            raise RuntimeError("session already released")
+        self.end()
+        pending = self._cogmatrix_session
         progress = self._progress
-        uploads = [END_SESSION, UPLOAD_RESULTS]
+        self._session_data.camera_video = video
+        if files:
+            with progress.step(PREPARE_RESULTS):
+                assets = files_by_asset(self._session, files)
+                if SUBJECT_CONFIGS_ASSET in assets:
+                    raise ValueError(f"reserved asset name: {SUBJECT_CONFIGS_ASSET}")
+                assets[SUBJECT_CONFIGS_ASSET] = self._write_subject_configs()
+                queue_files(pending, assets)
         if video is not None:
-            # The export needs no network, and MediaMTX deletes the segments after a
-            # while, so it does not wait for a successful upload.
             with progress.step(EXPORT_VIDEO):
-                export_camera_video(
-                    self._cogmatrix_session, self._session_data, progress
-                )
-            uploads.append(UPLOAD_VIDEO)
-        with progress.step(*uploads), self._kept_if_it_fails():
-            complete(self._cogmatrix_session, self._session_data, progress)
+                self._session_data.save(pending.directory)
+                export_camera_video(pending, self._session_data, progress)
+        try:
+            with self._kept_if_it_fails():
+                complete(pending, self._session_data, progress)
+        except Exception:  # noqa: BLE001 - already saved and reported
+            logger.warning("CogMatrix retry required", exc_info=True)
         self._finished = True
 
     def _abort(self) -> None:
@@ -243,6 +261,7 @@ def _create_pending_session(
     if session.start_at is None:
         raise RuntimeError("Session is not started")
     record = SessionRecord(
+        experiment=session.experiment,
         endpoint=target.url,
         subject_ids=target.subject_ids,
         repository_id=target.repository_id,
@@ -272,7 +291,7 @@ def _tell_not_uploaded(
     record = cogmatrix_session.record
     try:
         notify(
-            f"{record.title} is not complete in CogMatrix",
+            f"{record.title} has pending CogMatrix work",
             f"{record.error}\n\n"
             f"Its data stays on the device:\n"
             f"{session_data.places()}\n\n"

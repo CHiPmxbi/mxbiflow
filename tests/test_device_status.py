@@ -114,7 +114,7 @@ class StatusReporterTests(unittest.TestCase):
         self.reporter.close()
 
         sent = self.sent()
-        self.assertEqual([s["state"] for s in sent], ["finishing"] * 6 + ["failed"])
+        self.assertEqual([s["state"] for s in sent], ["finishing"] * 6 + ["idle"])
         self.assertEqual([s.get("pid") for s in sent], [os.getpid()] * 6 + [None])
         self.assertEqual(
             [s.model_dump(exclude_none=True) for s in sent[2]["steps"]],
@@ -133,6 +133,13 @@ class StatusReporterTests(unittest.TestCase):
         report = sent[-1]["steps"][1]
         self.assertEqual((report.state, report.reason), ("failed", "offline"))
         self.device_status.close.assert_called_once_with()
+
+    def test_run_failure_still_marks_the_device_failed(self) -> None:
+        run = Step("run", "Experiment")
+        self.progress.start(run)
+        self.progress.fail([run], "failed")
+        self.reporter.close()
+        self.assertEqual(self.sent()[-1]["state"], "failed")
 
     def test_all_done_ends_idle(self) -> None:
         self.progress.start(REPORT)

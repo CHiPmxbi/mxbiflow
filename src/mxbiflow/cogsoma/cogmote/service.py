@@ -5,17 +5,14 @@ running. ``main`` gives ``Cogmote.trial_publisher`` and
 ``Cogmote.remote_control`` to ``game.play()``: the first sends each trial to cogmote,
 the second takes cogmote's commands.
 ``Cogmote.started`` prepares the run for readiness; ``Cogmote.finish`` sends the report. When the ``with`` block ends the device shows
-idle, or failed when a step failed. When it ends with an error the device shows the run
+idle even when individual transfers need retry. When it ends with an error the device shows the run
 failed, and a crash is reported to the device's subscribers.
 """
 
 import logging
-import tomllib
-from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from ...core.path import get_base_path
 from ...errors import DeviceFailed, RunRefused
 from ...gameloop.game import Game
 from ...infra.post_processing import summarize
@@ -85,7 +82,7 @@ class Cogmote:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        """Show the device idle, or failed when a step failed; after an error, the run
+        """Show idle after normal play even if a transfer failed. After an error the run
         failed. A block that ends without an error but without ``finish`` raises."""
         self._disconnect()
         if error is None and not self._finished:
@@ -153,16 +150,11 @@ class Cogmote:
         self._finished = True
 
 
-def experiment_name(base_path: Path) -> str:
-    with (base_path / "pyproject.toml").open("rb") as project:
-        return str(tomllib.load(project)["project"]["name"])
-
-
 def send_report(game: Game, device_name: str) -> str:
     report = build_session_report(
         game.session,
         game.mxbiflow.trials,
-        experiment_name(get_base_path()),
+        game.session.experiment,
         device_name=device_name,
     )
     return send_session_report(report)

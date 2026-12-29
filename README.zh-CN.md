@@ -58,7 +58,7 @@ def main() -> None:
     scenes = SceneManager()
     scenes.register([Touch])
 
-    run_experiment(scenes, parse_flags())
+    run_experiment(scenes, parse_flags(), experiment="TouchTraining")
 
 
 if __name__ == "__main__":

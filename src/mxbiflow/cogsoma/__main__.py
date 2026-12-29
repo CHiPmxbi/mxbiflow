@@ -31,8 +31,8 @@ def schema() -> None:
 
 
 @app.command
-def upload(run: str | None = None, /) -> None:
-    """Upload a run whose upload to CogMatrix failed, or list those runs.
+def upload(run: str | None = None, /, *files: Path) -> None:
+    """Retry a saved run and optionally append paths relative to its data root.
 
     Run it on the rig, in the experiment's directory.
     """
@@ -43,7 +43,7 @@ def upload(run: str | None = None, /) -> None:
     if run is None:
         list_runs()
     else:
-        upload_run(run)
+        upload_run(run, files)
 
 
 @app.default
@@ -57,7 +57,7 @@ def run(flags: RunFlags = NO_FLAGS) -> None:
 
 def _run(flags: RunFlags) -> None:
     scenes = SceneManager()
-    run_experiment(scenes, flags)
+    run_experiment(scenes, flags, experiment="Idle")
 
 
 def main(argv: list[str] | None = None) -> None:

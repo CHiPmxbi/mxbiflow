@@ -60,8 +60,7 @@ CODE = CodeVersion(
 class FakeCogMatrix:
     """App B's token, CogMatrix's REST API for devices and the storage, behind HTTPX.
 
-    ``calls`` lists the requests for a session: ``create``, ``files``, ``end`` and
-    ``close``. ``uploads`` lists every file that arrived.
+    ``calls`` lists the create, file and end requests for a session. ``uploads`` lists every file that arrived.
 
     ``fail`` names the requests the network drops once, ``offline`` drops all to
     CogMatrix. ``refuse`` names the requests CogMatrix refuses. ``upload`` in either
@@ -335,17 +334,64 @@ class CogMatrixTests(unittest.TestCase):
             if name == "files"
         ]
 
-    def test_records_a_run_and_forgets_it(self) -> None:
+    def test_end_without_any_upload_requires_no_finish(self) -> None:
+        session, matrix = self.start()
+        with matrix:
+            session.end()
+            matrix.end()
+        self.assertEqual(self.names(), ["create", "end"])
+        self.assertTrue(self.record().ended)
+        self.assertFalse(self.record().files)
+
+    def test_zero_files_then_append_after_restart(self) -> None:
+        session, matrix = self.start()
+        session.end()
+        matrix.finish()
+        self.assertEqual(self.names(), ["create", "end"])
+        record = self.record()
+        self.assertTrue(record.ended)
+        late = session.data_path / "late.txt"
+        (session.data_root / late).write_bytes(b"later")
+        [directory] = self.state.iterdir()
+        with redirect_stdout(io.StringIO()):
+            from mxbiflow.cogsoma.__main__ import main
+
+            with patch("mxbiflow.cogsoma.__main__.set_base_path"):
+                main(["upload", directory.name, str(late)])
+        self.assertEqual(self.names(), ["create", "end", "files"])
+        self.assertEqual(self.fake.uploads, [{"name": "late.txt", "content": b"later"}])
+        self.assertEqual(self.fake.session_ids, {str(record.session_id)})
+        self.assertFalse(self.record().files)
+
+    def test_live_files_are_independent_of_end(self) -> None:
+        session, matrix = self.start()
+        early = session.data_path / "early.txt"
+        (session.data_root / early).write_bytes(b"early")
+        self.fake.refuse = {"upload"}
+        self.assertFalse(matrix.upload([early]))
+        self.assertIsNone(self.record().ended_at)
+        self.fake.refuse.clear()
+        self.assertTrue(matrix.upload([early]))
+        self.assertNotIn("end", self.names())
+        session.end()
+        matrix.finish()
+        self.assertTrue(self.record().ended)
+        self.assertFalse(self.record().files)
+        self.assertEqual(len(self.fake.uploads), 1)
+        self.assertEqual(self.names()[-1], "end")
+
+    def test_records_a_run_and_keeps_its_identity(self) -> None:
         session = self.run_session()
 
-        self.assertEqual(self.names(), ["create", "files", "end", "files", "close"])
+        self.assertEqual(self.names(), ["create", "end", "files"])
         create = self.fake.calls[0][1]
+        self.assertEqual(create["experiment"], "TestTask")
         self.assertEqual(create["repositoryId"], str(UUID(int=6)))
         self.assertNotIn("endedAt", create)
         assert session.start_at is not None and session.end_at is not None
         for moment, stamp in (
             (session.start_at, create["startedAt"]),
-            (session.end_at, self.fake.calls[2][1]["endedAt"]),
+            (session.end_at, self.fake.calls[1][1]["endedAt"]),
         ):
             self.assertEqual(
                 datetime.fromisoformat(stamp),
@@ -358,13 +404,13 @@ class CogMatrixTests(unittest.TestCase):
         self.assertNotIn("operator", create)
         self.assertEqual(create["code"]["revision"], CODE.revision)
         self.assertEqual(create["title"], TITLE)
-        self.assertEqual(self.fake.calls[2][1]["status"], "completed")
-        self.assertNotIn("repositoryId", self.fake.calls[3][1])
+        self.assertEqual(self.fake.calls[1][1]["status"], "completed")
+        self.assertNotIn("repositoryId", self.fake.calls[2][1])
         files = ["animal-1/s/result.jsonl", "session.json", "subject-configs.json"]
-        self.assertEqual(self.declared(), [[], files])
+        self.assertEqual(self.declared(), [files])
         self.assertEqual([u["name"] for u in self.fake.uploads], files)
         self.assertEqual(len(self.fake.session_ids), 1)
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_distinct_sessions_can_record_to_two_repositories(self) -> None:
         for number in (6, 7):
@@ -426,7 +472,7 @@ class CogMatrixTests(unittest.TestCase):
         version.assert_called_once_with(self.root)
         self.assertNotIn("code", self.fake.calls[0][1])
         self.assertEqual(self.names().count("create"), 1)
-        self.assertEqual(self.names()[-1], "close")
+        self.assertNotIn("close", self.names())
 
     def test_no_git_omits_code(self) -> None:
         with patch(
@@ -437,10 +483,10 @@ class CogMatrixTests(unittest.TestCase):
         version.assert_called_once_with(self.root)
         self.assertNotIn("code", self.fake.calls[0][1])
 
-    def test_registers_as_uploader_when_the_run_starts(self) -> None:
+    def test_no_empty_uploader_registration(self) -> None:
         self.start()
 
-        self.assertEqual(self.names(), ["create", "files"])
+        self.assertEqual(self.names(), ["create"])
 
     def test_the_requests_are_logged_as_far_as_mxbiflow_logs(self) -> None:
         requests = logging.getLogger("cogmatrix")
@@ -461,7 +507,7 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.offline = False
         self.upload()
         self.assertEqual(self.fake.session_ids, {str(original.session_id)})
-        self.assertEqual(self.names(), ["create", "files", "end"])
+        self.assertEqual(self.names(), ["create", "end"])
         self.assertEqual(self.fake.calls[-1][1]["status"], "aborted")
         self.assertFalse(self.fake.uploads)
 
@@ -490,12 +536,12 @@ class CogMatrixTests(unittest.TestCase):
         self.assertIn(f"{directory.name}  {TITLE}: {record.error}", self.listed())
 
         self.fake.offline = False
-        self.assertIn("CogMatrix has run", self.upload())
+        self.assertIn("No pending transfers", self.upload())
 
-        self.assertEqual(self.names(), ["create", "files", "end", "files", "close"])
+        self.assertEqual(self.names(), ["create", "end", "files"])
         self.assertEqual(len(self.fake.uploads), 3)
-        self.assertEqual(list(self.state.iterdir()), [])
-        self.assertIn("has every run", self.listed())
+        self.assertTrue(list(self.state.iterdir()))
+        self.assertIn("no pending transfers", self.listed())
 
     def test_initial_403_refuses_once_without_pending_upload(self) -> None:
         self.fake.reject_device = True
@@ -507,29 +553,59 @@ class CogMatrixTests(unittest.TestCase):
         self.assertEqual(list(self.state.iterdir()), [])
         self.notify.assert_not_called()
 
-    def test_403_after_creation_preserves_original_abort(self) -> None:
+    def test_end_is_sent_before_preparation_and_export(self) -> None:
+        def prepare() -> Path:
+            self.assertEqual(self.names(), ["create", "end"])
+            raise OSError("no space")
+
+        with patch.object(
+            CogMatrix, "_write_subject_configs", side_effect=prepare
+        ) as save:
+            self.run_session(self.camera_video())
+        save.assert_called_once()
+        self.assertEqual(self.steps.steps[1].reason, "no space")
+        self.assertTrue(self.record().ended)
+        self.assertEqual(self.exports, 1)
+        self.assertEqual(self.fake.calls[1][1]["status"], "completed")
+
+    def test_offline_end_attempt_precedes_video_export_and_retries(self) -> None:
+        self.fake.offline = False
+        attempts = []
         original = self.fake.session
 
-        def reject_files(name: str, body: dict[str, Any]) -> httpx.Response:
-            if name == "files":
-                return httpx.Response(
-                    403, json={"code": "FORBIDDEN", "message": "Device disabled"}
-                )
+        def fail_end(name: str, body: dict[str, Any]) -> httpx.Response:
+            if name == "end":
+                attempts.append("end")
+                raise httpx.ConnectError("offline")
             return original(name, body)
 
+        def export(video: CameraVideo, directory: Path) -> Iterator[int]:
+            attempts.append("export")
+            yield from self.export(video, directory)
+
         with (
-            patch.object(self.fake, "session", side_effect=reject_files),
-            self.assertRaises(RunRefused),
+            patch.object(self.fake, "session", side_effect=fail_end),
+            patch("mxbiflow.cogsoma.camera.service.export_video", side_effect=export),
         ):
-            self.start()
-        record = self.record()
-        self.assertTrue(record.created)
-        self.assertEqual(record.status.value, "aborted")
-        self.assertEqual(self.names(), ["create"])
+            self.run_session(self.camera_video())
+        self.assertEqual(attempts[0], "end")
+        self.assertEqual(attempts[-1], "export")
+        self.assertEqual(len(self.fake.uploads), 5)
+        self.assertFalse(self.record().ended)
         self.upload()
-        self.assertEqual(self.names(), ["create", "files", "end"])
-        self.assertEqual(self.fake.session_ids, {str(record.session_id)})
-        self.assertFalse(self.fake.uploads)
+        self.assertTrue(self.record().ended)
+        self.assertEqual(len(self.fake.uploads), 5)
+
+    def test_end_refusal_does_not_block_independent_files(self) -> None:
+        self.fake.refuse = {"end"}
+        self.run_session()
+        self.assertEqual(len(self.fake.uploads), 3)
+        self.assertFalse(self.record().ended)
+        self.assertFalse(self.record().files)
+        self.fake.refuse.clear()
+        self.upload()
+        self.assertEqual(self.names()[-1], "end")
+        self.assertEqual(len(self.fake.uploads), 3)
 
     def test_disabled_device_after_start_keeps_pending_data(self) -> None:
         self.run_session(offline_after_start=True)
@@ -560,7 +636,7 @@ class CogMatrixTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 self.upload()
-            self.assertEqual(self.names(), ["create", "files"])
+            self.assertEqual(self.names(), ["create"])
             self.assertEqual(self.record().session_id, original.session_id)
         self.upload()
         self.assertEqual(self.fake.calls[0][1]["repositoryId"], str(UUID(int=6)))
@@ -576,17 +652,17 @@ class CogMatrixTests(unittest.TestCase):
 
         self.start(number=1)
 
-        self.assertEqual(self.names(), ["create", "files"])
+        self.assertEqual(self.names(), ["create"])
         self.assertEqual((before / "record.json").read_bytes(), kept)
 
     def test_a_dropped_request_is_tried_again(self) -> None:
         self.fake.fail = {"end", "upload"}
         self.run_session()
 
-        self.assertEqual([s.state for s in self.steps.steps[:2]], ["done", "done"])
+        self.assertEqual([s.state for s in self.steps.steps[-2:]], ["done", "done"])
         self.assertEqual(len(self.fake.uploads), 3)
         self.notify.assert_not_called()
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_a_failed_notification_does_not_hide_the_failure(self) -> None:
         self.fake.refuse = {"end"}
@@ -621,37 +697,54 @@ class CogMatrixTests(unittest.TestCase):
         self.fake.refuse = {"upload"}
         self.run_session()
 
-        self.assertEqual(self.names(), ["create", "files", "end", "files"])
+        self.assertEqual(self.names(), ["create", "end", "files"])
         self.assertEqual(self.fake.uploads, [])
         [record_dir] = list(self.state.iterdir())
         self.fake.refuse = set()
 
         self.upload()
 
-        self.assertEqual(self.names()[4:], ["files", "close"], "end is not repeated")
+        self.assertEqual(self.names()[3:], ["files"], "end is not repeated")
         self.assertEqual(
             [u["name"] for u in self.fake.uploads],
             ["animal-1/s/result.jsonl", "session.json", "subject-configs.json"],
         )
-        self.assertFalse(record_dir.exists())
+        self.assertTrue(record_dir.exists())
 
-    def test_a_mismatch_keeps_the_run_and_its_camera_video(self) -> None:
+    def test_a_mismatch_keeps_only_the_failed_result(self) -> None:
         camera_video = self.camera_video()
         self.fake.mismatch = {"session.json"}
 
         self.run_session(camera_video)
 
         [record_dir] = list(self.state.iterdir())
-        self.assertTrue(camera_video.segments[0].is_file())
-        _, _, results, _ = self.steps.steps
+        self.assertFalse(camera_video.segments[0].exists())
+        self.assertEqual(len(self.fake.uploads), 4)
+        self.assertEqual(list(self.record().files), ["session.json"])
+        _, _, results, _ = self.steps.steps[-4:]
         self.assertEqual(results.state, "failed")
         self.assertIn("session.json", results.reason or "")
 
         self.fake.mismatch = set()  # someone invalidated the wrong asset
         self.upload()
 
-        self.assertFalse(record_dir.exists())
+        self.assertTrue(record_dir.exists())
         self.assertFalse(camera_video.segments[0].exists())
+
+    def test_only_failed_video_asset_is_retried(self) -> None:
+        video = self.camera_video()
+        name = "camera-2026-10-27_09-00-00-000000.vtt"
+        self.fake.mismatch = {name}
+        self.run_session(video)
+        self.assertEqual(list(self.record().files), [name])
+        self.assertTrue(self.record().ended)
+        self.assertTrue(video.segments[0].exists())
+        self.fake.mismatch.clear()
+        self.fake.calls.clear()
+        self.upload()
+        self.assertEqual(self.declared(), [[name]])
+        self.assertFalse(self.record().files)
+        self.assertFalse(video.segments[0].exists())
 
     def test_the_exports_are_uploaded_last_and_the_segments_deleted(self) -> None:
         camera_video = self.camera_video()
@@ -671,7 +764,7 @@ class CogMatrixTests(unittest.TestCase):
             ],
         )
         self.assertFalse(camera_video.segments[0].exists())
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_a_failed_export_keeps_the_segments(
         self,
@@ -681,7 +774,7 @@ class CogMatrixTests(unittest.TestCase):
 
         self.run_session(camera_video)
 
-        export, _, results, upload = self.steps.steps
+        _, _, export, results, upload = self.steps.steps
         self.assertEqual(results.state, "done")
         self.assertEqual(
             (export.state, export.reason),
@@ -697,7 +790,7 @@ class CogMatrixTests(unittest.TestCase):
 
         self.assertEqual(len(self.fake.uploads), 5)
         self.assertFalse(camera_video.segments[0].exists())
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_a_finished_export_is_not_repeated(self) -> None:
         camera_video = self.camera_video()
@@ -719,7 +812,7 @@ class CogMatrixTests(unittest.TestCase):
         self.upload()
 
         self.assertEqual(self.exports, 1)
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_a_camera_video_removed_by_retention_is_skipped(self) -> None:
         camera_video = self.camera_video()
@@ -727,7 +820,7 @@ class CogMatrixTests(unittest.TestCase):
 
         self.run_session(camera_video)
 
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
 
     def test_a_completed_run_uploads_the_configurations_it_wrote_back(
         self,
@@ -750,11 +843,10 @@ class CogMatrixTests(unittest.TestCase):
         with self.assertRaises(RuntimeError), cogmatrix:
             raise RuntimeError("crash")
 
-        # Its list stays open, so CogMatrix does not take the data as complete.
-        self.assertEqual(self.names(), ["create", "files", "end"])
-        self.assertEqual(self.fake.calls[2][1]["status"], "aborted")
+        self.assertEqual(self.names(), ["create", "end"])
+        self.assertEqual(self.fake.calls[1][1]["status"], "aborted")
         self.assertEqual(self.steps.steps[0].state, "done")
-        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertTrue(list(self.state.iterdir()))
         self.notify.assert_not_called()  # the crash report tells them
 
     def test_an_aborted_run_offline_ends_by_the_command(self) -> None:
@@ -767,13 +859,13 @@ class CogMatrixTests(unittest.TestCase):
 
         self.upload()
 
-        self.assertEqual(self.names(), ["create", "files", "end"])
-        self.assertEqual(self.fake.calls[2][1]["status"], "aborted")
+        self.assertEqual(self.names(), ["create", "end"])
+        self.assertEqual(self.fake.calls[1][1]["status"], "aborted")
 
     def test_finish_reports_each_step(self) -> None:
         self.run_session(self.camera_video())
 
-        export, end, results, upload = self.steps.steps
+        end, _, export, results, upload = self.steps.steps
         self.assertEqual(end.state, "done")
         self.assertEqual(
             end.url,
@@ -798,14 +890,15 @@ class CogMatrixTests(unittest.TestCase):
         self.assertEqual(self.steps.steps[-1].done, 1001)
         self.assertEqual(threads, {main_thread()})
 
-    def test_a_failed_upload_fails_the_steps_left(self) -> None:
+    def test_multiple_file_failures_do_not_change_the_session_end(self) -> None:
         self.fake.refuse = {"upload"}
 
         self.run_session(self.camera_video())
 
-        export, end, results, upload = self.steps.steps
+        end, _, export, results, upload = self.steps.steps
         self.assertEqual((end.state, export.state), ("done", "done"))
-        self.assertEqual((results.state, results.reason), ("failed", "upload refused"))
+        self.assertEqual(results.state, "failed")
+        self.assertIn("failed", (results.reason or "").lower())
         self.assertEqual(upload.state, "failed")
 
     def interrupted(self) -> Session:
@@ -813,6 +906,17 @@ class CogMatrixTests(unittest.TestCase):
         session, cogmatrix = self.start()
         self.die(cogmatrix)
         return session
+
+    def test_confirmed_session_can_append_without_inventing_an_end(self) -> None:
+        session = self.interrupted()
+        late = session.data_path / "late.txt"
+        (session.data_root / late).write_text("recovered")
+        [directory] = self.state.iterdir()
+        with redirect_stdout(io.StringIO()):
+            upload_run(directory.name, (late,))
+        self.assertEqual(self.names(), ["create", "files"])
+        self.assertIsNone(self.record().ended_at)
+        self.assertFalse(self.record().ended)
 
     def test_missing_end_time_never_uses_file_timestamps(self) -> None:
         session = self.interrupted()
@@ -822,7 +926,7 @@ class CogMatrixTests(unittest.TestCase):
         self.assertIn("no saved end time", self.listed())
         with self.assertRaisesRegex(SystemExit, "no saved end time"):
             self.upload()
-        self.assertEqual(self.names(), ["create", "files"])
+        self.assertEqual(self.names(), ["create"])
         self.assertEqual(self.fake.uploads, [])
         self.assertTrue(logger.path.is_file())
         self.assertIn("no saved end time", self.listed())
@@ -834,14 +938,14 @@ class CogMatrixTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "still running"):
             self.upload()
 
-        self.assertEqual(self.names(), ["create", "files"])
+        self.assertEqual(self.names(), ["create"])
 
     def test_the_command_says_why_it_failed(self) -> None:
         self.fake.refuse = {"upload"}
         self.run_session()
         self.fake.refuse = {"end", "upload"}
 
-        with self.assertRaisesRegex(SystemExit, "Not uploaded: upload refused"):
+        with self.assertRaisesRegex(SystemExit, "Not uploaded: .*failed"):
             self.upload()
         with self.assertRaisesRegex(SystemExit, "no run 20000101-1"):
             upload_run("20000101-1")
@@ -851,7 +955,8 @@ class CogMatrixTests(unittest.TestCase):
         [directory] = self.state.iterdir()
         path = directory / "record.json"
         data = json.loads(path.read_bytes())
-        self.assertEqual(data["format_version"], 3)
+        self.assertEqual(data["format_version"], 4)
+        data.pop("experiment")
         data.update(
             format_version=2,
             protocol_id=str(UUID(int=9)),
@@ -872,7 +977,7 @@ class CogMatrixTests(unittest.TestCase):
         self.upload()
         self.assertEqual(self.names().count("create"), 1)
         self.assertEqual(self.fake.session_ids, {data["session_id"]})
-        self.assertEqual(self.names()[-1], "close")
+        self.assertNotIn("close", self.names())
 
     def test_a_record_in_another_format_is_kept_and_not_completed(self) -> None:
         self.fake.refuse = {"upload"}

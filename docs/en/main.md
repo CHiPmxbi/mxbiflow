@@ -14,7 +14,7 @@ def main() -> None:
     setup_logging()
     scenes = SceneManager()
     # Register experiment scenes here. Idle is built in.
-    run_experiment(scenes, parse_flags())
+    run_experiment(scenes, parse_flags(), experiment="TouchTraining")
 
 
 if __name__ == "__main__":
@@ -54,25 +54,21 @@ rig's cogmoteGO. `Cogmote` does it for a run from cogmote.
 
 ## Run end
 
-`cogmote.finishing()`, right after `game.play()`, shows the run ending in cogmote. Then
-`main` finishes each service it opened, in the order it wants; what that takes is the
-service's own business:
+Declare a stable nonblank `experiment` in the entry point. Every stage in this run shares that name.
 
-- `cogmote.finish()` saves where each subject's next run starts in cogmote, then sends
-  the session report when `send_report` asks for it, however the run ended (cogmote's
-  Stop, `q` on the rig, or SIGTERM);
-- `cogmatrix.finish(files, video)` ends the session and uploads.
+1. `game.play()` saves progress in the input file on normal completion.
+2. When recording, `matrix.end()` saves and attempts the actual session end before preparing any files. A failed request stays on disk for retry.
+3. `controller.finishing()` publishes the summary. Stop the camera with `camera.stop_after_play()`.
+4. `matrix.finish(files, video)` attempts independent transfers. With no CogMatrix recording, export the video locally. Call `controller.finish()` for any report. GO handles remote configuration write-back after a normal exit.
 
-Finish cogmote first: the subjects' progress is then safe before a long upload. Each
-call returns once its steps are done, without a confirm step, and
-a failed step does not stop the next ones. Both show as one run end: `main` makes one
+A failed transfer does not stop the next step. `main` makes one
 `Progress` and gives it to every service it opens. cogmote shows it from
 `cogmote.finishing()` until the `with` block of `Cogmote` ends:
 
 - the run summary (per animal: trials, accuracy, duration, stage levels) goes to
   cogmoteGO's `run-summary` broadcast;
 - the steps of every service go to the device status as `steps`, with
-  `state: finishing`, then `failed` when a step failed, else `idle`;
+  `state: finishing`, then `idle` after normal play even if a transfer failed;
 
 cogmote shows both. `with FinishWindow(game, progress):` around the `finish` calls also
 shows them on the rig's own screen, and 15 seconds longer when the block ends without an

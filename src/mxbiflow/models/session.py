@@ -24,6 +24,7 @@ from .subject import Subject, SubjectConfig
 
 
 class SessionState(ContextState):
+    experiment: str = Field(frozen=True, min_length=1)
     entry: str | None = None
     session_id: int = Field(default=0, ge=0)
     start_at: datetime | None = None
@@ -52,21 +53,29 @@ class Session:
         self,
         config: SessionConfig,
         *,
+        experiment: str,
         stages: Mapping[str, StageDefinition],
         counter: SessionCounter,
         data_root: Path,
         entry: str | None = None,
     ) -> None:
         """``stages`` are the stages with a configuration model, by stage name."""
+        if not experiment.strip():
+            raise RunRefused("experiment must be a non-empty name")
         self._config = config
         self._initial_config: dict[str, Any] | None = None
         self._stages = stages
         self._counter = counter
         self._data_root = data_root.resolve()
         self.state = SessionState(
+            experiment=experiment.strip(),
             entry=entry,
             animals={subject.name: _animal(subject) for subject in config.subjects},
         )
+
+    @property
+    def experiment(self) -> str:
+        return self.state.experiment
 
     @property
     def config(self) -> SessionConfig:

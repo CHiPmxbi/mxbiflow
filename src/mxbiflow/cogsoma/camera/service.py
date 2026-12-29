@@ -89,6 +89,17 @@ class Camera:
             capture_latency=timedelta(milliseconds=self._config.capture_latency_ms),
         )
 
+    def stop_after_play(self) -> CameraVideo | None:
+        """Keep a camera failure separate from an already completed run."""
+        try:
+            return self.stop()
+        except Exception as error:  # noqa: BLE001 - report the camera failure independently
+            step = Step("stop_recording", "Stop the camera")
+            self._progress.start(step)
+            self._progress.fail([step], str(error))
+            logger.exception("cannot stop the camera")
+            return None
+
     def export(self, video: CameraVideo | None) -> None:
         """Export ``video`` into ``camera/`` in the run's data directory.
 

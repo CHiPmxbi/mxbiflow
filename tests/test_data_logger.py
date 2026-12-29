@@ -18,6 +18,7 @@ def make_session(data_root: Path, *, counter: SessionCounter | None = None) -> S
     return Session(
         SessionConfig(unknown_animal_as=subject.name, subjects=(subject,)),
         stages={},
+        experiment="TestTask",
         counter=counter or FixedNumber(number=7),
         data_root=data_root,
     )

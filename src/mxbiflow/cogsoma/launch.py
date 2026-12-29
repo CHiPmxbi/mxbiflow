@@ -17,7 +17,7 @@ from .failures import ManagedStartup, managed_launch
 from .start import RunFlags, load_config
 
 
-def run_experiment(scenes: SceneManager, flags: RunFlags) -> None:
+def run_experiment(scenes: SceneManager, flags: RunFlags, *, experiment: str) -> None:
     """Keep the shared hardware lock from the authoritative read through finalization."""
     with ManagedStartup() if managed_launch() else nullcontext() as startup:
         config = load_config(scenes, flags.config)
@@ -29,7 +29,7 @@ def run_experiment(scenes: SceneManager, flags: RunFlags) -> None:
                 raise RunRefused(
                     "hardware changed before startup, review the new configuration"
                 )
-            _play(scenes, config, flags.config, startup=startup)
+            _play(scenes, config, flags.config, experiment=experiment, startup=startup)
 
 
 def _play(
@@ -38,11 +38,14 @@ def _play(
     config_path: Path | None,
     *,
     startup: ManagedStartup | None,
+    experiment: str,
 ) -> None:
     """Run under the caller's shared hardware lock through finalization."""
     session = config.session
     hardware = config.hardware
-    game = init_gameloop(scenes, session, hardware, config_path=config_path)
+    game = init_gameloop(
+        scenes, session, hardware, experiment=experiment, config_path=config_path
+    )
     progress = Progress()
     with game, ExitStack() as stack:
         controller = stack.enter_context(Cogmote(game, progress))
@@ -70,9 +73,10 @@ def _play(
             trial_publisher=controller.trial_publisher,
             remote_control=controller.remote_control,
         )
+        if matrix:
+            matrix.end()
         controller.finishing()
-        video = camera.stop() if camera else None
-        controller.finish()
+        video = camera.stop_after_play() if camera else None
         if matrix:
             files = [game.session.snapshot_path]
             files.extend(
@@ -82,5 +86,6 @@ def _play(
             matrix.finish(files, video)
         elif camera:
             camera.export(video)
+        controller.finish()
     if startup is None:
         show_summary(game)

@@ -28,6 +28,7 @@ class AnimalSummary(BaseModel):
 class SessionSummary(BaseModel):
     """What a run did, per animal."""
 
+    experiment: str
     session_id: int
     started_at: datetime | None
     ended_at: datetime | None
@@ -88,6 +89,7 @@ def summarize(session: Session, trials: Sequence[TrialMark]) -> SessionSummary:
         duration = (session.end_at - session.start_at).total_seconds()
 
     return SessionSummary(
+        experiment=session.experiment,
         session_id=session.session_id,
         started_at=session.start_at,
         ended_at=session.end_at,

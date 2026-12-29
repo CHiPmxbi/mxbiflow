@@ -60,7 +60,7 @@ session number, duration, and per animal its trials, accuracy and stage levels.
 `{name, label, state, done, total, unit, reason, url}`; `state` is `waiting`, `running`,
 `done` or `failed`, and `unit` is `bytes` for uploads. Steps come from every service
 `main` finishes, in its order. When the `with` block of `Cogmote` ends, the state becomes
-`failed` if a step failed, else `idle`. The steps stay until the next run starts.
+`failed` for a failed run and `idle` after normal play. A file error remains on its step. The steps stay until the next run starts.
 
 **Progress** The framework updates only its input file. On successful exit cogmoteGO handles remote write-back for revision-bound launches. Local runs never write back remotely.
 
