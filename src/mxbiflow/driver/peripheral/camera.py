@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from http.client import HTTPConnection
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from ...utils.atomic_write import atomic_write
 
@@ -38,10 +38,8 @@ class Camera:
         self.port = port
         self._text = Path.home() / ".config/mediamtx/overlay.txt"
         self._raw = Path.home() / "recordings" / source
-        self._previous: set[Path] = set()
         self._active = False
         self.output: Path | None = None
-        self._start = 0.0
 
     def _patch(self, **fields: object) -> None:
         http = HTTPConnection("127.0.0.1", self.port, timeout=3)
@@ -101,8 +99,17 @@ class Camera:
         if self._active or (self.output / ".camera.json").exists():
             raise RuntimeError("recording already started for this run")
         self._check_idle()
-        self._previous = set(self._raw.glob("*.mp4"))
-        self._start = time.time()
+        previous = [p.name for p in self._raw.glob("*.mp4")]
+        atomic_write(
+            self.output / ".camera.json",
+            json.dumps(
+                {
+                    "source": self.source,
+                    "started": time.time(),
+                    "previous": previous,
+                }
+            ),
+        )
         self._patch(record=True)
         self._active = True
 
@@ -110,35 +117,16 @@ class Camera:
         if not self._active:
             return
         assert self.output is not None
-        self._patch(record=False)
-        self._active = False
-        end = time.time()
-        # The API acknowledges reload before the recorder has necessarily closed.
-        deadline = time.monotonic() + 5
-        previous: dict[str, int] = {}
-        while True:
-            sizes = {
-                p.name: p.stat().st_size
-                for p in sorted(set(self._raw.glob("*.mp4")) - self._previous)
-            }
-            if (
-                sizes
-                and sizes == previous
-                and all(_duration(self._raw / n) > 0 for n in sizes)
-            ):
-                break
-            if time.monotonic() >= deadline:
-                raise RuntimeError("MediaMTX did not finalize the recording")
-            previous = sizes
-            time.sleep(0.1)
-        inventory = {
-            "source": self.source,
-            "started": self._start,
-            "ended": end,
-            "sizes": sizes,
-        }
-        atomic_write(self.output / ".camera.json", json.dumps(inventory))
-        _retain(self.output, self._raw, sizes)
+        try:
+            inventory = self.output / ".camera.json"
+            info = json.loads(inventory.read_bytes())
+            info["ended"] = time.time()
+            atomic_write(inventory, json.dumps(info))
+        finally:
+            self._patch(record=False)
+            self._active = False
+        _finish(self.output, self._raw, info)
+        _retain(self.output, self._raw, info["sizes"])
 
     def close(self) -> None:
         """Always try both operations. A failed video must not undo behavioural progress."""
@@ -152,6 +140,31 @@ class Camera:
         if self.output is None or self._active:
             raise RuntimeError("no stopped recording")
         return export_recording(self.output)
+
+
+def _finish(run: Path, raw: Path, info: dict[str, Any]) -> None:
+    """Freeze only this run's fragments. A timeout leaves the original boundaries."""
+    deadline = time.monotonic() + 5
+    previous: dict[str, int] = {}
+    excluded = set(info["previous"])
+    while True:
+        sizes = {
+            p.name: p.stat().st_size
+            for p in sorted(raw.glob("*.mp4"))
+            if p.name not in excluded
+            and info["started"] - 1.25 <= _origin(p) <= info["ended"]
+        }
+        if sizes and sizes == previous and all(_duration(raw / n) > 0 for n in sizes):
+            last = raw / max(sizes)
+            if _origin(last) + _duration(last) >= info["ended"] - 0.25:
+                break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("MediaMTX did not finalize the recording")
+        previous = sizes
+        time.sleep(0.1)
+    info["sizes"] = sizes
+    del info["previous"]
+    atomic_write(run / ".camera.json", json.dumps(info))
 
 
 def _duration(path: Path) -> float:
@@ -234,7 +247,14 @@ def export_recording(run: Path) -> list[Path]:
     name = info["source"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError("invalid camera source")
-    raw = _retain(run, Path.home() / "recordings" / name, info["sizes"])
+    source = Path.home() / "recordings" / name
+    if "ended" not in info:
+        info["ended"] = datetime.fromisoformat(
+            (run / ".normal-end").read_text()
+        ).timestamp()
+    if "sizes" not in info:
+        _finish(run, source, info)
+    raw = _retain(run, source, info["sizes"])
     directory = run / "camera"
     directory.mkdir(exist_ok=True)
     outputs: list[Path] = []

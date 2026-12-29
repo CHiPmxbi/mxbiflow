@@ -154,6 +154,11 @@ class GameTests(unittest.TestCase):
 
             self.assert_closed()
             self.assertIsNotNone(self.session.end_at)
+            assert self.session.end_at
+            self.assertEqual(
+                (self.session.absolute_data_path / ".normal-end").read_text(),
+                self.session.end_at.isoformat(),
+            )
 
         self.assert_closed()
 
@@ -183,6 +188,7 @@ class GameTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "boom"), self.game(Crashing) as game:
             game.run()
         self.assert_closed()
+        self.assertFalse((self.session.absolute_data_path / ".normal-end").exists())
 
     def test_ctrl_c_releases_devices(self) -> None:
         with self.assertRaises(KeyboardInterrupt), self.game() as game:

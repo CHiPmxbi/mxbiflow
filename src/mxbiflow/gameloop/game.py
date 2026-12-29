@@ -17,6 +17,7 @@ from ..core.context import MXBIFlow
 from ..errors import DeviceFailed, RunRefused
 from ..models.session import Session
 from ..scene import SceneManager
+from ..utils.atomic_write import atomic_write
 from ..utils.logger import logger
 from .controls import Controls
 from .detector_bridge import DetectorBridge
@@ -161,7 +162,7 @@ class Game:
             raise
         finally:
             signal.signal(signal.SIGTERM, previous)
-        self._close()
+        self._close(normal=True)
         assert self._session.end_at is not None
         return Result(self.session.absolute_data_path, started, self._session.end_at)
 
@@ -206,7 +207,7 @@ class Game:
             case _:
                 pass
 
-    def _close(self) -> None:
+    def _close(self, *, normal: bool = False) -> None:
         """End the session and close the rig; does nothing when it is closed."""
         if not self._open:
             return
@@ -217,7 +218,15 @@ class Game:
             closing.callback(self._mxbi.quit)
             closing.callback(self._mxbiflow.timer.cancel_all)
             if self._session.start_at is not None:
-                closing.callback(self._session.end)
+                self._session.end()
+                # Both failure and success have an end time. Only a returned loop
+                # can leave proof of normal completion before slow rig cleanup.
+                if normal:
+                    assert self._session.end_at is not None
+                    atomic_write(
+                        self._session.absolute_data_path / ".normal-end",
+                        self._session.end_at.isoformat(),
+                    )
 
     def _close_after_error(self) -> None:
         """Close, and only log what fails: the error that ended the run counts."""

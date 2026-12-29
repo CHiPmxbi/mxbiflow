@@ -28,6 +28,10 @@ class CameraTests(unittest.TestCase):
 
     def test_preview_and_capture_independent(self) -> None:
         self.device.set_overlay("100%: %{n} 🐾")
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        self.enterContext(
+            patch.object(camera.time, "time", side_effect=[when, when + 1])
+        )
         self.device.start_recording()
         self.assertEqual(self.overlay.read_text(), "100%: %{n} 🐾")
         self.device.clear_overlay()
@@ -98,6 +102,60 @@ class CameraTests(unittest.TestCase):
         (self.home / ".camera-raw" / a.name).write_bytes(b"truncated")
         with self.assertRaisesRegex(ValueError, "changed source"):
             self.device.export()
+
+    def test_late_segment_only_recovers_its_own_run(self) -> None:
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        with patch.object(camera.time, "time", side_effect=[when, when + 1]):
+            self.device.start_recording()
+            with (
+                patch.object(camera.time, "monotonic", side_effect=[0, 6]),
+                self.assertRaisesRegex(RuntimeError, "finalize"),
+            ):
+                self.device.stop_recording()
+        marker = json.loads((self.home / ".camera.json").read_bytes())
+        self.assertEqual(marker["ended"], when + 1)
+        self.segment("2026-01-02_00-00-02-000000.mp4")
+        late = self.segment("2026-01-02_00-00-00-000000.mp4")
+        with patch.object(camera, "_copy"):
+            self.assertEqual(self.device.export(), [self.home / "camera" / late.name])
+
+    def test_interruption_before_inventory_end_needs_normal_exit_proof(self) -> None:
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        earlier = self.segment("2026-01-01_23-59-59-000000.mp4")
+        with patch.object(camera.time, "time", return_value=when):
+            self.device.start_recording()
+        part = self.segment("2026-01-02_00-00-00-000000.mp4")
+        with self.assertRaises(FileNotFoundError):
+            export_recording(self.home)
+        (self.home / ".normal-end").write_text(
+            datetime.fromtimestamp(when + 1).astimezone().isoformat()
+        )
+        with patch.object(camera, "_copy"):
+            self.assertEqual(
+                export_recording(self.home), [self.home / "camera" / part.name]
+            )
+        self.assertNotIn(
+            earlier.name, json.loads((self.home / ".camera.json").read_bytes())["sizes"]
+        )
+
+    def test_retention_retries_after_disk_full(self) -> None:
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        with patch.object(camera.time, "time", side_effect=[when, when + 1]):
+            self.device.start_recording()
+            segment = self.segment("2026-01-02_00-00-00-000000.mp4")
+            with (
+                patch.object(Path, "hardlink_to", side_effect=OSError("other device")),
+                patch.object(
+                    camera.shutil, "copyfile", side_effect=OSError("disk full")
+                ),
+                self.assertRaisesRegex(OSError, "disk full"),
+            ):
+                self.device.stop_recording()
+        self.assertTrue(segment.exists())
+        with patch.object(camera, "_copy"):
+            self.assertEqual(
+                self.device.export(), [self.home / "camera" / segment.name]
+            )
 
     def test_duration_mismatch_never_replaces_export(self) -> None:
         target = self.home / "out.mp4"
