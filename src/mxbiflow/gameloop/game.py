@@ -12,7 +12,6 @@ from pygame import Event
 
 from mxbiflow.driver import MXBI, MXBIModel
 
-from ..commands import CommandRegistry
 from ..core.configuration import Configuration
 from ..core.context import MXBIFlow
 from ..errors import DeviceFailed, RunRefused
@@ -60,7 +59,7 @@ class Game:
         self._scheduler = Scheduler(self._mxbiflow, self._scene_manager)
 
         self._controls = Controls(self._mxbiflow, self._scheduler, self._scene_manager)
-        self._commands = CommandRegistry()
+
         self._clock = pygame.time.Clock()
         self._open = False
         self._played = False
@@ -136,11 +135,6 @@ class Game:
     def controls(self) -> Controls:
         """What the rig's operator can do to the run, such as ending it."""
         return self._controls
-
-    @property
-    def commands(self) -> CommandRegistry:
-        """Optional local actions registered by the experiment."""
-        return self._commands
 
     def run(self, *, on_update: Callable[[], None] | None = None) -> Result:
         if not self._open or self._played:

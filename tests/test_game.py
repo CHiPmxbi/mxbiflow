@@ -162,7 +162,7 @@ class GameTests(unittest.TestCase):
 
         with self.game() as game:
             self.assertIsNone(game.session.state.current_scene)
-            self.assertEqual(game.commands.commands, [])
+            self.assertFalse(hasattr(game, "commands"))
             poll = Mock(side_effect=game.controls.quit)
             result = game.run(on_update=poll)
         poll.assert_called_once_with()

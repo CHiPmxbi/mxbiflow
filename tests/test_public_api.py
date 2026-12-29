@@ -4,7 +4,6 @@ import unittest
 
 import mxbiflow
 from mxbiflow.bootstrap import init_gameloop
-from mxbiflow.commands import CommandRegistry, NoParams, RemoteCommand, Reply
 from mxbiflow.core.context import MXBIFlow
 from mxbiflow.core.path import get_base_path, set_base_path
 from mxbiflow.scene import Scene, SceneManager
@@ -15,11 +14,7 @@ class PublicApiTests(unittest.TestCase):
         expected_exports = {
             "Experiment",
             "Result",
-            "CommandRegistry",
             "MXBIFlow",
-            "NoParams",
-            "RemoteCommand",
-            "Reply",
             "Scene",
             "SceneManager",
             "get_base_path",
@@ -29,10 +24,6 @@ class PublicApiTests(unittest.TestCase):
 
         self.assertEqual(set(mxbiflow.__all__), expected_exports)
         self.assertIs(mxbiflow.MXBIFlow, MXBIFlow)
-        self.assertIs(mxbiflow.CommandRegistry, CommandRegistry)
-        self.assertIs(mxbiflow.NoParams, NoParams)
-        self.assertIs(mxbiflow.RemoteCommand, RemoteCommand)
-        self.assertIs(mxbiflow.Reply, Reply)
         self.assertIs(mxbiflow.Scene, Scene)
         self.assertIs(mxbiflow.SceneManager, SceneManager)
         self.assertIs(mxbiflow.get_base_path, get_base_path)
