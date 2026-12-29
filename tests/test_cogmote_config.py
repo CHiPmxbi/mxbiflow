@@ -145,32 +145,28 @@ class ConfigurationFileTests(unittest.TestCase):
         with self.assertRaises(InvalidConfigError):
             read_hardware(create=True)
 
-    def test_project_and_local_endpoint(self) -> None:
+    def test_repository_and_local_endpoint(self) -> None:
         with patch.dict(
             os.environ, COGMATRIX_ENDPOINT="https://matrix.example/api/graphql"
         ):
             with self.assertRaises(CogmoteConfigError):
                 cogmatrix_target(None, subject_ids(self.session))
             target = cogmatrix_target(
-                CogMatrixConfig(
-                    enabled=True, repository_id=UUID(int=6), protocol_id=UUID(int=5)
-                ),
+                CogMatrixConfig(enabled=True, repository_id=UUID(int=6)),
                 subject_ids(self.session),
             )
             self.assertEqual(target.subject_ids, (UUID(MIRA),))
-            self.assertIsNone(target.project_id)
             self.assertEqual(target.repository_id, UUID(int=6))
-            for missing in ("protocol_id", "repository_id"):
-                fields = {"protocol_id": UUID(int=5), "repository_id": UUID(int=6)}
-                del fields[missing]
-                with (
-                    self.subTest(missing=missing),
-                    self.assertRaisesRegex(CogmoteConfigError, missing),
-                ):
-                    cogmatrix_target(
-                        CogMatrixConfig.model_validate({"enabled": True, **fields}),
-                        subject_ids(self.session),
-                    )
+            with self.assertRaisesRegex(CogmoteConfigError, "repository_id"):
+                cogmatrix_target(
+                    CogMatrixConfig(enabled=True), subject_ids(self.session)
+                )
+
+    def test_removed_directory_fields_are_refused(self) -> None:
+        for key in ("project_id", "protocol_id"):
+            self.path.write_text(json.dumps({"cogmatrix": {key: MIRA}}))
+            with self.subTest(key=key), self.assertRaisesRegex(InvalidConfigError, key):
+                Configuration.read(self.path)
 
     def test_every_subject_needs_its_id_to_be_written_back(self) -> None:
         with self.assertRaisesRegex(CogmoteConfigError, "no CogMatrix ID for Kiwi"):

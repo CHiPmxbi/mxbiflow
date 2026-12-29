@@ -447,7 +447,7 @@ class ConnectedPanelTests(Panels):
         self.assertIsNone(body["configuration"]["subjects"][0]["id"])
 
     def test_independent_switches_saved_without_context_or_hardware(self) -> None:
-        recording = {"protocol_id": str(UUID(int=5)), "repository_id": str(UUID(int=6))}
+        recording = {"repository_id": str(UUID(int=6))}
         self.fake.config["configuration"]["cogmatrix"] = recording
         panel = self.experiment_panel(self.rig())
         group = panel.group_config

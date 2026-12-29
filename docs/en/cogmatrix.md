@@ -2,7 +2,7 @@
 
 Enable `cogmatrix.enabled` for device App B recording. Supply the actual subject IDs and start time at registration. Send the actual end time separately.
 
-Set `cogmatrix.protocol_id` and `cogmatrix.repository_id` when recording. The project (`project_id`) is optional. The session keeps its explicit repository across retries. Device credentials stay on the rig.
+Set `cogmatrix.repository_id` when recording. The session keeps its explicit repository across retries. Device credentials stay on the rig.
 
 Registration must be confirmed before readiness. A lost response requires reconciliation and abort under the same session ID. An outage after readiness leaves files for retry against that original session.
 
@@ -24,7 +24,7 @@ animal did not play, is skipped and logged. A path outside this run's data raise
 
 A run that crashed uploads nothing and ends its session as `aborted`. The crash report
 says where the data is on the rig, with the camera recording in `camera/`. CogMatrix
-shows such a session as still waiting for data, so no analysis starts on it.
+shows such a session as still waiting for data.
 
 A completed run also uploads where each subject's next run starts, as saved
 in the input file, in `subject-configs.json`, one object keyed by subject ID, for the
@@ -46,7 +46,9 @@ uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lac
 
 After power loss without a saved end time, upload stops and retains the record under `.mxbiflow/state/cogmatrix/`.
 
-Recording also requires an experiment git version.
+Git metadata is optional. The framework asks the SDK once at startup for the experiment checkout’s sanitized source URL, revision and dirty flag. Without Git the session omits `code`.
+
+The `session.json` snapshot keeps the initial configuration in `config` and the launch script or module in `state.entry`. Final progress goes to the input file. Earlier snapshots can lack entry information. Confirmed legacy sessions resume under the same ID. Keep unconfirmed legacy records intact for reconciliation.
 
 Both processes need `COGMATRIX_ENDPOINT`, `COGMATRIX_DEVICE_CLIENT_ID`,
 `COGMATRIX_DEVICE_KEY_ID` and `COGMATRIX_DEVICE_KEY_FILE`. The key file holds

@@ -1,10 +1,11 @@
 """Build the game loop from a run's configuration."""
 
+import sys
 from functools import partial
 from pathlib import Path
 
 from .core.configuration import Configuration
-from .core.path import get_data_dir_path, get_runtime_state_path
+from .core.path import get_base_path, get_data_dir_path, get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
 from .errors import RunRefused
@@ -17,6 +18,19 @@ from .models.stage_config import StageDefinition
 from .scene import SceneManager
 from .utils.logger import logger
 from .validation import check_hardware, check_session_config
+
+
+def _entry(root: Path) -> str | None:
+    """Identify the Python module or experiment script without arguments or host paths."""
+    spec = getattr(sys.modules["__main__"], "__spec__", None)
+    if spec is not None:
+        return f"-m {spec.name}"
+    if not sys.argv or sys.argv[0] in ("", "-", "-c"):
+        return None
+    path = Path(sys.argv[0]).resolve()
+    if path.is_relative_to(root.resolve()):
+        return path.relative_to(root.resolve()).as_posix()
+    return path.name
 
 
 def init_gameloop(
@@ -59,6 +73,7 @@ def init_gameloop(
         stages=stage_definitions(scene_manager, session_config),
         counter=SessionCounter(get_runtime_state_path()),
         data_root=get_data_dir_path(),
+        entry=_entry(get_base_path()),
     )
 
     animals_map = {animal.rfid_tag: animal.name for animal in session.animals.values()}

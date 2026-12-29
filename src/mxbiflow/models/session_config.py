@@ -15,8 +15,6 @@ MAX_FPS_LIMIT = 1000
 class CogMatrixConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
     enabled: bool = Field(default=False, strict=True)
-    project_id: UUID | None = None
-    protocol_id: UUID | None = None
     repository_id: UUID | None = None
 
 

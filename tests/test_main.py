@@ -56,16 +56,13 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.ui.run_end_window import FinishWindow, window
 from mxbiflow.validation import UnfitConfigError
 
-PROTOCOL = UUID(int=1)
 REPOSITORY = UUID(int=2)
 MIRA = UUID(int=3)
 SUBJECT = make_subject("Mira", "t1", id=MIRA)
 
 HARDWARE = MXBIModel()
 SESSION = SessionConfig(send_report=True, subjects=(SUBJECT,), unknown_animal_as="Mira")
-MATRIX = CogMatrixConfig(
-    enabled=True, project_id=UUID(int=4), repository_id=REPOSITORY, protocol_id=PROTOCOL
-)
+MATRIX = CogMatrixConfig(enabled=True, repository_id=REPOSITORY)
 LOCAL = Configuration(session=SESSION, hardware=HARDWARE)
 FROM_COGMOTE = SESSION
 START = datetime(2026, 12, 16, 9, tzinfo=UTC)
@@ -100,6 +97,7 @@ class MainTests(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
         set_base_path(self.data)
+        (self.data / ".git").mkdir()
         save_hardware(HARDWARE, None)
         (self.data / SNAPSHOT).parent.mkdir(parents=True)
         (self.data / SNAPSHOT).write_text("{}")
@@ -330,9 +328,7 @@ class RemoteRunTests(MainTests):
             record,
             SessionRecord(
                 endpoint="https://matrix.example/api/graphql",
-                project_id=UUID(int=4),
                 repository_id=REPOSITORY,
-                protocol_id=PROTOCOL,
                 subject_ids=(MIRA,),
                 code=CODE,
                 started_at=START,
@@ -606,17 +602,13 @@ class RefusedRunTests(MainTests):
             self.assert_refused("recording requires local COGMATRIX_ENDPOINT")
         self.mocks["PendingSession"].assert_not_called()
 
-    def test_a_run_cogmatrix_cannot_record(self) -> None:
-        self.mocks["code_version"].side_effect = ValueError("not a repository")
-        reason = (
-            "cannot record the run in CogMatrix: the experiment has no git version: "
-            "not a repository"
-        )
-
-        self.assert_refused(reason)
-
-        self.assert_shown_failed(reason)
-        self.mocks["PendingSession"].assert_not_called()
+    def test_no_git_does_not_block_registration(self) -> None:
+        self.mocks["code_version"].side_effect = RuntimeError("not a repository")
+        self.run_main()
+        self.mocks["code_version"].assert_called_once_with(self.data)
+        self.assertIsNone(self.mocks["PendingSession"].call_args.args[1].code)
+        self.mocks["notify_ready"].assert_called_once()
+        self.assert_ended(ExperimentSessionStatus.completed)
 
     def test_a_camera_that_cannot_record_ends_the_session(self) -> None:
         self.write_config(RECORDED)

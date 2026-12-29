@@ -167,7 +167,7 @@ class SchemaTests(unittest.TestCase):
         self.assertIn("cogmatrix", schema["properties"])
         self.assertEqual(
             set(schema["$defs"]["CogMatrixConfig"]["properties"]),
-            {"enabled", "project_id", "protocol_id", "repository_id"},
+            {"enabled", "repository_id"},
         )
 
 

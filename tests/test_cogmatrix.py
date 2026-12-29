@@ -46,13 +46,9 @@ from mxbiflow.models.session_config import (
 )
 from mxbiflow.utils.logger import logger
 
-PROTOCOL = "44444444-4444-4444-8444-444444444444"
-REPOSITORY = "55555555-5555-4555-8555-555555555555"
 SUBJECT = "66666666-6666-4666-8666-666666666666"
 CONFIG = CogMatrixConfig(
     enabled=True,
-    project_id=UUID(int=4),
-    protocol_id=UUID(int=5),
     repository_id=UUID(int=6),
 )
 TITLE = "rig-3 session 1"
@@ -227,6 +223,7 @@ class CogMatrixTests(unittest.TestCase):
         )
         self.fake = FakeCogMatrix()
         self.steps = Progress()
+        (self.root / ".git").mkdir()
         self.patch("code_version", return_value=CODE)
         requests = patch(
             "httpx.HTTPTransport.handle_request", side_effect=self.fake.handle
@@ -354,10 +351,10 @@ class CogMatrixTests(unittest.TestCase):
                 datetime.fromisoformat(stamp),
                 moment.replace(microsecond=moment.microsecond // 1000 * 1000),
             )
-        self.assertEqual(create["protocolId"], str(UUID(int=5)))
+        self.assertNotIn("protocolId", create)
         self.assertNotIn("experimentGrantId", create)
         self.assertEqual(create["subjectIds"], [SUBJECT])
-        self.assertEqual(create["projectId"], str(UUID(int=4)))
+        self.assertNotIn("projectId", create)
         self.assertNotIn("operator", create)
         self.assertEqual(create["code"]["revision"], CODE.revision)
         self.assertEqual(create["title"], TITLE)
@@ -369,7 +366,7 @@ class CogMatrixTests(unittest.TestCase):
         self.assertEqual(len(self.fake.session_ids), 1)
         self.assertEqual(list(self.state.iterdir()), [])
 
-    def test_one_project_can_record_to_two_repositories(self) -> None:
+    def test_distinct_sessions_can_record_to_two_repositories(self) -> None:
         for number in (6, 7):
             session = make_session(
                 id=UUID(SUBJECT), number=number, data_root=self.root / "data"
@@ -384,23 +381,48 @@ class CogMatrixTests(unittest.TestCase):
             self.addCleanup(self.die, recording)
         creates = [body for method, body in self.fake.calls if method == "create"]
         self.assertEqual(
-            [(body["projectId"], body["repositoryId"]) for body in creates],
-            [(str(CONFIG.project_id), str(UUID(int=i))) for i in (6, 7)],
+            [body["repositoryId"] for body in creates],
+            [str(UUID(int=i)) for i in (6, 7)],
         )
 
-    def test_project_is_optional_but_repository_is_explicit(self) -> None:
-        session = make_session(id=UUID(SUBJECT), number=0, data_root=self.root / "data")
-        session.start()
-        recording = CogMatrix(
-            session,
-            CONFIG.model_copy(update={"project_id": None}),
-            self.steps,
-            title=TITLE,
+    def test_parent_checkout_is_never_used(self) -> None:
+        (self.root / ".git").rmdir()
+        with patch("mxbiflow.cogsoma.cogmatrix.service.code_version") as version:
+            self.run_session()
+        version.assert_not_called()
+        self.assertNotIn("code", self.fake.calls[0][1])
+
+    def test_private_remote_details_never_enter_pending_state(self) -> None:
+        source = CodeVersion(
+            repository="https://demo:secret@example.invalid/team/task.git?token=private#fragment",
+            revision=CODE.revision,
+            dirty=True,
         )
-        self.addCleanup(self.die, recording)
-        create = self.fake.calls[0][1]
-        self.assertNotIn("projectId", create)
-        self.assertEqual(create["repositoryId"], str(CONFIG.repository_id))
+        with patch(
+            "mxbiflow.cogsoma.cogmatrix.service.code_version", return_value=source
+        ):
+            self.run_session(offline_after_start=True)
+        code = self.fake.calls[0][1]["code"]
+        self.assertEqual(
+            code,
+            {
+                "repository": "https://example.invalid/team/task.git",
+                "revision": CODE.revision,
+                "dirty": True,
+            },
+        )
+        saved = self.record().code
+        assert saved is not None
+        self.assertEqual(saved.repository, code["repository"])
+
+    def test_no_git_omits_code(self) -> None:
+        with patch(
+            "mxbiflow.cogsoma.cogmatrix.service.code_version",
+            side_effect=RuntimeError("no git"),
+        ) as version:
+            self.run_session()
+        version.assert_called_once_with(self.root)
+        self.assertNotIn("code", self.fake.calls[0][1])
 
     def test_registers_as_uploader_when_the_run_starts(self) -> None:
         self.start()
@@ -505,7 +527,7 @@ class CogMatrixTests(unittest.TestCase):
             self.upload()
         self.assertEqual(self.record().session_id, record.session_id)
         self.assertEqual(self.record().device_client_id, "synthetic-device")
-        self.assertEqual(self.record().project_id, UUID(int=4))
+        self.assertEqual(self.record().repository_id, UUID(int=6))
         self.assertFalse(self.fake.uploads)
         self.assertTrue(all(path.exists() for path in record.files.values()))
 
@@ -514,7 +536,6 @@ class CogMatrixTests(unittest.TestCase):
         original = self.record()
         self.assertEqual(original.device_client_id, "synthetic-device")
         self.assertEqual(original.repository_id, UUID(int=6))
-        self.assertEqual(original.project_id, UUID(int=4))
         self.fake.offline = False
         for changed in (
             {"COGMATRIX_DEVICE_CLIENT_ID": "another-device"},
@@ -529,7 +550,7 @@ class CogMatrixTests(unittest.TestCase):
             self.assertEqual(self.names(), ["create", "files"])
             self.assertEqual(self.record().session_id, original.session_id)
         self.upload()
-        self.assertEqual(self.fake.calls[0][1]["projectId"], str(UUID(int=4)))
+        self.assertEqual(self.fake.calls[0][1]["repositoryId"], str(UUID(int=6)))
         self.assertEqual(self.fake.session_ids, {str(original.session_id)})
 
     def test_the_next_run_does_not_touch_an_earlier_one(self) -> None:
@@ -811,6 +832,34 @@ class CogMatrixTests(unittest.TestCase):
             self.upload()
         with self.assertRaisesRegex(SystemExit, "no run 20000101-1"):
             upload_run("20000101-1")
+
+    def test_legacy_resume_never_recreates_or_rewrites_uncertain_session(self) -> None:
+        self.run_session(offline_after_start=True)
+        [directory] = self.state.iterdir()
+        path = directory / "record.json"
+        data = json.loads(path.read_bytes())
+        self.assertEqual(data["format_version"], 3)
+        data.update(
+            format_version=2,
+            protocol_id=str(UUID(int=9)),
+            project_id=None,
+            created=False,
+            registered=False,
+        )
+        original = json.dumps(data).encode()
+        path.write_bytes(original)
+        self.fake.offline = False
+        calls = list(self.fake.calls)
+        with self.assertRaisesRegex(SystemExit, "legacy|[Uu]nconfirmed"):
+            self.upload()
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.fake.calls, calls)
+        data.update(created=True, registered=True)
+        path.write_text(json.dumps(data))
+        self.upload()
+        self.assertEqual(self.names().count("create"), 1)
+        self.assertEqual(self.fake.session_ids, {data["session_id"]})
+        self.assertEqual(self.names()[-1], "close")
 
     def test_a_record_in_another_format_is_kept_and_not_completed(self) -> None:
         self.fake.refuse = {"upload"}

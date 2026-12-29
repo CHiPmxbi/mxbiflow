@@ -8,8 +8,7 @@ the rig. What still fails after a few attempts is told to the device's subscribe
 the record stays for ``python -m mxbiflow.cogsoma upload`` (``.upload_command``).
 
 When the ``with`` block ends with an error the session ends as aborted: nothing is
-uploaded, and its list of files stays open, since CogMatrix starts the analysis when the
-list is closed.
+uploaded, and its list of files stays open.
 """
 
 import json
@@ -20,8 +19,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import Self
+from urllib.parse import urlsplit
 
-from cogmatrix import ExperimentSessionStatus
+from cogmatrix import CodeVersion, ExperimentSessionStatus
 from cogmatrix.errors import CogMatrixError, DeviceAPIError
 from cogmatrix.git import code_version
 from cogmatrix.pending_session import PendingSession, SessionRecord
@@ -60,7 +60,7 @@ class CogMatrix:
     on the rig.
 
     Raises ``RunRefused`` when the run cannot be recorded, such as
-    without a protocol or a git version. CogMatrix itself may be out of reach.
+    without a repository. CogMatrix itself may be out of reach.
     """
 
     def __init__(
@@ -206,24 +206,43 @@ class CogMatrix:
         return path
 
 
+def _experiment_code(root: Path) -> CodeVersion | None:
+    """Do not borrow a parent checkout or store credentials in the upload record."""
+    try:
+        if not (root / ".git").exists():
+            return None
+        version = code_version(root)
+        address = version.repository
+        if "://" not in address:
+            # SSH shorthand, e.g. git@host:team/task.git.
+            host, separator, path = address.partition(":")
+            if not separator or "/" in host:
+                return None
+            address = f"ssh://{host}/{path}"
+        url = urlsplit(address)
+        if not url.hostname or url.scheme not in {"ssh", "git", "https", "http"}:
+            return None
+        clean = url._replace(
+            netloc=url.netloc.rsplit("@", 1)[-1], query="", fragment=""
+        ).geturl()
+        return CodeVersion(
+            repository=clean, revision=version.revision, dirty=version.dirty
+        )
+    except OSError, RuntimeError, ValueError:
+        logger.warning("Git metadata unavailable, recording without code")
+        return None
+
+
 def _create_pending_session(
     session: Session, *, target: CogMatrixTarget, title: str
 ) -> tuple[PendingSession, SessionData]:
     """Write the started session's record, which no other process can then upload."""
-    try:
-        code = code_version(get_base_path())
-    except Exception as error:
-        raise CogmoteConfigError(
-            f"cannot record the run in CogMatrix: the experiment has no git "
-            f"version: {error}"
-        ) from error
+    code = _experiment_code(get_base_path())
     if session.start_at is None:
         raise RuntimeError("Session is not started")
     record = SessionRecord(
         endpoint=target.url,
         subject_ids=target.subject_ids,
-        project_id=target.project_id,
-        protocol_id=target.protocol_id,
         repository_id=target.repository_id,
         code=code,
         started_at=session.start_at,

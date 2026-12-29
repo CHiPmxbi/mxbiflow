@@ -36,7 +36,7 @@ def complete(
 def complete_aborted(cogmatrix_session: PendingSession, progress: Progress) -> None:
     """End the session and upload nothing.
 
-    Its list of files stays open: closing it would start the analysis.
+    Its list of files stays open.
     """
     cogmatrix_session.create_session()
     end_session(cogmatrix_session, progress)

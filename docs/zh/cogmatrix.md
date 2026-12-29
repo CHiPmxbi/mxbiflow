@@ -2,7 +2,7 @@
 
 `cogmatrix.enabled` 默认关闭。启用时由设备 App B 使用实际动物 ID 和开始时间注册，结束时单独提交实际结束时间。
 
-启用记录时必须指定 `cogmatrix.protocol_id` 和 `cogmatrix.repository_id`，`project_id` 可省略。Session 与补传都使用首次明确指定的仓库。设备凭据留在本机。
+启用记录时必须指定 `cogmatrix.repository_id`。Session 与补传都使用首次明确指定的仓库。设备凭据留在本机。
 
 启动前必须确认注册成功。响应丢失时以原 ID 核对并中止，不能作为成功实验补传。运行后断网则保留文件并补传到原 session。
 
@@ -26,7 +26,7 @@
 
 ## 运行崩溃怎么办？
 
-崩溃的运行不上传任何内容，它的 session 以 `aborted` 结束。崩溃报告会写明数据在设备上的位置，摄像头录像在 `camera/` 中。CogMatrix 显示这个 session 仍在等待数据，所以不会对它开始分析。
+崩溃的运行不上传任何内容，它的 session 以 `aborted` 结束。崩溃报告会写明数据在设备上的位置，摄像头录像在 `camera/` 中。CogMatrix 显示这个 session 仍在等待数据。
 
 ## 上传失败怎么办？
 
@@ -43,7 +43,9 @@ uv run python -m mxbiflow.cogsoma upload 20261216-7  # upload what CogMatrix lac
 
 ## 启动的条件
 
-启用记录时，运行需要本地设备身份与服务地址，还需要实验代码的 git 版本。
+启用记录时需要本地设备身份与服务地址。启动时通过 SDK 采集一次实验仓库去除凭据的地址、版本及本地修改标记。无 Git 时省略 `code`。
+
+`session.json` 的 `config` 保存初始配置，`state.entry` 保存入口脚本或模块。结束进度另写回输入文件。历史快照可能缺少入口。已确认的旧记录沿用原 Session 补传，未确认的保留原件待核对。
 
 运行和补传进程都要设置 `COGMATRIX_ENDPOINT`、`COGMATRIX_DEVICE_CLIENT_ID`、`COGMATRIX_DEVICE_KEY_ID` 和 `COGMATRIX_DEVICE_KEY_FILE`。密钥文件使用绝对路径，存放仅服务账号可读的设备 App Ed25519 私钥。补传固定原目标、App ID、session ID 和时间，更换目标或 App 会拒绝补传。
 

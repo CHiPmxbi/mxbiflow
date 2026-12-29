@@ -217,6 +217,31 @@ class SavedConfigurationTests(TemporaryHome):
     def hardware() -> dict[str, Any]:
         return Configuration.model_validate(CONFIGURATION).hardware.model_dump()
 
+    def test_snapshot_keeps_initial_level_and_distinguishes_entries(self) -> None:
+        root = get_data_dir_path().parent
+        for entry in ("a/main.py", "b/main.py"):
+            with (
+                patch("__main__.__spec__", None),
+                patch("sys.argv", [str(root / entry), "--config", "private.json"]),
+            ):
+                self.play(root / "input.json")
+        snapshots = [
+            json.loads(p.read_text()) for p in get_data_dir_path().rglob("session.json")
+        ]
+        self.assertCountEqual(
+            [s["state"]["entry"] for s in snapshots], ["a/main.py", "b/main.py"]
+        )
+        for snapshot in snapshots:
+            self.assertEqual(
+                snapshot["config"]["subjects"][0]["config"]["progress"]["level"], 1
+            )
+        self.assertEqual(
+            json.loads((root / "input.json").read_text())["subjects"][0]["config"][
+                "progress"
+            ]["level"],
+            2,
+        )
+
     def test_real_launcher_promotes_offline_with_either_start_signal(self) -> None:
         from mxbiflow.cogsoma import launch
 

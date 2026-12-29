@@ -24,6 +24,7 @@ from .subject import Subject, SubjectConfig
 
 
 class SessionState(ContextState):
+    entry: str | None = None
     session_id: int = Field(default=0, ge=0)
     start_at: datetime | None = None
     end_at: datetime | None = None
@@ -54,14 +55,17 @@ class Session:
         stages: Mapping[str, StageDefinition],
         counter: SessionCounter,
         data_root: Path,
+        entry: str | None = None,
     ) -> None:
         """``stages`` are the stages with a configuration model, by stage name."""
         self._config = config
+        self._initial_config: dict[str, Any] | None = None
         self._stages = stages
         self._counter = counter
         self._data_root = data_root.resolve()
         self.state = SessionState(
-            animals={subject.name: _animal(subject) for subject in config.subjects}
+            entry=entry,
+            animals={subject.name: _animal(subject) for subject in config.subjects},
         )
 
     @property
@@ -144,7 +148,9 @@ class Session:
 
     def snapshot(self) -> dict[str, object]:
         return {
-            "config": self._config.model_dump(mode="json"),
+            "config": deepcopy(self._initial_config)
+            if self._initial_config is not None
+            else self._config.model_dump(mode="json"),
             "state": self.state.model_dump(mode="json"),
         }
 
@@ -180,6 +186,7 @@ class Session:
                 f"session {data_path} already has data in {taken}; "
                 "start again to take the next number"
             )
+        self._initial_config = self._config.model_dump(mode="json")
         self.state.session_id = number
         self.state.start_at = start_at
         self.state.data_path = data_path
