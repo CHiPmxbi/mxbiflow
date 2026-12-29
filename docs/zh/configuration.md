@@ -31,3 +31,9 @@ RFID 并不可靠，但是设备前的每只动物都应该得到任务。所以
 扬声器的频率响应表也是硬件配置的一部分。`frequency_response_table` 把纯音的频率对应到主音量，在预设中以表格形式填写，阶段从 `mxbi.aplayer.frequency_response_table` 读取。没有这张表时，它的值是 `None`，纯音按各自的音量播放。本地运行时，如果 `~/.config/mxbi/frequency_response_table.json` 存在，面板会从中读取这张表。
 
 cogmoteGO 提供本地 JSON 文件的路径。框架在编辑前解析并校验，保留嵌套数组、空容器和 null，拒绝无法按原数值往返的浮点参数。正常写回仅序列化完整实验配置。
+
+## 可选摄像头
+
+本机硬件配置使用 `"camera":{"source":"live","backend":"usb"}` 或 `"backend":"rpiCamera"`。未配置时不访问摄像头。场景可调用 `flow.mxbi.camera.set_overlay("Trial 12")`，不得显示凭据。USB 采集进程读取原子替换的 `~/.config/mediamtx/overlay.txt`，树莓派原生路径使用短可打印 ASCII 文本。初始化和退出时清屏，录像启停独立于叠字。
+
+进入 Experiment 后调用 `camera.start_recording()`。只允许在空闲的 fMP4 路径开录。退出自动停录，之后用 `camera.export()` 或 `mxbiflow.driver.export_recording(result.path)` 调用 FFmpeg 逐片转封装。保留 .camera-raw 和 .camera.json 供恢复。导出不完整时不要交付。监控时间检查给起始关键帧预留 1.25 秒，片间及结束允许 250 毫秒偏差，不保证曝光时间同步。

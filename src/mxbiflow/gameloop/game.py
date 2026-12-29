@@ -77,6 +77,8 @@ class Game:
 
             # Last: hardware that does not open takes no session number.
             self._session.start()
+            if self._mxbi.camera:
+                self._mxbi.camera.output = self._session.absolute_data_path
         except BaseException:
             self._close_after_error()
             raise

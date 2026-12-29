@@ -42,3 +42,22 @@ local run take the table from `~/.config/mxbi/frequency_response_table.json` whe
 file exists.
 
 cogmoteGO supplies the path to the local JSON file. The framework validates it before editing, preserves nested arrays, empty containers and null, and rejects decimals that cannot round-trip numerically. Completion serializes only the full experiment configuration.
+
+## Optional camera
+
+Configure the local rig with `"camera": {"source":"live","backend":"usb"}` or
+`"backend":"rpiCamera"`. Omit the camera to run without one. A scene can call
+`flow.mxbi.camera.set_overlay("Trial 12")` when a camera exists. Use only
+non-sensitive monitor text. USB reads the atomically replaced
+`~/.config/mediamtx/overlay.txt`. The Pi uses short printable ASCII text.
+Starting and stopping recording never changes the overlay. Initialization
+and exit clear it.
+
+After entering Experiment, call `camera.start_recording()` on an idle fMP4
+path. Closing the rig stops recording. After the run, `camera.export()`
+or `mxbiflow.driver.export_recording(result.path)` remuxes each retained
+segment to a separate MP4 with FFmpeg. Keep the hidden .camera-raw directory
+and .camera.json for recovery. Never submit an incomplete export. File times
+are approximate. The check allows 1.25 s at startup for a keyframe and 250 ms
+between segments or at stop. These limits are monitoring heuristics, not
+exposure guarantees.

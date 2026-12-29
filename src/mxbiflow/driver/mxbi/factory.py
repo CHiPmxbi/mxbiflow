@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,7 @@ from ..detector import (
 from ..eyetracker import Eyetracker, EyetrackerConfig
 from ..eyetracker.registry import create_eyetracker, discover_plugins, eyetracker_model
 from ..peripheral.beam_break_sensor import RPIIRBreakBeamSensor
+from ..peripheral.camera import Camera
 from ..peripheral.rfid import DorsetLID665v42
 from ..rewarder import (
     MockRewarder,
@@ -36,7 +37,8 @@ else:
 
 
 class CameraConfig(BaseModel):
-    capture_latency_ms: int = Field(default=0, ge=0)
+    source: str = Field(default="live", pattern=r"^[a-zA-Z0-9_-]+$")
+    backend: Literal["usb", "rpiCamera"] = "usb"
 
 
 class AudioModel(BaseModel):
@@ -50,7 +52,7 @@ class MXBIModel(BaseModel):
     """The rig hardware."""
 
     audio: AudioModel = Field(default_factory=AudioModel)
-    camera: CameraConfig = CameraConfig()
+    camera: CameraConfig | None = None
     screen_size: tuple[int, int] = Field(default=(1024, 600), title="Screen size")
     rewarders: list[RewarderModel] = Field(default_factory=list, title="Rewarders")
     detectors: list[DetectorModel] = Field(default_factory=list, title="Detectors")
@@ -66,6 +68,9 @@ class MXBIModel(BaseModel):
 
 def build_mxbi(config: MXBIModel, logger=None) -> MXBI:
     return MXBI(
+        camera=Camera(config.camera.source, backend=config.camera.backend)
+        if config.camera
+        else None,
         screen_size=Screen(*config.screen_size),
         rewarders=_build_rewarders(config.rewarders, logger),
         detectors=_build_detectors(config.detectors),
