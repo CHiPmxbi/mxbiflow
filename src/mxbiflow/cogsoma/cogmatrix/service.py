@@ -212,6 +212,8 @@ def _experiment_code(root: Path) -> CodeVersion | None:
         if not (root / ".git").exists():
             return None
         version = code_version(root)
+        if version is None:
+            return None
         address = version.repository
         if "://" not in address:
             # SSH shorthand, e.g. git@host:team/task.git.

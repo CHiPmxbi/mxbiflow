@@ -415,6 +415,19 @@ class CogMatrixTests(unittest.TestCase):
         assert saved is not None
         self.assertEqual(saved.repository, code["repository"])
 
+    def test_missing_git_metadata_still_records_and_resumes(self) -> None:
+        with patch(
+            "mxbiflow.cogsoma.cogmatrix.service.code_version", return_value=None
+        ) as version:
+            self.run_session(offline_after_start=True)
+            self.assertIsNone(self.record().code)
+            self.fake.offline = False
+            self.upload()
+        version.assert_called_once_with(self.root)
+        self.assertNotIn("code", self.fake.calls[0][1])
+        self.assertEqual(self.names().count("create"), 1)
+        self.assertEqual(self.names()[-1], "close")
+
     def test_no_git_omits_code(self) -> None:
         with patch(
             "mxbiflow.cogsoma.cogmatrix.service.code_version",
