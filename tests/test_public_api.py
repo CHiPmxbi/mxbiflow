@@ -13,6 +13,8 @@ from mxbiflow.scene import Scene, SceneManager
 class PublicApiTests(unittest.TestCase):
     def test_top_level_exports_are_explicit(self) -> None:
         expected_exports = {
+            "Experiment",
+            "Result",
             "CommandRegistry",
             "MXBIFlow",
             "NoParams",

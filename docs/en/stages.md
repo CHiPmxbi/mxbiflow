@@ -99,46 +99,18 @@ session.set_stage_config(config.model_copy(update={"reward_duration_ms": 80}))
 `set_stage_config(new_config, *, animal=None, stage=None)` takes the current
 animal and stage by default, raises `TypeError` unless `new_config` is an
 instance of the stage's `config_model`, and keeps the fields that differ from
-the stage default as the animal's own defaults. A completed run writes every
-animal's configuration back: a run from cogmote sends its whole configuration to cogmote
-through cogmoteGO (`PUT /run/config`), the first step after the run, and every run to
-`config/configuration.json`. An aborted or crashed run writes
-nothing back, so the next run starts where it did.
+the stage default as the animal's own defaults.
 
-## Reporting a trial
+## Local results
 
-After each trial, a scene reports the result once:
+Call `session.add_trial()` once per trial. Returning animals get a new visit directory.
 
 ```python
-self._mxbiflow.publish_trial(result, correct=is_correct)
+from mxbiflow.infra import DataLogger
+log = DataLogger(session, animal=animal.name, stage=self.name())
+log.save(record)
 ```
 
-mxbiflow patches the device status in cogmoteGO (animal and `stage@level`, or only the
-stage when it has no levels)
-so the cogmote device page shows the run live, and publishes the record to the `trials` broadcast. An event
-holds the trial's context at the top level (`trial_id`, `animal`, `stage`,
-`level`, `correct`, the rest of `AnimalBaseInfo` and `session_id`) and the
-record under `record`, without the record's `AnimalBaseInfo` field, which is
-the top level's source. From the record model mxbiflow also derives the hint
-for cogmote's live data table and publishes it to `trials.schema`
-(`mxbiflow.cogsoma.cogmote.trial_event`): field `title`, and `unit`, `decimals` and
-`COLUMN` (a default column) in `json_schema_extra`:
+`data/<date>/<run>/<animal>/<visit>/<stage>/result.jsonl`
 
-```python
-from mxbiflow.models import COLUMN
-
-response_latency_ms: float | None = Field(
-    None,
-    title="Reaction time",
-    json_schema_extra={"unit": "ms", "decimals": 0, **COLUMN},
-)
-```
-
-A plain mapping is still accepted and published as is, without a record
-hint. Pass
-`correct=None` for trials that should not count toward accuracy. Requests
-run on a background thread; when cogmoteGO is unreachable they are logged
-and dropped, and the game loop carries on.
-
-[cogmote.md](cogmote.md) lists everything an experiment and cogmote send
-each other, and the rules both sides keep.
+Only accessing `log.path` creates the trial directory. Saving a row does not broadcast it.

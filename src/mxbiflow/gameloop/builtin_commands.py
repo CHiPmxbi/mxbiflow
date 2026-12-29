@@ -1,4 +1,4 @@
-"""mxbiflow's own remote commands: the operator's actions as cogmote offers them.
+"""mxbiflow's own remote commands: the operator's actions available for explicit registration.
 
 See ``docs/en/remote-control.md``.
 """

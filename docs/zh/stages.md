@@ -80,37 +80,16 @@ session.set_stage_config(config.model_copy(update={"reward_duration_ms": 80}))
 
 `set_stage_config(new_config, *, animal=None, stage=None)` 默认修改当前动物的当前阶段。`new_config` 必须是该阶段 `config_model` 的实例，否则抛出 `TypeError`。与阶段默认值不同的字段会保存为这只动物自己的默认值。
 
-运行正常结束后，每只动物的配置都会写回：
+## 本地保存
 
-- 所有运行都写回 `config/configuration.json`；
-- 从 cogmote 启动的运行，还会通过 cogmoteGO 把整个 session 发给 cogmote（`PUT /run/config`）。这是运行结束后的第一个步骤。
-
-中止或崩溃的运行不写回任何内容，所以下一次运行的起点和这次相同。
-
-## 上报 trial
-
-每个 trial 结束后，场景上报一次结果：
+每个 Trial 先调用一次 `session.add_trial()`。同一动物离开后重新进入会有新的来访目录。
 
 ```python
-self._mxbiflow.publish_trial(result, correct=is_correct)
+from mxbiflow.infra import DataLogger
+log = DataLogger(session, animal=animal.name, stage=self.name())
+log.save(record)
 ```
 
-mxbiflow 会更新 cogmoteGO 里的设备状态（动物和 `stage@level`，没有等级时只有阶段），这样 cogmote 的设备页面就能实时显示运行情况。同时，它把这条记录发布到 `trials` 广播。事件的顶层是 trial 的上下文：`trial_id`、`animal`、`stage`、`level`、`correct`、`AnimalBaseInfo` 的其余字段和 `session_id`。记录本身放在 `record` 下，其中不含 `AnimalBaseInfo` 字段，因为它的内容已经在顶层。
+`data/<date>/<run>/<animal>/<visit>/<stage>/result.jsonl`
 
-mxbiflow 还会根据记录的模型，生成 cogmote 实时数据表的显示提示，并发布到 `trials.schema`（`mxbiflow.cogsoma.cogmote.trial_event`）。提示来自字段的 `title`，以及 `json_schema_extra` 里的 `unit`、`decimals` 和 `COLUMN`（默认显示为一列）：
-
-```python
-from mxbiflow.models import COLUMN
-
-response_latency_ms: float | None = Field(
-    None,
-    title="Reaction time",
-    json_schema_extra={"unit": "ms", "decimals": 0, **COLUMN},
-)
-```
-
-也可以传入普通的字典，它会原样发布，但没有显示提示。不应计入正确率的 trial，传入 `correct=None`。
-
-请求在后台线程中发送。连不上 cogmoteGO 时，请求会记入日志并丢弃，游戏循环继续运行。
-
-实验与 cogmote 之间交换的全部内容，以及双方都要遵守的规则，参见[与 cogmote 交换的数据](cogmote.md)。
+首次访问 `log.path` 才会创建 Trial 子目录。保存不会广播。

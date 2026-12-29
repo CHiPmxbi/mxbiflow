@@ -1,7 +1,6 @@
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 
 from pydantic import BaseModel
 
@@ -14,17 +13,6 @@ from ..models.trial import TrialMark, split_record
 from .path import get_data_dir_path
 
 
-class TrialPublisher(Protocol):
-    """Takes each finished trial, to report it outside the rig."""
-
-    def publish(
-        self,
-        record: BaseModel | Mapping[str, object],
-        *,
-        correct: bool | None,
-    ) -> None: ...
-
-
 class MXBIFlow:
     """The run as its scenes see it: the session, the hardware, the timer and the trials.
 
@@ -35,8 +23,6 @@ class MXBIFlow:
         self._session = session
         self._timer = FrameTimer()
         self._mxbi = mxbi
-        self.trial_publisher: TrialPublisher | None = None
-        """Gets every trial too; without one, trials stay on the rig."""
         self._trials: list[TrialMark] = []
 
     @property
@@ -73,13 +59,12 @@ class MXBIFlow:
     def data_dir(self) -> Path:
         return get_data_dir_path()
 
-    def publish_trial(
+    def record_trial(
         self, record: BaseModel | Mapping[str, object], *, correct: bool | None
     ) -> None:
         """Report a finished trial of the current animal.
 
-        Counts it in the run summary and gives it to ``trial_publisher``, if the run
-        has one. Call it once per trial; ``correct=None``
+        Store a local trial mark. Call it once per trial; ``correct=None``
         leaves the trial out of accuracy. Pass the record model, not its dump: its
         ``AnimalBaseInfo`` has the level and the trial number the trial started with.
         Without it they come from the session.
@@ -98,8 +83,6 @@ class MXBIFlow:
                 correct=correct,
             )
         )
-        if self.trial_publisher is not None:
-            self.trial_publisher.publish(record, correct=correct)
 
     def update(self) -> None:
         self._timer.update()

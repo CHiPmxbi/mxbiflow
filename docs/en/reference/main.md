@@ -14,10 +14,6 @@ What an experiment's `main` and scenes import first.
 
 ::: mxbiflow.utils.logger
 
-## `mxbiflow.ui.run_end_window`
-
-::: mxbiflow.ui.run_end_window
-
 ## `mxbiflow.errors`
 
 ::: mxbiflow.errors

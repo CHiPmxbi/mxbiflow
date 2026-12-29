@@ -14,16 +14,8 @@ Normal completion atomically replaces the specified file with updated progress. 
 | Wizard settings | `<experiment>/config/mxbi_panel.json` |
 | Frequency response table | `~/.config/mxbi/frequency_response_table.json` |
 
-`db.json` lists the experimenters and maps each RFID tag to an animal's name;
-the experiment panel saves only animals listed there. It is the rig's copy of the
-animals in CogMatrix, for when that is out of reach. A run from cogmote adds its
-animals and experimenter, and the panels add the animals CogMatrix offers to a
-signed-in operator. CogMatrix wins: an animal replaces those with its name or its
-tag. Nothing is removed, so an animal deleted in CogMatrix stays until you delete it. An animal has exactly one
-RFID tag: a name under more than one tag refuses the run.
+The local database lists experimenters and animals by RFID tag.
 
 ```json
 { "experimenter": ["me"], "animals": { "0001": "Mira", "0002": "Kiwi" } }
 ```
-
-Local runs try the optional cogmoteGO connection. Enabling recording or reports requires the corresponding local service.

@@ -12,11 +12,11 @@ mxbiflow 是为 MXBI、cagelab-2 等笼内训练设备设计的实验框架。
 
 ## 安装
 
-使用 Python 3.14 或更高版本和 uv。在 mxbiflow 仓库目录中执行以下命令。三个 SDK 的完整 Git 提交号已锁定在 `pyproject.toml` 和 `uv.lock` 中，无需相邻工作树。仓库仍为私有时，Git 账号需要具备 `cagelab/cogmatrix-python`、`cagelab/cogmote` 和 `cagelab/pymoteGO` 的读取权限。
+Python 3.14 及以上版本，使用 uv 安装。框架只需本地依赖。
 
 ```shell
 uv sync --locked
-uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
+uv run python -c "import mxbiflow"
 ```
 
 ## 一个小实验
@@ -29,7 +29,10 @@ from pathlib import Path
 from pygame import MOUSEBUTTONDOWN, Event, Surface
 
 from mxbiflow import Scene, SceneManager, set_base_path
-from mxbiflow.cogsoma import parse_flags, report_failures, run_experiment
+from mxbiflow import Experiment
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_run_config_path
+from mxbiflow.ui.wizard import run_wizard
 from mxbiflow.utils.logger import setup_logging
 
 
@@ -51,14 +54,19 @@ class Touch(Scene):
         screen.fill("darkgreen")
 
 
-@report_failures
 def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
     scenes.register([Touch])
 
-    run_experiment(scenes, parse_flags(), experiment="TouchTraining")
+    path = get_run_config_path()
+    if run_wizard(scenes):
+        config = Configuration.read(path)
+        with Experiment(scenes, config.session) as experiment:
+            result = experiment.run()
+        config.with_subjects(experiment.session.subjects()).write(path)
+        print(result.path)
 
 
 if __name__ == "__main__":
@@ -78,10 +86,6 @@ uv run main.py
 使用模拟检测器时，按 `0` 让第一只动物来到设备前，按 `l` 让它离开，按 `q` 结束实验。
 
 <!-- --8<-- [end:introduction] -->
-
-## 从 cogmote 启动
-
-同一入口支持本地和 cogmoteGO 传入的 `--config PATH`。硬件保存在 `~/.config/mxbi/hardware.json`。录像、发送报告、记录到 CogMatrix 三项默认关闭。详见[编写 main](docs/zh/main.md)。
 
 ## 文档
 

@@ -1,6 +1,5 @@
 import json
 import os
-import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,14 +16,6 @@ from PySide6.QtWidgets import QApplication
 from subjects import make_subject
 
 from mxbiflow import init_gameloop
-from mxbiflow.cogsoma import (
-    failures,
-    load_config,
-    report_failures,
-    start,
-)
-from mxbiflow.cogsoma.cogmatrix import service as cogmatrix_service
-from mxbiflow.cogsoma.rig import SavedLocally
 from mxbiflow.core.config_store import InvalidConfigError
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.context import MXBIFlow
@@ -36,7 +27,6 @@ from mxbiflow.core.path import (
     set_base_path,
 )
 from mxbiflow.infra.data_logger import DataLogger
-from mxbiflow.infra.post_processing import SessionSummary
 from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
 from mxbiflow.models.stage_config import StageConfig, StageLevel
@@ -44,7 +34,6 @@ from mxbiflow.scene import SceneManager
 from mxbiflow.scene.idle.idle import IDLE
 from mxbiflow.scene.scene import Scene
 from mxbiflow.ui.experiment_panel import ExperimentPanel
-from mxbiflow.ui.run_end_window import RunEndWindow, show_summary
 
 MIRA = make_subject(name="Mira", rfid_tag="t1", stage="train")
 SESSION = SessionConfig(unknown_animal_as="Mira", subjects=(MIRA,))
@@ -65,7 +54,7 @@ class TemporaryHome(unittest.TestCase):
             )
         )
         self.enterContext(patch("sounddevice.OutputStream"))
-        self.enterContext(patch.dict(os.environ, {"COGMOTE_URL": ""}))
+
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         home = patch.dict(os.environ, {"HOME": directory.name})
@@ -126,32 +115,15 @@ class Train(Scene):
         self._trial_done = True
         mxbiflow = self._mxbiflow
         animal = mxbiflow.session.require_current_animal()
-        DataLogger(
-            mxbiflow.session, animal=animal.name, stage="train", name="result"
-        ).save({"trial": 1})
         mxbiflow.session.add_trial()
-        mxbiflow.publish_trial({"trial": 1}, correct=True)
+        DataLogger(mxbiflow.session, animal=animal.name, stage="train").save(
+            {"trial": 1}
+        )
+        mxbiflow.record_trial({"trial": 1}, correct=True)
         pygame.event.post(Event(pygame.QUIT))
 
     def draw(self, screen: Surface) -> None:
         pass
-
-
-def run_main(manager: SceneManager) -> None:
-    """The local part of an experiment's ``main``."""
-
-    @report_failures
-    def main() -> None:
-        config = load_config(manager)
-        assert isinstance(config, Configuration)
-        game = init_gameloop(
-            manager, config.session, config.hardware, experiment="TestTask"
-        )
-        with game:
-            game.play()
-        show_summary(game)
-
-    main()
 
 
 class Promote(Train):
@@ -175,6 +147,27 @@ class Promote(Train):
             pygame.event.post(Event(pygame.QUIT))
 
 
+class ExperimentTests(TemporaryHome):
+    def test_prepared_then_run_no_platform(self) -> None:
+        from mxbiflow import Experiment
+        from mxbiflow.core.hardware import hardware_lock
+
+        manager = SceneManager()
+        manager.register({"idle": Idle, "train": Train})
+        manager.default_scene = "idle"
+        with Experiment(manager, SESSION) as experiment:
+            self.assertIsNone(manager.current)
+            with self.assertRaises(InvalidConfigError), hardware_lock(edit=True):
+                self.fail("hardware must stay locked")
+            result = experiment.run()
+        with hardware_lock(edit=True):
+            self.assertFalse(pygame.display.get_init())
+        self.assertTrue(
+            (result.path / "Mira" / "1" / "train" / "result.jsonl").is_file()
+        )
+        self.assertFalse(get_run_config_path().exists())
+
+
 class SavedConfigurationTests(TemporaryHome):
     """``play`` leaves the run's configuration for a next start by hand."""
 
@@ -190,16 +183,13 @@ class SavedConfigurationTests(TemporaryHome):
             configuration.session,
             configuration.hardware,
             experiment="TestTask",
-            config_path=path,
         )
-        self.addCleanup(pygame.display.quit)
+        file = path or get_run_config_path()
+        if path is None:
+            configuration.write(file)
         with game:
-            self.assertFalse(get_run_config_path().exists())
-            try:
-                game.play()
-            except RuntimeError:
-                pygame.event.post(Event(pygame.QUIT))  # a person stops the run
-                raise
+            game.run()
+        configuration.with_subjects(game.session.subjects()).write(file)
 
     @property
     def session(self) -> dict[str, Any]:
@@ -249,93 +239,6 @@ class SavedConfigurationTests(TemporaryHome):
             2,
         )
 
-    def test_real_launcher_promotes_offline_with_either_start_signal(self) -> None:
-        from mxbiflow.cogsoma import launch
-
-        path = get_run_config_path().with_name("trial.json")
-        self.addCleanup(pygame.display.quit)
-        for managed in (False, True):
-            self.write(path, self.session)
-            scenes = SceneManager()
-            scenes.register({"idle": Idle, "train": Promote})
-            scenes.default_scene = "idle"
-            with (
-                self.subTest(managed=managed),
-                patch.dict(
-                    os.environ,
-                    COGMOTE_MANAGED="1" if managed else "0",
-                    NOTIFY_SOCKET="@test",
-                ),
-                patch.object(failures.Startup, "ready") as ready,
-                patch.object(failures.Startup, "reject") as reject,
-                patch.object(
-                    socket.socket,
-                    "connect",
-                    side_effect=ConnectionRefusedError("offline"),
-                ) as connect,
-                patch.object(
-                    socket.socket,
-                    "connect_ex",
-                    side_effect=ConnectionRefusedError("offline"),
-                ),
-                patch.object(launch, "show_summary") as summary,
-            ):
-                launch.run_experiment(
-                    scenes, start.RunFlags(config=path), experiment="TestTask"
-                )
-                self.assertTrue(connect.called)
-                self.assertEqual(ready.call_count, int(managed))
-                reject.assert_not_called()
-                self.assertEqual(summary.called, not managed)
-                self.assertEqual(
-                    json.loads(path.read_bytes())["subjects"][0]["config"]["progress"][
-                        "level"
-                    ],
-                    2,
-                )
-                self.assertFalse(get_run_config_path().exists())
-
-    def test_recording_failure_keeps_normal_writeback_and_summary(self) -> None:
-        from mxbiflow.cogsoma import launch
-
-        path = get_run_config_path().with_name("camera.json")
-        self.write(path, {**self.session, "record_video": True})
-        scenes = SceneManager()
-        scenes.register({"idle": Idle, "train": Promote})
-        scenes.default_scene = "idle"
-        self.addCleanup(pygame.display.quit)
-        with (
-            patch.dict(os.environ, COGMOTE_MANAGED="1", NOTIFY_SOCKET="@test"),
-            patch.object(failures.Startup, "ready") as ready,
-            patch.object(failures.Startup, "reject") as reject,
-            patch("mxbiflow.cogsoma.camera.service.CameraRecording") as camera,
-            patch("mxbiflow.cogsoma.cogmote.service.CogmoteStatus") as status,
-            patch.object(
-                socket.socket, "connect", side_effect=ConnectionRefusedError("offline")
-            ),
-            patch.object(
-                socket.socket,
-                "connect_ex",
-                side_effect=ConnectionRefusedError("offline"),
-            ),
-        ):
-            camera.return_value.stop.side_effect = RuntimeError("recorder offline")
-            launch.run_experiment(
-                scenes, start.RunFlags(config=path), experiment="TwoChoice"
-            )
-            ready.assert_called_once()
-            reject.assert_not_called()
-            self.assertEqual(
-                status.return_value.publish_summary.call_args.args[0].experiment,
-                "TwoChoice",
-            )
-            self.assertEqual(
-                json.loads(path.read_bytes())["subjects"][0]["config"]["progress"][
-                    "level"
-                ],
-                2,
-            )
-
     def test_explicit_file_receives_progress_only_on_success(self) -> None:
         path = get_run_config_path().with_name("explicit.json")
         self.write(path, self.session)
@@ -384,76 +287,6 @@ class SavedConfigurationTests(TemporaryHome):
             self.play()
 
         self.assertEqual(self.saved_level(), 1)
-
-
-class LocalRunTests(TemporaryHome):
-    def test_a_session_completes_without_any_request(self) -> None:
-        self.write(get_run_config_path(), CONFIGURATION["session"])
-        manager = SceneManager()
-        manager.register({"idle": Idle, "train": Train})
-        manager.default_scene = "idle"
-
-        connections: list[object] = []
-
-        def refuse(_socket: socket.socket, address: object) -> None:
-            connections.append(address)
-            raise OSError("local runs make no request")
-
-        count_down = RunEndWindow.count_down
-        summaries: list[SessionSummary] = []
-
-        def show(window: RunEndWindow, *, buttons: bool) -> None:
-            summaries.append(window.summary)
-            count_down(window, 0.0, buttons=buttons)
-
-        with (
-            patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(RunEndWindow, "count_down", show),
-            patch.object(cogmatrix_service, "PendingSession") as pending_session,
-            patch.object(socket.socket, "connect", refuse),
-            patch.object(socket.socket, "connect_ex", refuse),
-        ):
-            run_main(manager)
-
-        self.assertEqual(connections, [])
-        pending_session.assert_not_called()
-        self.assertEqual(
-            [
-                json.loads(line)["trial"]
-                for result in get_data_dir_path().rglob("result.jsonl")
-                for line in result.read_text().splitlines()
-            ],
-            [1],
-        )
-        self.assertEqual(summaries[0].animals[0].trials, 1)
-        # The file keeps the rest of the configuration and where the subject is now.
-        self.assertEqual(
-            Configuration.read(get_run_config_path()),
-            Configuration.model_validate(CONFIGURATION),
-        )
-
-    def test_a_missing_configuration_exits_1_without_a_notification(self) -> None:
-        with (
-            patch.object(start, "run_rig_wizard", return_value=SavedLocally()),
-            patch.object(failures, "notify") as notify,
-            self.assertRaises(SystemExit) as raised,
-        ):
-            run_main(SceneManager())
-
-        self.assertEqual(raised.exception.code, 1)
-        notify.assert_not_called()
-
-    def test_an_invalid_configuration_in_the_wizard_exits_1(self) -> None:
-        self.write(get_run_config_path(), {"session": {}, "hardware": {"screen": 1}})
-        with (
-            patch("mxbiflow.ui.wizard.require_application"),
-            patch.object(failures, "notify") as notify,
-            self.assertRaises(SystemExit) as raised,
-        ):
-            run_main(SceneManager())
-
-        self.assertEqual(raised.exception.code, 1)
-        notify.assert_not_called()
 
 
 class Panels(TemporaryHome):

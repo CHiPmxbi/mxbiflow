@@ -137,14 +137,21 @@ class Session:
     def animal_data_path(self, animal: str) -> Path:
         if animal not in self.state.animals:
             raise ValueError(f"animal {animal} not found")
-        return Path(animal) / self.data_path
+        return self.data_path / animal
 
     def absolute_animal_data_path(self, animal: str) -> Path:
         return self._data_root / self.animal_data_path(animal)
 
+    def visit_path(self, animal: str) -> Path:
+        root = self.absolute_animal_data_path(animal)
+        visit = self.state.animals[animal].current_animal_session
+        if visit is None:
+            raise RuntimeError("no current visit")
+        return root / str(visit.session_id)
+
     @property
     def screenshot_data_path(self) -> Path:
-        return Path("screenshot") / self.data_path
+        return self.data_path / "screenshot"
 
     @property
     def absolute_screenshot_data_path(self) -> Path:
@@ -184,13 +191,8 @@ class Session:
         number = self._counter.next()
         start_at = datetime.now(UTC)
         data_path = Path(start_at.strftime("%Y%m%d")) / str(number)
-        # An animal's data is in <root>/<animal>/<data path>, the run's in <root>/<data path>.
-        root = self._data_root
-        taken = next(
-            (p for p in (root / data_path, *root.glob(f"*/{data_path}")) if p.exists()),
-            None,
-        )
-        if taken is not None:
+        taken = self._data_root / data_path
+        if taken.exists():
             raise RunRefused(
                 f"session {data_path} already has data in {taken}; "
                 "start again to take the next number"

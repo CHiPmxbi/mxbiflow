@@ -6,25 +6,19 @@ readme = "README.md"
 authors = [{ name = "HuYang", email = "huyangcommit@gmail.com" }]
 requires-python = ">=3.14"
 dependencies = [
-    "cogmatrix",
-    "cogmote",
     "cyclopts>=5.3.3",
     "gpiozero>=2.0.1.post3",
-    "httpx>=0.28.1",
     "inflection>=0.5.1",
-    "keyring>=25.7.0",
     "mss>=10.2.0",
     "numpy>=2.5.2",
     "pillow>=12.3.0",
     "pydantic>=2.13.4",
     "pygame-ce>=2.5.8",
     "pyglet>=2.1.16",
-    "pymotego",
     "pyserial>=3.5",
     "pyside6>=6.11.2",
     "qtawesome>=1.4.2",
     "rich>=15.0.0",
-    "segno>=1.6.6",
     "sounddevice>=0.5.6",
     "soundfile>=0.14.0",
     "soxr>=1.1.0",
@@ -40,11 +34,6 @@ include = ["src/mxbiflow", "tests"]
 extraPaths = ["src"]
 typeCheckingMode = "basic"
 reportPrivateUsage = "error"
-
-[tool.uv.sources]
-cogmatrix = { git = "https://github.com/cagelab/cogmatrix-python.git", subdirectory = "packages/sdk", rev = "89d992e2785c094432aca4de6ec9cbd998d12fec" }
-cogmote = { git = "https://github.com/cagelab/cogmote.git", subdirectory = "sdk/python", rev = "c731cb2d882a2a2f95539c3fa8e342c24732a0ee" }
-pymotego = { git = "https://github.com/cagelab/pymoteGO.git", rev = "93018bc65a9373ead5b0f3149afc876b64442f60" }
 
 [project.scripts]
 mxbiflow = "mxbiflow.__main__:main"

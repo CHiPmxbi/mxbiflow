@@ -10,4 +10,4 @@
 | [游戏循环](game.md) | 正在运行的游戏，以及根据正确率决定升级还是降级 |
 | [硬件](hardware.md) | 奖励器、检测器、眼动仪和声音 |
 | [素材](assets.md) | 场景使用的图片、声音和精灵（sprite） |
-| [cogmote 与 CogMatrix](cogsoma.md) | 从 cogmote 启动的运行使用的各个服务 |
+| [Progress](cogsoma.md) | mxbiflow.infra.progress |

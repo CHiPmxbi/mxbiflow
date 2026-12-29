@@ -1,4 +1,4 @@
-"""What a person can do to a run, at the keyboard and from cogmote."""
+"""What a person can do to a run, at the keyboard or from the experiment."""
 
 from datetime import UTC, datetime
 

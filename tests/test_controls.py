@@ -39,7 +39,7 @@ class Plain(Scene):
         self._running = True
 
     def quit(self) -> None:
-        self._mxbiflow.publish_trial({}, correct=True)
+        self._mxbiflow.record_trial({}, correct=True)
         self._running = False
 
     def handle_event(self, event: Event) -> None: ...

@@ -5,15 +5,12 @@ Example local `--config` file
 ```json
 {
   "enable_audio": false,
-  "record_video": false,
-  "send_report": false,
-  "cogmatrix": {"enabled": false},
   "unknown_animal_as": "Mira",
   "subjects": [{"name": "Mira", "rfid_tag": "0001", "config": {"stage": "idle"}}]
 }
 ```
 
-A run requires at least one animal. All four independent switches default to false. Set `enable_audio` to true for auditory stimuli. The output must open before the session starts. Disabled sessions never open it. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. Hardware is read separately.
+Configure at least one animal. Enable audio for auditory tasks.
 
 ## Subjects
 

@@ -10,4 +10,4 @@ Generated from the source: what an experiment uses. Everything else in mxbiflow 
 | [Game loop](game.md) | The running game and settling a stage |
 | [Hardware](hardware.md) | Rewarders, detectors, eye trackers and sound |
 | [Assets](assets.md) | Images, sounds and sprites for scenes |
-| [cogmote and CogMatrix](cogsoma.md) | The services of a run from cogmote |
+| [Progress](cogsoma.md) | mxbiflow.infra.progress |

@@ -5,15 +5,12 @@
 ```json
 {
   "enable_audio": false,
-  "record_video": false,
-  "send_report": false,
-  "cogmatrix": {"enabled": false},
   "unknown_animal_as": "Mira",
   "subjects": [{"name": "Mira", "rfid_tag": "0001", "config": {"stage": "idle"}}]
 }
 ```
 
-启动至少需要一只动物。四个独立开关默认关闭。听觉实验需要显式设置 `enable_audio` 为 true，音频设备打开失败时拒绝启动。关闭时不打开音频输出。启用录像和 CogMatrix 记录时必须在启动前分别确认录像和注册成功。报告在运行结束时发送。硬件单独从本机读取。
+启动至少需要一只动物。听觉实验需要启用音频。
 
 ## 动物
 

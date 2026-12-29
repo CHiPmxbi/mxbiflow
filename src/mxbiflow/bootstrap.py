@@ -1,10 +1,13 @@
 """Build the game loop from a run's configuration."""
 
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
 from .core.configuration import Configuration
+from .core.hardware import hardware_lock, read_hardware
 from .core.path import get_base_path, get_data_dir_path, get_runtime_state_path
 from .driver import MXBI, MXBIModel
 from .driver import build_mxbi as build_driver_mxbi
@@ -39,7 +42,6 @@ def init_gameloop(
     hardware: MXBIModel,
     *,
     experiment: str,
-    config_path: Path | None = None,
 ) -> Game:
     """
     Check the configuration and put the run's parts together; ``with game:`` opens them.
@@ -90,7 +92,6 @@ def init_gameloop(
         scene_manager,
         detector_bridge,
         mxbi,
-        config_path=config_path,
     )
 
 
@@ -111,3 +112,14 @@ def stage_definitions(
         for scene in scene_manager.scenes.values()
         if scene.config_model is not None
     }
+
+
+@contextmanager
+def Experiment(
+    scenes: SceneManager, flow: SessionConfig, *, experiment: str = "Experiment"
+) -> Generator[Game]:
+    """Lock and prepare local resources. Behaviour starts only at game.run()."""
+    with hardware_lock():
+        hardware, _ = read_hardware()
+        with init_gameloop(scenes, flow, hardware, experiment=experiment) as game:
+            yield game

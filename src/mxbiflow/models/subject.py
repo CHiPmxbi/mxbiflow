@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from .levels import Levels
-from .schema import COGMATRIX_MARKER, STAGE_MARKER
+from .schema import STAGE_MARKER
 
 
 class SubjectConfig(BaseModel):
@@ -29,13 +29,11 @@ class SubjectConfig(BaseModel):
 
 
 class Subject(BaseModel):
-    """An animal that takes part; ``id`` is its CogMatrix ID."""
+    """An animal that takes part; ``id`` is an optional stable identifier."""
 
     model_config = ConfigDict(frozen=True)
 
-    id: UUID | None = Field(
-        default=None, json_schema_extra={COGMATRIX_MARKER: "subject"}
-    )
+    id: UUID | None = None
     name: str = Field(min_length=1, pattern=r"\S")
     # An MXBI animal carries exactly one RFID tag.
     rfid_tag: str = Field(min_length=1, pattern=r"\S")

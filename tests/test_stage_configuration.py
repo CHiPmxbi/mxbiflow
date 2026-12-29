@@ -153,7 +153,6 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(
             {name: marker for name, marker in markers.items() if marker},
             {
-                "id": {"x-cogmatrix": "subject"},
                 "default_scene": {"x-mxbi-stage": True},
                 "fault_fallback": {"x-mxbi-stage": True},
                 "stage": {"x-mxbi-stage": True},
@@ -161,14 +160,10 @@ class SchemaTests(unittest.TestCase):
             },
         )
 
-    def test_recording_fields_belong_to_session(self) -> None:
+    def test_recording_fields_do_not_belong_to_session(self) -> None:
         schema = SessionConfig.model_json_schema()
         self.assertNotIn("context", schema["properties"])
-        self.assertIn("cogmatrix", schema["properties"])
-        self.assertEqual(
-            set(schema["$defs"]["CogMatrixConfig"]["properties"]),
-            {"enabled", "repository_id"},
-        )
+        self.assertNotIn("cogmatrix", schema["properties"])
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@ from pathlib import Path
 from cyclopts import App, Parameter
 
 from . import set_base_path
-from .cogsoma.launch import run_experiment
-from .cogsoma.start import RunFlags
+from .bootstrap import Experiment
+from .core.configuration import Configuration
 from .core.path import get_run_config_path
 from .errors import RunRefused
 from .models.session_config import SessionConfig
@@ -55,7 +55,10 @@ def _run(config_file: Path | None) -> None:
             return
         config_file = get_run_config_path()
 
-    run_experiment(scenes, RunFlags(config=config_file), experiment="Idle")
+    configuration = Configuration.read(config_file)
+    with Experiment(scenes, configuration.session, experiment="Idle") as experiment:
+        experiment.run()
+    configuration.with_subjects(experiment.session.subjects()).write(config_file)
 
 
 def main(argv: list[str] | None = None) -> None:
