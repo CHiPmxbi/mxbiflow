@@ -31,6 +31,7 @@ def session_of(
     return Session(
         config,
         stages=stages or {},
+        experiment="TestTask",
         counter=FixedNumber(number=number),
         data_root=data_root,
     )

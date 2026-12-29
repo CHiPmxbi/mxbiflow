@@ -1,10 +1,4 @@
-# cogmote and CogMatrix
-
-The services of a run from cogmote.
-
-## `mxbiflow.cogsoma`
-
-::: mxbiflow.cogsoma
+# Local progress
 
 ## `mxbiflow.infra.progress`
 

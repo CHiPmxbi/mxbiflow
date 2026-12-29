@@ -21,7 +21,7 @@ StageLevelTables = dict[str, dict[str, list[int]]]
 
 
 class AnimalOption(NamedTuple):
-    """An animal the wizard offers; ``id`` is its CogMatrix ID, if known."""
+    """An animal the wizard offers; ``id`` is its optional stable identifier, if known."""
 
     name: str
     rfid_tag: str

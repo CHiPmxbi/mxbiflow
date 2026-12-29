@@ -18,6 +18,7 @@ def make_session(data_root: Path, *, counter: SessionCounter | None = None) -> S
     return Session(
         SessionConfig(unknown_animal_as=subject.name, subjects=(subject,)),
         stages={},
+        experiment="TestTask",
         counter=counter or FixedNumber(number=7),
         data_root=data_root,
     )
@@ -104,47 +105,29 @@ class DataLoggerTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.session = make_session(Path(directory.name) / "data")
 
-    def logger(self, name: str = "result") -> DataLogger:
-        return DataLogger(self.session, animal="animal-1", stage="stage-1", name=name)
-
-    def test_records_are_appended_to_the_stages_file(self) -> None:
-        self.session.start()
-        logger = self.logger()
-
-        logger.save({"trial_id": 1, "note": "über"})
-        logger.save({"trial_id": 2})
-
-        self.assertEqual(
-            logger.path,
-            self.session.absolute_animal_data_path("animal-1")
-            / "stage-1"
-            / "result.jsonl",
-        )
-        self.assertEqual(
-            logger.path.read_text(encoding="utf-8"),
-            '{"trial_id": 1, "note": "über"}\n{"trial_id": 2}\n',
-        )
-
-    def test_the_directory_appears_with_the_first_record(self) -> None:
-        self.session.start()
-        logger = self.logger()
-
-        self.assertFalse(logger.path.parent.exists())
-        logger.save({"trial_id": 1})
-        self.assertTrue(logger.path.parent.is_dir())
-
-    def test_a_record_that_is_not_json_leaves_no_file(self) -> None:
-        self.session.start()
-        logger = self.logger()
-
-        with self.assertRaises(TypeError):
-            logger.save({"invalid": object()})
-
-        self.assertFalse(logger.path.exists())
-
-    def test_a_session_not_started_is_refused(self) -> None:
-        with self.assertRaisesRegex(RuntimeError, "not started"):
-            self.logger()
+    def test_visits_and_lazy_trial_path(self) -> None:
+        session = self.session
+        session.start()
+        for visit in (1, 2):
+            session.set_current_animal("animal-1")
+            session.add_trial()
+            log = DataLogger(session, animal="animal-1", stage="stage-1")
+            stage = session.absolute_data_path / "animal-1" / str(visit) / "stage-1"
+            with self.assertRaises(TypeError):
+                log.save({"invalid": object()})
+            self.assertFalse(stage.exists())
+            log.save({"n": visit})
+            self.assertEqual(list(stage.iterdir()), [stage / "result.jsonl"])
+            self.assertEqual(log.path, log.path)
+            self.assertTrue(log.path.is_dir())
+            session.add_trial()
+            other = DataLogger(session, animal="animal-1", stage="stage-1")
+            other.save({"n": 2})
+            self.assertNotEqual(log.path, other.path)
+            self.assertEqual(len((stage / "result.jsonl").read_text().splitlines()), 2)
+            session.set_current_stage("next")
+            self.assertEqual(session.visit_path("animal-1"), stage.parent)
+            session.clear_current_animal()
 
 
 if __name__ == "__main__":

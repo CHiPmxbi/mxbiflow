@@ -55,10 +55,12 @@ class MXBIPanel(QDialog):
         DetectorEnum.MOCK: MockDetectorCard,
     }
 
-    def __init__(self, rig: Rig | None = None) -> None:
+    def __init__(
+        self, rig: Rig | None = None, *, source: LocalPanelSource | None = None
+    ) -> None:
         super().__init__()
         self._rig = rig
-        self._local = LocalPanelSource() if rig is None else None
+        self._local = (source or LocalPanelSource()) if rig is None else None
         self._panel_config = ConfigStore(get_mxbi_panel_config_path(), MXBIPanelConfig)
         self._config: MXBIModel | None = None
         self._editable = False

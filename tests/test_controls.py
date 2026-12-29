@@ -13,10 +13,9 @@ from sessions import session_of
 from subjects import make_subject
 
 from mxbiflow.bootstrap import stage_definitions
-from mxbiflow.commands import Reply
 from mxbiflow.core.context import MXBIFlow
 from mxbiflow.driver import MXBI
-from mxbiflow.gameloop.controls import Controls
+from mxbiflow.gameloop.controls import ActionResult, Controls
 from mxbiflow.gameloop.scheduler import Scheduler
 from mxbiflow.models.levels import Levels
 from mxbiflow.models.session_config import SessionConfig
@@ -39,7 +38,7 @@ class Plain(Scene):
         self._running = True
 
     def quit(self) -> None:
-        self._mxbiflow.publish_trial({}, correct=True)
+        self._mxbiflow.record_trial({}, correct=True)
         self._running = False
 
     def handle_event(self, event: Event) -> None: ...
@@ -100,19 +99,19 @@ class ControlsTests(unittest.TestCase):
     def test_a_level_change_creates_the_scene_again(self) -> None:
         controls = self.start()
 
-        self.assertEqual(controls.level_up(), Reply())
+        self.assertEqual(controls.level_up(), ActionResult())
         self.assertEqual(self.level(), 2)
         self.assertIsInstance(self.shown(), Touch)
-        self.assertEqual(controls.level_down(), Reply())
+        self.assertEqual(controls.level_down(), ActionResult())
         self.assertEqual(self.level(), 1)
 
     def test_levels_end_at_the_first_and_the_last(self) -> None:
         down = self.start(level=1).level_down()
-        self.assertEqual(down, Reply(ok=False, message="touch has no level 0"))
+        self.assertEqual(down, ActionResult(ok=False, message="touch has no level 0"))
         self.assertEqual(self.level(), 1)
 
         up = self.start(level=2).level_up()
-        self.assertEqual(up, Reply(ok=False, message="touch has no level 3"))
+        self.assertEqual(up, ActionResult(ok=False, message="touch has no level 3"))
         self.assertEqual(self.level(), 2)
         self.assertIsNone(self.shown())
 
@@ -128,7 +127,9 @@ class ControlsTests(unittest.TestCase):
         controls = self.start(stage="plain", level=None)
 
         for change in (controls.level_up, controls.level_down):
-            self.assertEqual(change(), Reply(ok=False, message="plain has no levels"))
+            self.assertEqual(
+                change(), ActionResult(ok=False, message="plain has no levels")
+            )
         self.assertIsNone(self.animal.current_stage.progress)
         self.assertIsNone(self.shown())
 
@@ -143,7 +144,7 @@ class ControlsTests(unittest.TestCase):
             lambda: controls.switch_stage("plain"),
         ):
             self.assertEqual(
-                action(), Reply(ok=False, message="no animal is at the device")
+                action(), ActionResult(ok=False, message="no animal is at the device")
             )
         self.assertEqual(self.animal.current_stage_name, "touch")
         self.assertEqual(self.level(), 1)
@@ -192,7 +193,7 @@ class ControlsTests(unittest.TestCase):
         reply = self.start().reward(300)
 
         self.mxbi.rewarder.give_reward.assert_called_once_with(300)
-        self.assertEqual(reply, Reply(message="gave a 300 ms reward"))
+        self.assertEqual(reply, ActionResult(message="gave a 300 ms reward"))
 
     def test_quit_is_only_a_request(self) -> None:
         controls = self.start()
@@ -212,7 +213,7 @@ class ControlsTests(unittest.TestCase):
             with patch.object(
                 pygame.display, "get_surface", return_value=Surface((4, 3))
             ):
-                self.assertEqual(controls.screenshot(), Reply())
+                self.assertEqual(controls.screenshot(), ActionResult())
 
             (image,) = self.session.absolute_screenshot_data_path.iterdir()
             self.assertEqual(pygame.image.load(image).get_size(), (4, 3))

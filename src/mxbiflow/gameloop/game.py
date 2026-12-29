@@ -1,47 +1,39 @@
 import signal
+from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Self
 
 import pygame
 from pygame import Event
 
-from mxbiflow.driver import MXBI
+from mxbiflow.driver import MXBI, MXBIModel
 
-from ..commands import CommandRegistry
 from ..core.configuration import Configuration
-from ..core.context import MXBIFlow, TrialPublisher
-from ..core.path import get_run_config_path
+from ..core.context import MXBIFlow
 from ..errors import DeviceFailed, RunRefused
 from ..models.session import Session
 from ..scene import SceneManager
-from ..scene.idle.idle import IDLE
+from ..utils.atomic_write import atomic_write
 from ..utils.logger import logger
-from .builtin_commands import builtin_commands
 from .controls import Controls
 from .detector_bridge import DetectorBridge
-from .failure_screen import FailureScreen
 from .scheduler import Scheduler
 from .shortcuts import handle_key
 
 
-class RemoteControl(Protocol):
-    """Runs the commands that arrive from outside the rig, once per frame."""
-
-    def poll(self) -> None: ...
+@dataclass(frozen=True)
+class Result:
+    path: Path
+    started_at: datetime
+    ended_at: datetime
 
 
 class Game:
-    """One run: ``with game:`` opens the rig and starts the session, ``play`` runs it.
-
-    Creating a ``Game`` only puts its parts together. The rig closes and the session ends
-    as soon as ``play`` returns, or when the ``with`` block ends before that.
-
-    After an error in ``play``, or later in the ``with`` block, the animals see the
-    session's ``fault_fallback`` scene or a black screen, not the desktop: the block then
-    ends only when a person stops the run. The services in the block report the error
-    before that.
-    """
+    """One prepared run. No scene begins before run()."""
 
     def __init__(
         self,
@@ -51,6 +43,7 @@ class Game:
         detector_bridge: DetectorBridge,
         mxbi: MXBI,
     ) -> None:
+
         self._configuration = configuration
         self._scene_manager = scene_manager
         if session.config.default_scene:
@@ -67,14 +60,10 @@ class Game:
         self._scheduler = Scheduler(self._mxbiflow, self._scene_manager)
 
         self._controls = Controls(self._mxbiflow, self._scheduler, self._scene_manager)
-        stages = [name for name in scene_manager.scenes if name != IDLE.name()]
-        self._commands = CommandRegistry(builtin_commands(self._controls, stages))
 
         self._clock = pygame.time.Clock()
         self._open = False
         self._played = False
-        self._accepted = False
-        self._failure_screen = FailureScreen(self._mxbiflow, self._open_window)
 
     def __enter__(self) -> Self:
         """Open the window and the hardware, then start the session.
@@ -86,9 +75,11 @@ class Game:
             self._screen = self._open_window()
             self._detector_bridge.register()
             self._open_hardware()
-            self._start_first_scene()
+
             # Last: hardware that does not open takes no session number.
             self._session.start()
+            if self._mxbi.camera:
+                self._mxbi.camera.output = self._session.absolute_data_path
         except BaseException:
             self._close_after_error()
             raise
@@ -100,22 +91,11 @@ class Game:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        """Close what is still open, after a failed run only once a person stopped it."""
+        """Release remaining resources without hiding the original error."""
         if error is None:
             self._close()
             return
-        try:
-            # Ctrl+C is no Exception: a person ended the run.
-            if self._played and isinstance(error, Exception):
-                self._wait_after_failure()
-        finally:
-            self._close_after_error()
-
-    def _wait_after_failure(self) -> None:
-        if not self._failure_screen.shown:
-            # It failed after ``play``: the hardware a scene may use is closed.
-            self._failure_screen.show()
-        self._failure_screen.wait_until_stopped()
+        self._close_after_error()
 
     def _open_window(self) -> pygame.Surface:
         if not pygame.display.get_init():
@@ -146,6 +126,11 @@ class Game:
         return self._mxbiflow
 
     @property
+    def hardware(self) -> MXBIModel:
+        """Local hardware settings held under the experiment lock."""
+        return self._configuration.hardware
+
+    @property
     def session(self) -> Session:
         return self._session
 
@@ -154,71 +139,43 @@ class Game:
         """What the rig's operator can do to the run, such as ending it."""
         return self._controls
 
-    @property
-    def commands(self) -> CommandRegistry:
-        """mxbiflow's commands, for a ``RemoteControl``; an experiment registers its
-        own here, before ``play``."""
-        return self._commands
-
-    def accept(self) -> None:
-        """Commit only after hardware and required services are ready."""
-        if not self._open:
-            raise RuntimeError("open the game before acceptance")
-        if not self._accepted:
-            self._save_configuration()
-            self._accepted = True
-
-    def play(
-        self,
-        *,
-        trial_publisher: TrialPublisher | None = None,
-        remote_control: RemoteControl | None = None,
-    ) -> None:
-        """Run the experiment until it quits.
-
-        ``trial_publisher`` gets every trial, and ``remote_control`` is polled once per
-        frame; whoever created them closes them. Without them the run stays on the rig.
-
-        SIGTERM quits it like the quit command.
-
-        ``config/configuration.json`` gets the run's configuration at the start, and once more
-        after the run with the subjects' progress: a next start by hand begins there. A
-        crashed run leaves the first.
-
-        Raises ``DeviceFailed`` in the frame after a rewarder or detector failed.
-        """
-        if not self._open:
-            raise RuntimeError("open the game first: with game: game.play()")
+    def run(self, *, on_update: Callable[[], None] | None = None) -> Result:
+        if not self._open or self._played:
+            raise RuntimeError("open the experiment first with game")
         self._played = True
-        signal.signal(signal.SIGTERM, lambda *_: self._terminate())
-        self._mxbiflow.trial_publisher = trial_publisher
+        previous = signal.signal(signal.SIGTERM, lambda *_: self._terminate())
+        started = datetime.now(UTC)
         try:
-            self.accept()
+            self._start_first_scene()
             while not self._controls.quit_requested:
-                self._run_frame(remote_control)
-            # The trial that is still running is saved here.
-            if self._scene_manager.current is not None:
-                self._scene_manager.current.quit()
-        except Exception as error:
-            self._end_after_failure(error)
-            raise
-        except BaseException:
+                self._run_frame(on_update)
+            scene = self._scene_manager.current
+            if scene is not None and scene.running:
+                scene.quit()
+        except BaseException as error:
+            if isinstance(error, DeviceFailed):
+                try:
+                    self._scheduler.end_trial()
+                except Exception:  # noqa: BLE001 - preserve the original device error
+                    logger.exception("cannot save interrupted trial")
             self._close_after_error()
             raise
-        self._close()
-        self._save_configuration()
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        self._close(normal=True)
+        assert self._session.end_at is not None
+        return Result(self.session.absolute_data_path, started, self._session.end_at)
 
     def _terminate(self) -> None:
-        self._failure_screen.stop()
         self._controls.quit()
 
-    def _run_frame(self, remote_control: RemoteControl | None) -> None:
+    def _run_frame(self, on_update: Callable[[], None] | None) -> None:
         dt = self._clock.tick(self._session.config.max_fps) / 1000.0
 
         self._mxbi.check()
         self._detector_bridge.emit_pygame_event()
-        if remote_control is not None:
-            remote_control.poll()
+        if on_update is not None:
+            on_update()
 
         for event in pygame.event.get():
             self._handle_event(event)
@@ -241,29 +198,6 @@ class Game:
 
         pygame.display.flip()
 
-    def _end_after_failure(self, error: Exception) -> None:
-        """End the session and show the failure, with the hardware still open.
-
-        Only a failed device leaves the stage sound: then its trial is saved too.
-        """
-        self._aplayer.cancel_all()
-        try:
-            if isinstance(error, DeviceFailed):
-                self._scheduler.end_trial()
-        except Exception:  # noqa: BLE001 - never mask the error that ended the run
-            logger.exception("cannot end the trial after a failure")
-        self._mxbiflow.timer.cancel_all()
-        try:
-            self._session.end()
-        except Exception:  # noqa: BLE001 - never mask the error that ended the run
-            logger.exception("cannot end the session after a failure")
-        self._failure_screen.show(self._scene_manager.fault_fallback)
-
-    def _save_configuration(self) -> None:
-        self._configuration.with_subjects(self._session.subjects()).write(
-            get_run_config_path()
-        )
-
     def _handle_event(self, event: Event) -> None:
         match event.type:
             case pygame.QUIT:
@@ -273,7 +207,7 @@ class Game:
             case _:
                 pass
 
-    def _close(self) -> None:
+    def _close(self, *, normal: bool = False) -> None:
         """End the session and close the rig; does nothing when it is closed."""
         if not self._open:
             return
@@ -282,8 +216,17 @@ class Game:
         with ExitStack() as closing:
             closing.callback(pygame.display.quit)
             closing.callback(self._mxbi.quit)
+            closing.callback(self._mxbiflow.timer.cancel_all)
             if self._session.start_at is not None:
-                closing.callback(self._session.end)
+                self._session.end()
+                # Both failure and success have an end time. Only a returned loop
+                # can leave proof of normal completion before slow rig cleanup.
+                if normal:
+                    assert self._session.end_at is not None
+                    atomic_write(
+                        self._session.absolute_data_path / ".normal-end",
+                        self._session.end_at.isoformat(),
+                    )
 
     def _close_after_error(self) -> None:
         """Close, and only log what fails: the error that ended the run counts."""

@@ -5,15 +5,12 @@ Example local `--config` file
 ```json
 {
   "enable_audio": false,
-  "record_video": false,
-  "send_report": false,
-  "record_cogmatrix": false,
   "unknown_animal_as": "Mira",
   "subjects": [{"name": "Mira", "rfid_tag": "0001", "config": {"stage": "idle"}}]
 }
 ```
 
-A run requires at least one animal. All four independent switches default to false. Set `enable_audio` to true for auditory stimuli. The output must open before the session starts. Disabled sessions never open it. Requested video and CogMatrix registration must succeed before readiness. Reports are attempted at completion. A `--request` file contains `configuration` (the object above) and optional `context`. The `context.cogmote` object provides configuration_id, revision and device_name. The only field in `context.cogmatrix` is experimentGrantId. Hardware is read separately.
+Configure at least one animal. Enable audio for auditory tasks.
 
 ## Subjects
 
@@ -44,4 +41,23 @@ is `None`, and tones play at the volume of their unit. The panels of a
 local run take the table from `~/.config/mxbi/frequency_response_table.json` when that
 file exists.
 
-pymoteGO passes configuration as raw JSON text. The framework validates it before editing, preserves nested arrays, empty containers and null, and rejects decimals that cannot round-trip numerically. Completion serializes only the full experiment configuration.
+cogmoteGO supplies the path to the local JSON file. The framework validates it before editing, preserves nested arrays, empty containers and null, and rejects decimals that cannot round-trip numerically. Completion serializes only the full experiment configuration.
+
+## Optional camera
+
+Configure the local rig with `"camera": {"source":"live","backend":"usb"}` or
+`"backend":"rpiCamera"`. Omit the camera to run without one. A scene can call
+`flow.mxbi.camera.set_overlay("Trial 12")` when a camera exists. Use only
+non-sensitive monitor text. USB reads the atomically replaced
+`~/.config/mediamtx/overlay.txt`. The Pi uses short printable ASCII text.
+Starting and stopping recording never changes the overlay. Initialization
+and exit clear it.
+
+After entering Experiment, call `camera.start_recording()` on an idle fMP4
+path. Closing the rig stops recording. After the run, `camera.export()`
+or `mxbiflow.driver.export_recording(result.path)` remuxes each retained
+segment to a separate MP4 with FFmpeg. Keep the hidden .camera-raw directory
+and .camera.json for recovery. Never submit an incomplete export. File times
+are approximate. The check allows 1.25 s at startup for a keyframe and 250 ms
+between segments or at stop. These limits are monitoring heuristics, not
+exposure guarantees.

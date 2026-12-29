@@ -16,15 +16,11 @@ plays which stage, and the data files.
 
 ## Installation
 
-Use Python 3.14 or later and uv. From the mxbiflow checkout, use a Git account
-with read access to `cagelab/cogmatrix-python`, `cagelab/cogmote` and
-`cagelab/pymoteGO` while those repositories are private. The SDKs are pinned
-to full Git revisions in `pyproject.toml` and `uv.lock`. No sibling checkouts
-are required.
+Use Python 3.14 or newer and uv. Platform SDKs are optional dependencies of individual experiments.
 
 ```shell
 uv sync --locked
-uv run python -c "import cogmatrix, cogmote, pymotego, mxbiflow"
+uv run python -c "import mxbiflow"
 ```
 
 ## A small experiment
@@ -38,7 +34,10 @@ from pathlib import Path
 from pygame import MOUSEBUTTONDOWN, Event, Surface
 
 from mxbiflow import Scene, SceneManager, set_base_path
-from mxbiflow.cogsoma import parse_flags, report_failures, run_experiment
+from mxbiflow import Experiment
+from mxbiflow.core.configuration import Configuration
+from mxbiflow.core.path import get_run_config_path
+from mxbiflow.ui.wizard import run_wizard
 from mxbiflow.utils.logger import setup_logging
 
 
@@ -60,14 +59,19 @@ class Touch(Scene):
         screen.fill("darkgreen")
 
 
-@report_failures
 def main() -> None:
     set_base_path(Path.cwd())
     setup_logging()
     scenes = SceneManager()
     scenes.register([Touch])
 
-    run_experiment(scenes, parse_flags())
+    path = get_run_config_path()
+    if run_wizard(scenes):
+        config = Configuration.read(path)
+        with Experiment(scenes, config.session) as experiment:
+            result = experiment.run()
+        config.with_subjects(experiment.session.subjects()).write(path)
+        print(result.path)
 
 
 if __name__ == "__main__":
@@ -90,10 +94,6 @@ With the mock detector, `0` brings the first animal to the device, `l` takes it 
 `q` ends the run.
 
 <!-- --8<-- [end:introduction] -->
-
-## Running from cogmote
-
-Use the same entry for local `--config` and a single-use `--request` from cogmoteGO. Hardware lives in `~/.config/mxbi/hardware.json`. Video, reports and CogMatrix recording default to off. See [Writing main](docs/en/main.md).
 
 ## Documentation
 

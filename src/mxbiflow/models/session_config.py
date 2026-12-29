@@ -21,9 +21,6 @@ class SessionConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     enable_audio: bool = Field(default=False, strict=True)
-    record_video: bool = Field(default=False, strict=True)
-    send_report: bool = Field(default=False, strict=True)
-    record_cogmatrix: bool = Field(default=False, strict=True)
     experimenter: str = "auto"
     reward_type: RewardEnum = RewardEnum.AGUM_ONE_FIFTH
     note: str = Field(default="", max_length=1000)
@@ -97,6 +94,14 @@ class SessionConfig(BaseModel):
                 "unknown_animal_as must be set when subjects are configured"
             )
         names = [subject.name for subject in self.subjects]
+        if any(
+            name.startswith(".")
+            or name.casefold() in {"session.json", "camera", "screenshot"}
+            or "/" in name
+            or "\\" in name
+            for name in names
+        ):
+            raise ValueError("invalid subject directory name")
         if DEFAULT_KEY in names:
             # A stage's configuration document has the animals next to this key.
             raise ValueError(f"a subject cannot be named {DEFAULT_KEY!r}")

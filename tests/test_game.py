@@ -1,22 +1,19 @@
 """What ``Game`` opens, when, and that it closes all of it again."""
 
-import signal
 import tempfile
 import unittest
-from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pygame
 from pygame import Event, Surface
 from sessions import session_of
-from subjects import make_subject
 
 from mxbiflow.core.configuration import Configuration
 from mxbiflow.core.path import get_data_dir_path, get_run_config_path, set_base_path
 from mxbiflow.driver import MXBI, MXBIModel
 from mxbiflow.driver.screen import Screen
-from mxbiflow.errors import DeviceFailed, RunRefused
+from mxbiflow.errors import RunRefused
 from mxbiflow.gameloop.detector_bridge import DetectorBridge
 from mxbiflow.gameloop.game import Game
 from mxbiflow.models.session_config import SessionConfig
@@ -153,169 +150,49 @@ class GameTests(unittest.TestCase):
         game = self.game()
         with game:
             game.controls.quit()
-            game.play()
+            game.run()
 
             self.assert_closed()
             self.assertIsNotNone(self.session.end_at)
+            assert self.session.end_at
+            self.assertEqual(
+                (self.session.absolute_data_path / ".normal-end").read_text(),
+                self.session.end_at.isoformat(),
+            )
 
         self.assert_closed()
 
-    def test_play_gives_trials_and_takes_commands(self) -> None:
-        config = SessionConfig(
-            unknown_animal_as="Mira", subjects=(make_subject("Mira", "t1"),)
+    def test_update_and_result(self) -> None:
+        from dataclasses import fields
+
+        with self.game() as game:
+            self.assertIsNone(game.session.state.current_scene)
+            self.assertFalse(hasattr(game, "commands"))
+            poll = Mock(side_effect=game.controls.quit)
+            result = game.run(on_update=poll)
+        poll.assert_called_once_with()
+        self.assertEqual(
+            [f.name for f in fields(result)], ["path", "started_at", "ended_at"]
         )
-        self.session = session_of(config, data_root=get_data_dir_path())
-        game = self.game()
-        publisher, remote_control = Mock(), Mock()
-
-        def poll() -> None:
-            game.mxbiflow.publish_trial({"n": 1}, correct=True)
-            game.controls.quit()
-
-        remote_control.poll.side_effect = poll
-        with game:
-            self.session.set_current_animal("Mira")
-            game.play(trial_publisher=publisher, remote_control=remote_control)
-
-        publisher.publish.assert_called_once_with({"n": 1}, correct=True)
-        remote_control.poll.assert_called_once_with()
-        # Their owner closes them.
-        publisher.close.assert_not_called()
-        remote_control.close.assert_not_called()
+        self.assertTrue((result.path / "session.json").exists())
+        self.assertLessEqual(result.started_at, result.ended_at)
+        self.assert_closed()
 
     def test_play_needs_the_with_block(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "with game"):
-            self.game().play()
+            self.game().run()
 
         self.assertFalse(get_run_config_path().exists())
 
-    def fail_and_stop(
-        self, game: Game, error: type[Exception], stop: Callable[[], object] = press_q
-    ) -> None:
-        """Play ``game`` until it fails with ``error``, then ``stop`` the run."""
-        with self.assertRaises(error), game:
-            try:
-                game.play()
-            finally:
-                # The services report now, while the animals see no desktop.
-                self.assertIsNotNone(self.session.end_at)
-                self.assertTrue(pygame.display.get_init())
-                self.rewarder.close.assert_not_called()
-                stop()
+    def test_crash_and_interrupt_close_immediately(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "boom"), self.game(Crashing) as game:
+            game.run()
         self.assert_closed()
+        self.assertFalse((self.session.absolute_data_path / ".normal-end").exists())
 
-    def shown(self) -> tuple[int, ...]:
-        """The colour in the middle of the window."""
-        window = pygame.display.get_surface()
-        assert window is not None
-        return tuple(window.get_at((100, 50)))[:3]
-
-    def test_after_a_crash_the_screen_is_black_until_a_person_stops_the_run(
-        self,
-    ) -> None:
-        for name, stop in {
-            "q": press_q,
-            "the window": lambda: pygame.event.post(Event(pygame.QUIT)),
-            "systemd": lambda: signal.raise_signal(signal.SIGTERM),
-        }.items():
-            with self.subTest(name):
-                self.setUp()
-
-                def stop_black(stop: Callable[[], object] = stop) -> None:
-                    self.assertEqual(self.shown(), (0, 0, 0))
-                    stop()
-
-                self.fail_and_stop(self.game(Crashing), RuntimeError, stop_black)
-
-    def test_the_chosen_scene_stays_after_a_failed_device(self) -> None:
-        self.choose_fallback()
-        self.detector.check.side_effect = DeviceFailed("the reader is gone")
-        frames: list[int] = []
-
-        def stop_later() -> None:
-            self.assertEqual(self.shown(), WHITE)
-            frames.append(Fallback.frames)
-            pygame.time.set_timer(pygame.QUIT, 200, loops=1)
-
-        self.fail_and_stop(self.game(), DeviceFailed, stop_later)
-
-        self.assertGreater(Fallback.frames, frames[0] + 1)
-
-    def test_a_chosen_scene_that_fails_goes_black(self) -> None:
-        for method in ("start", "update", "draw"):
-            with (
-                self.subTest(method),
-                patch.object(Fallback, method, side_effect=RuntimeError("no animal")),
-            ):
-                self.setUp()
-                self.choose_fallback()
-
-                def stop_black() -> None:
-                    self.assertEqual(self.shown(), (0, 0, 0))
-                    press_q()
-
-                self.fail_and_stop(self.game(Crashing), RuntimeError, stop_black)
-
-    def test_a_crashed_stage_does_nothing_afterwards(self) -> None:
-        self.choose_fallback()
-        game = self.game(Crashing)
-        reward = Mock()
-        game.mxbiflow.timer.after(1, reward)
-
-        self.fail_and_stop(
-            game, RuntimeError, lambda: pygame.time.set_timer(pygame.QUIT, 100, loops=1)
-        )
-
-        reward.assert_not_called()
-
-    def test_an_error_after_play_opens_a_black_window(self) -> None:
-        game = self.game()
-        screens: list[tuple[int, ...]] = []
-
-        def flip() -> None:
-            screens.append(self.shown())
-            press_q()
-
-        with (
-            self.assertLogs("mxbiflow", level="ERROR"),
-            self.assertRaisesRegex(RuntimeError, "late"),
-            game,
-        ):
-            game.controls.quit()
-            game.play()
-            self.assert_closed()
-            with_flip = patch("pygame.display.flip", side_effect=flip)
-            with_flip.start()
-            self.addCleanup(with_flip.stop)
-            raise RuntimeError("late")
-
-        self.assertEqual(screens[0], (0, 0, 0))
-        self.assert_closed()
-
-    def test_ctrl_c_does_not_wait(self) -> None:
-        game = self.game()
-        with (
-            patch.object(Waiting, "update", side_effect=KeyboardInterrupt),
-            self.assertRaises(KeyboardInterrupt),
-            game,
-        ):
-            game.play()
-
-        self.assert_closed()
-
-    def test_a_run_systemd_ends_does_not_wait_after_an_error(self) -> None:
-        with (
-            self.assertRaisesRegex(RuntimeError, "late"),
-            patch.object(
-                Waiting,
-                "update",
-                side_effect=lambda _: signal.raise_signal(signal.SIGTERM),
-            ),
-            self.game() as game,
-        ):
-            game.play()
-            raise RuntimeError("late")
-
+    def test_ctrl_c_releases_devices(self) -> None:
+        with self.assertRaises(KeyboardInterrupt), self.game() as game:
+            game.run(on_update=Mock(side_effect=KeyboardInterrupt))
         self.assert_closed()
 
     def test_an_error_before_play_closes_the_rig(self) -> None:
@@ -362,10 +239,7 @@ class GameTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "boom"),
             game,
         ):
-            try:
-                game.play()
-            finally:
-                press_q()
+            game.run()
 
         self.assert_closed()
 

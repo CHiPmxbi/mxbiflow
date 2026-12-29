@@ -50,11 +50,21 @@ class ExperimentPanel(QDialog):
     ``db.json``.
     """
 
-    def __init__(self, scene_manager: SceneManager, rig: Rig | None = None) -> None:
+    def __init__(
+        self,
+        scene_manager: SceneManager,
+        rig: Rig | None = None,
+        *,
+        source: PanelSource | None = None,
+    ) -> None:
         super().__init__()
         self._defer_local_save = rig is not None
         self._source: PanelSource = (
-            rig.source if rig is not None else LocalPanelSource()
+            source
+            if source is not None
+            else rig.source
+            if rig is not None
+            else LocalPanelSource()
         )
         self._stage_level_tables = scene_manager.stage_level_tables
         self._animals: tuple[AnimalOption, ...] = ()

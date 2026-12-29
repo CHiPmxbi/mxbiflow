@@ -5,6 +5,7 @@ from ..audioplayer import AudioPlayer
 from ..audioplayer.frequency_response_table import FrequencyResponseTable
 from ..detector.detector import Detector
 from ..eyetracker.eyetracker import Eyetracker
+from ..peripheral.camera import Camera
 from ..rewarder.rewarder import Rewarder
 from ..screen import Screen
 
@@ -20,7 +21,9 @@ class MXBI:
         eyetrackers: Mapping[int, Eyetracker],
         frequency_response_table: FrequencyResponseTable | None = None,
         aplayer: AudioPlayer | None = None,
+        camera: Camera | None = None,
     ) -> None:
+        self.camera = camera
         self._screen_size = screen_size
         self._rewarders = rewarders
         self._detectors = detectors
@@ -70,6 +73,8 @@ class MXBI:
 
     def begin(self) -> None:
         """Start all detectors and eyetrackers, and open all rewarders."""
+        if self.camera:
+            self.camera.clear_overlay()
         for rewarder in self._rewarders.values():
             rewarder.open()
             self._open_rewarders.append(rewarder)
@@ -93,6 +98,8 @@ class MXBI:
         """
         with ExitStack() as closing:
             closing.callback(self._aplayer.close)
+            if self.camera:
+                closing.callback(self.camera.close)
             for rewarder in self._open_rewarders:
                 closing.callback(rewarder.close)
             # All of them: a detector that failed to begin can hold one of its devices.

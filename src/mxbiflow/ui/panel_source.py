@@ -109,12 +109,16 @@ class LocalPanelSource:
     that exists but cannot be read.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, session: SessionConfig | None = None) -> None:
         self._path = get_run_config_path()
         self._session = (
-            validate_config(SessionConfig, read_json_file(self._path), self._path)
-            if self._path.exists()
-            else SessionConfig()
+            session
+            if session is not None
+            else (
+                validate_config(SessionConfig, read_json_file(self._path), self._path)
+                if self._path.exists()
+                else SessionConfig()
+            )
         )
         self.pending: SessionConfig | None = None
         self._hardware, self._version = read_hardware(create=True)
