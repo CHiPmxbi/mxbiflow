@@ -52,9 +52,15 @@ class CameraTests(unittest.TestCase):
             [{"record": True}, {"record": False}],
         )
 
-    def segment(self, name: str) -> Path:
+    def segment(self, name: str, duration_ms: int = 1000) -> Path:
         p = self.raw / name
-        p.write_bytes(b"mvhd" + bytes(12) + (1000).to_bytes(4, "big") * 2 + bytes(80))
+        p.write_bytes(
+            b"mvhd"
+            + bytes(12)
+            + (1000).to_bytes(4, "big")
+            + duration_ms.to_bytes(4, "big")
+            + bytes(80)
+        )
         return p
 
     def test_never_take_over(self) -> None:
@@ -118,6 +124,54 @@ class CameraTests(unittest.TestCase):
         late = self.segment("2026-01-02_00-00-00-000000.mp4")
         with patch.object(camera, "_copy"):
             self.assertEqual(self.device.export(), [self.home / "camera" / late.name])
+
+    def test_short_tail_lost_after_timeout_blocks_retry_until_restored(self) -> None:
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        with patch.object(camera.time, "time", side_effect=[when, when + 1.1]):
+            self.device.start_recording()
+            first = self.segment("2026-01-02_00-00-00-000000.mp4")
+            tail = self.raw / "2026-01-02_00-00-01-000000.mp4"
+            tail.touch()
+            with (
+                patch.object(camera.time, "monotonic", side_effect=[0, 0, 6]),
+                self.assertRaisesRegex(RuntimeError, "finalize"),
+            ):
+                self.device.stop_recording()
+
+        info = json.loads((self.home / ".camera.json").read_bytes())
+        self.assertEqual(info["seen"], [first.name, tail.name])
+        tail.unlink()
+        # The first second alone passes the 250 ms timing check.
+        with patch.object(camera, "_copy") as copy:
+            with self.assertRaisesRegex(RuntimeError, "missing.*" + tail.name):
+                export_recording(self.home)
+            copy.assert_not_called()
+            self.assertNotIn(
+                "sizes", json.loads((self.home / ".camera.json").read_bytes())
+            )
+            self.segment(tail.name, duration_ms=100)
+            outputs = export_recording(self.home)
+        self.assertEqual([p.name for p in outputs], [first.name, tail.name])
+
+    def test_new_fragment_is_saved_before_read_failure(self) -> None:
+        when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()
+        with patch.object(camera.time, "time", side_effect=[when, when + 1.1]):
+            self.device.start_recording()
+            first = self.segment("2026-01-02_00-00-00-000000.mp4")
+            tail = self.raw / "2026-01-02_00-00-01-000000.mp4"
+
+            def arrive(_delay: float) -> None:
+                tail.touch(exist_ok=True)
+
+            with (
+                patch.object(camera.time, "sleep", side_effect=arrive),
+                patch.object(camera, "_duration", side_effect=OSError("read failure")),
+                self.assertRaisesRegex(OSError, "read failure"),
+            ):
+                self.device.stop_recording()
+        info = json.loads((self.home / ".camera.json").read_bytes())
+        self.assertEqual(info["seen"], [first.name, tail.name])
+        self.assertNotIn("sizes", info)
 
     def test_interruption_before_inventory_end_needs_normal_exit_proof(self) -> None:
         when = datetime.strptime("2026-01-02", "%Y-%m-%d").astimezone().timestamp()

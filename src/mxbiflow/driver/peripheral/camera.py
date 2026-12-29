@@ -147,13 +147,22 @@ def _finish(run: Path, raw: Path, info: dict[str, Any]) -> None:
     deadline = time.monotonic() + 5
     previous: dict[str, int] = {}
     excluded = set(info["previous"])
+    seen: set[str] = set(info.get("seen", []))
     while True:
-        sizes = {
-            p.name: p.stat().st_size
-            for p in sorted(raw.glob("*.mp4"))
+        names = {
+            p.name
+            for p in raw.glob("*.mp4")
             if p.name not in excluded
             and info["started"] - 1.25 <= _origin(p) <= info["ended"]
         }
+        # Remember even unfinished fragments before stat or header reads can fail.
+        if names - seen:
+            seen.update(names)
+            info["seen"] = sorted(seen)
+            atomic_write(run / ".camera.json", json.dumps(info))
+        if missing := seen - names:
+            raise RuntimeError(f"missing camera segments: {sorted(missing)}")
+        sizes = {name: (raw / name).stat().st_size for name in sorted(names)}
         if sizes and sizes == previous and all(_duration(raw / n) > 0 for n in sizes):
             last = raw / max(sizes)
             if _origin(last) + _duration(last) >= info["ended"] - 0.25:
@@ -163,7 +172,7 @@ def _finish(run: Path, raw: Path, info: dict[str, Any]) -> None:
         previous = sizes
         time.sleep(0.1)
     info["sizes"] = sizes
-    del info["previous"]
+    del info["previous"], info["seen"]
     atomic_write(run / ".camera.json", json.dumps(info))
 
 
