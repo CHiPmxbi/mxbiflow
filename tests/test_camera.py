@@ -211,6 +211,63 @@ class CameraTests(unittest.TestCase):
                 self.device.export(), [self.home / "camera" / segment.name]
             )
 
+    def test_buffered_tail_needs_stop_and_packet_evidence(self) -> None:
+        part = self.segment("2026-01-02_00-00-00-000000.mp4", 23466)
+        start = datetime(2026, 1, 2).astimezone().timestamp()
+        stop = start + 22.357
+        info = {
+            "source": "live",
+            "started": start - 0.126,
+            "ended": stop,
+            "sizes": {part.name: part.stat().st_size},
+        }
+        marker = self.home / ".camera.json"
+        marker.write_text(json.dumps(info))
+        os.utime(part, (stop, stop + 0.026))
+        frames = ["#tb 0: 1/90000"]
+        for i in range(704):
+            pts = i * 3000 - int(i > 1)
+            frames.append(f"0, {pts}, {pts}, 3000, 100, 0x1234")
+        with (
+            patch.object(camera, "_copy"),
+            patch.object(camera.subprocess, "run") as probe,
+        ):
+            probe.return_value.stdout = "\n".join(frames)
+            self.assertEqual(self.device.export(), [self.home / "camera" / part.name])
+            for broken in (frames[:-1], frames[:8] + frames[9:], frames[:1]):
+                probe.return_value.stdout = "\n".join(broken)
+                with self.assertRaisesRegex(RuntimeError, "at stop"):
+                    self.device.export()
+            probe.reset_mock()
+            for delta in (-0.4, 0.5):
+                os.utime(part, (stop, stop + delta))
+                with self.assertRaisesRegex(RuntimeError, "at stop"):
+                    self.device.export()
+            for end in (start + 22, start + 24):
+                os.utime(part, (end, end + 0.026))
+                marker.write_text(json.dumps({**info, "ended": end}))
+                with self.assertRaisesRegex(RuntimeError, "at stop"):
+                    self.device.export()
+            probe.assert_not_called()
+
+    def test_wall_clock_step_blocks_buffered_tail_on_retry(self) -> None:
+        start = datetime(2026, 1, 2).astimezone().timestamp()
+        with (
+            patch.object(camera.time, "time", side_effect=[start, start + 1]),
+            patch.object(camera.time, "monotonic_ns", side_effect=[0, 2_000_000_000]),
+        ):
+            self.device.start_recording()
+            part = self.segment("2026-01-02_00-00-00-000000.mp4", 2000)
+            os.utime(part, (start, start + 1.02))
+            self.device.stop_recording()
+        with (
+            patch.object(camera, "_copy"),
+            patch.object(camera, "_continuous_tail", return_value=True) as probe,
+            self.assertRaisesRegex(RuntimeError, "at stop"),
+        ):
+            export_recording(self.home)
+        probe.assert_not_called()
+
     def test_duration_mismatch_never_replaces_export(self) -> None:
         target = self.home / "out.mp4"
         target.write_bytes(b"old")
