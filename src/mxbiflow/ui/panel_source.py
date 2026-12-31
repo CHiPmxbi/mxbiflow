@@ -1,13 +1,8 @@
-"""Where the wizard's panels read and save their configuration.
-
-That is the experiment's own file (``LocalPanelSource``), or the source a
-``Rig`` gives once the operator signed in.
-"""
+"""Configuration sources for local setup panels."""
 
 from typing import Protocol
 
 from pydantic import ValidationError
-from PySide6.QtWidgets import QWidget
 
 from ..core.config_store import (
     ConfigStore,
@@ -74,31 +69,6 @@ class PanelSource(Protocol):
     def save_session(self, config: SessionConfig) -> None: ...
 
 
-class Rig(Protocol):
-    """The operator's sign-in at the rig, which picks the panels' source."""
-
-    @property
-    def source(self) -> PanelSource: ...
-
-    @property
-    def can_sign_in(self) -> bool: ...
-
-    @property
-    def signed_in(self) -> bool: ...
-
-    def status(self) -> str:
-        """Who is signed in, or that the panels are offline."""
-        ...
-
-    def sign_in(self, parent: QWidget) -> None:
-        """Let the operator sign in; the source changes when they do."""
-        ...
-
-    def sign_out(self) -> None:
-        """Sign the operator out; raises ``PanelError`` when that fails."""
-        ...
-
-
 class LocalPanelSource:
     """The experiment's own ``config/configuration.json``, with the animals of ``db.json``.
 
@@ -120,7 +90,6 @@ class LocalPanelSource:
                 else SessionConfig()
             )
         )
-        self.pending: SessionConfig | None = None
         self._hardware, self._version = read_hardware(create=True)
         try:
             self._table = FrequencyResponseTable.from_file()

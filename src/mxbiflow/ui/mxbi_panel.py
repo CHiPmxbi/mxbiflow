@@ -5,7 +5,6 @@ from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -31,18 +30,14 @@ from .components.device_card import (
 )
 from .components.devices import Devices
 from .components.fit_screen import ContentScrollArea, fit_to_screen
-from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
+from .panel_source import LocalPanelSource, PanelError, PanelSource
 
 ERROR_STYLE = "color: #F44336;"
 DEVICE_CHECK_MS = 1000
 
 
 class MXBIPanel(QDialog):
-    """The device panel, the wizard's first: the rig hardware.
-
-    With a ``rig`` it lets the operator sign in and out and uses the rig's source,
-    without one ``~/.config/mxbi/hardware.json``.
-    """
+    """Configure local hardware before opening the experiment panel."""
 
     _REWARDER_CARD_FACTORIES: ClassVar[dict[str, type[QWidget]]] = {
         RewarderEnum.RPI_GPIO: RPIGpioPumpCard,
@@ -55,12 +50,9 @@ class MXBIPanel(QDialog):
         DetectorEnum.MOCK: MockDetectorCard,
     }
 
-    def __init__(
-        self, rig: Rig | None = None, *, source: LocalPanelSource | None = None
-    ) -> None:
+    def __init__(self, *, source: PanelSource | None = None) -> None:
         super().__init__()
-        self._rig = rig
-        self._local = (source or LocalPanelSource()) if rig is None else None
+        self._local = source if source is not None else LocalPanelSource()
         self._panel_config = ConfigStore(get_mxbi_panel_config_path(), MXBIPanelConfig)
         self._config: MXBIModel | None = None
         self._editable = False
@@ -78,28 +70,12 @@ class MXBIPanel(QDialog):
 
     @property
     def source(self) -> PanelSource:
-        if self._rig is not None:
-            return self._rig.source
-        assert self._local is not None
         return self._local
 
     def _build_ui(self) -> None:
         self.setWindowTitle("MXBI Configuration Panel")
 
         self._layout_main = QVBoxLayout(self)
-
-        # One line, so the panel fits the rig's 1024x600 screen.
-        self.group_operator = QWidget(self)
-        operator_layout = QHBoxLayout(self.group_operator)
-        operator_layout.setContentsMargins(0, 0, 0, 0)
-        self.label_operator = QLabel(self.group_operator, wordWrap=True)
-        operator_layout.addWidget(self.label_operator, 1)
-        self.button_sign_in = QPushButton("Sign in", self.group_operator)
-        self.button_sign_out = QPushButton("Sign out", self.group_operator)
-        operator_layout.addWidget(self.button_sign_in)
-        operator_layout.addWidget(self.button_sign_out)
-        self._layout_main.addWidget(self.group_operator)
-        self.group_operator.setVisible(self._rig is not None)
 
         # The groups scroll when the screen is too small for them.
         content = QWidget(self)
@@ -173,11 +149,6 @@ class MXBIPanel(QDialog):
             self.base_config.load_from_model(self._config)
             self.rewarders_group.load_models(self._config.rewarders)
             self.detectors_group.load_models(self._config.detectors)
-        if self._rig is not None:
-            self.label_operator.setText(self._rig.status())
-            self.button_sign_in.setEnabled(self._rig.can_sign_in)
-            self.button_sign_in.setVisible(not self._rig.signed_in)
-            self.button_sign_out.setVisible(self._rig.signed_in)
         self._editable = self._config is not None and not source.read_only
         self.save_button.setEnabled(self._editable)
         self._check_devices()
@@ -231,23 +202,6 @@ class MXBIPanel(QDialog):
         if self.continue_button.isEnabled() and self._on_save():
             self.accept()
 
-    def _on_sign_in(self) -> None:
-        assert self._rig is not None
-        self._stop_countdown()
-        self._rig.sign_in(self)
-        self._load_hardware()
-
-    def _on_sign_out(self) -> None:
-        assert self._rig is not None
-        self._stop_countdown()
-        try:
-            self._rig.sign_out()
-        except PanelError as error:
-            self._load_hardware()
-            self.label_error.setText(str(error))
-            return
-        self._load_hardware()
-
     def _save_panel_config(self) -> None:
         self._panel_config.value.auto_accept_timeout_seconds = (
             self.base_config.auto_accept_timeout
@@ -262,8 +216,6 @@ class MXBIPanel(QDialog):
         self.cancel_button.clicked.connect(self._on_cancel)
         self.save_button.clicked.connect(self._on_save)
         self.continue_button.clicked.connect(self._on_continue)
-        self.button_sign_in.clicked.connect(self._on_sign_in)
-        self.button_sign_out.clicked.connect(self._on_sign_out)
         self._countdown.timeout.connect(self._on_continue)
         self._device_timer.timeout.connect(self._check_devices)
 

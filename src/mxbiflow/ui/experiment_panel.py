@@ -26,7 +26,7 @@ from .components.experiment_groups import (
     ExperimentSceneGroup,
 )
 from .components.fit_screen import ContentScrollArea, fit_to_screen
-from .panel_source import LocalPanelSource, PanelError, PanelSource, Rig
+from .panel_source import LocalPanelSource, PanelError, PanelSource
 
 ERROR_STYLE = "color: #F44336;"
 
@@ -46,26 +46,17 @@ def _configured_levels(config: SessionConfig) -> StageLevelTables:
 class ExperimentPanel(QDialog):
     """The experiment panel, the wizard's second: the run settings and the animals.
 
-    With a ``rig`` it uses the rig's source, without one ``config/configuration.json`` and
-    ``db.json``.
+    Experiments can supply a local PanelSource for their configuration.
     """
 
     def __init__(
         self,
         scene_manager: SceneManager,
-        rig: Rig | None = None,
         *,
         source: PanelSource | None = None,
     ) -> None:
         super().__init__()
-        self._defer_local_save = rig is not None
-        self._source: PanelSource = (
-            source
-            if source is not None
-            else rig.source
-            if rig is not None
-            else LocalPanelSource()
-        )
+        self._source = source if source is not None else LocalPanelSource()
         self._stage_level_tables = scene_manager.stage_level_tables
         self._animals: tuple[AnimalOption, ...] = ()
         self._config = SessionConfig()
@@ -73,10 +64,6 @@ class ExperimentPanel(QDialog):
         self.setWindowTitle("Experiment Panel")
 
         self._layout_main = QVBoxLayout(self)
-
-        self.label_operator = QLabel(rig.status() if rig is not None else "", self)
-        self.label_operator.setVisible(rig is not None)
-        self._layout_main.addWidget(self.label_operator)
 
         # The groups scroll when the rig's screen is too small for them.
         content = QWidget(self)
@@ -135,7 +122,6 @@ class ExperimentPanel(QDialog):
             self._animals = self._source.animals()
             experimenters = self._source.experimenters()
         except PanelError as error:
-            self.label_operator.clear()
             self.label_notice.clear()
             self.label_error.setText(str(error))
             self._button_save.setEnabled(False)
@@ -182,7 +168,7 @@ class ExperimentPanel(QDialog):
         )
         return SessionConfig.model_validate(data)
 
-    def _on_save(self, *, continuing: bool = False) -> bool:
+    def _on_save(self) -> bool:
         """Save the configuration, or say why it cannot be saved."""
         if not self._button_save.isEnabled():
             return False
@@ -210,14 +196,7 @@ class ExperimentPanel(QDialog):
             )
             return False
         try:
-            if (
-                continuing
-                and self._defer_local_save
-                and isinstance(self._source, LocalPanelSource)
-            ):
-                self._source.pending = config
-            else:
-                self._source.save_session(config)
+            self._source.save_session(config)
         except PanelError as error:
             # The operator reads why before anything is saved again.
             self._countdown.stop()
@@ -232,7 +211,7 @@ class ExperimentPanel(QDialog):
         self.reject()
 
     def _on_continue(self) -> None:
-        if self._on_save(continuing=True):
+        if self._on_save():
             self.accept()
 
     def _start_auto_accept_countdown(self) -> None:
