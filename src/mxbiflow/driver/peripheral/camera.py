@@ -38,6 +38,7 @@ class Camera:
         self.port = port
         self._text = Path.home() / ".config/mediamtx/overlay.txt"
         self._raw = Path.home() / "recordings" / source
+        self._start_ns = 0
         self._active = False
         self.output: Path | None = None
 
@@ -100,6 +101,7 @@ class Camera:
             raise RuntimeError("recording already started for this run")
         self._check_idle()
         previous = [p.name for p in self._raw.glob("*.mp4")]
+        self._start_ns = time.monotonic_ns()
         atomic_write(
             self.output / ".camera.json",
             json.dumps(
@@ -121,6 +123,9 @@ class Camera:
             inventory = self.output / ".camera.json"
             info = json.loads(inventory.read_bytes())
             info["ended"] = time.time()
+            elapsed = (time.monotonic_ns() - self._start_ns) / 1e9
+            if abs(info["ended"] - info["started"] - elapsed) > 0.25:
+                info["clock_jump"] = True
             atomic_write(inventory, json.dumps(info))
         finally:
             self._patch(record=False)
@@ -245,9 +250,54 @@ def _retain(run: Path, raw: Path, sizes: dict[str, int]) -> Path:
             dst.hardlink_to(src)
         except OSError:
             partial = dst.with_suffix(".tmp")
-            shutil.copyfile(src, partial)
+            shutil.copy2(src, partial)
             partial.replace(dst)
     return retained
+
+
+def _continuous_tail(path: Path, duration: float) -> bool:
+    """Verify a zero-based constant-rate video without timestamp holes or reordering."""
+    packets = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-xerror",
+            "-copyts",
+            "-i",
+            str(path),
+            "-map",
+            "0:v:0",
+            "-c:v",
+            "copy",
+            "-f",
+            "framecrc",
+            "-",
+        ],
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+    scale = re.search(r"^#tb 0: 1/(\d+)$", packets, re.MULTILINE)
+    if not scale or int(scale[1]) <= 0:
+        return False
+    period = expected = 0
+    for line in packets.splitlines():
+        if line.startswith("#"):
+            continue
+        _, dts, pts, ticks = map(int, line.split(",", 4)[:4])
+        period = period or ticks
+        if (
+            ticks <= 1
+            or (not expected and pts != 0)
+            or dts != pts
+            or abs(ticks - period) > 1
+            or abs(pts - expected) > 1
+        ):
+            return False
+        expected = pts + ticks
+    return expected > 0 and abs(expected / int(scale[1]) - duration) <= 0.002
 
 
 def export_recording(run: Path) -> list[Path]:
@@ -288,8 +338,20 @@ def export_recording(run: Path) -> list[Path]:
         end = origin + duration
         _copy(path, directory / file, duration)
         outputs.append(directory / file)
-    if abs(info["ended"] - end) > 0.25:
-        gaps.append(f"{info['ended'] - end:+.3f}s at stop")
+    tail = end - info["ended"]
+    # Buffered frames can arrive faster than wall time. Require independent
+    # finalization and packet evidence for any excess beyond scheduling jitter.
+    buffered = (
+        0.25 < tail <= 1.25
+        and bool(outputs)
+        and not gaps
+        and not info.get("clock_jump")
+        and origin < info["ended"]
+        and 0 <= path.stat().st_mtime - info["ended"] <= 0.25
+        and _continuous_tail(path, duration)
+    )
+    if abs(tail) > 0.25 and not buffered:
+        gaps.append(f"{-tail:+.3f}s at stop")
     if not outputs or gaps:
         raise RuntimeError(f"incomplete recording: {gaps}")
     return outputs
