@@ -119,3 +119,7 @@ With cogmote and CogMatrix:
 - [Remote control](docs/en/remote-control.md): the commands, and adding your own
 - [CogMatrix sessions](docs/en/cogmatrix.md): what uploads, failed uploads, camera recording
 - [Data exchanged with cogmote](docs/en/cogmote.md)
+
+## Local setup
+
+Use `run_wizard(scene_manager)` for local setup. Experiments may supply a `PanelSource` to the individual panels and offer an optional subject picker before launch. Personal sign-in belongs to the picker. Keep credentials out of configuration and use device credentials separately for optional research recording. Manual setup and file-based launches require no operator login.
