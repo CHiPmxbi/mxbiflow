@@ -1,11 +1,21 @@
 import subprocess
 import sys
+import tomllib
 import unittest
+from pathlib import Path
 
 
 class IndependenceTests(unittest.TestCase):
+    def test_locked_install_without_platform_sdks(self) -> None:
+        lock = Path(__file__).resolve().parents[1] / "uv.lock"
+        with lock.open("rb") as stream:
+            packages = tomllib.load(stream)["package"]
+        names = {package["name"] for package in packages}
+        self.assertFalse(names & {"cogmatrix", "cogmote", "pymotego"})
+
     def test_cli_without_any_sdk(self) -> None:
         script = """import sys
+import tomllib
 for sdk in ('cogmatrix','cogmote','pymotego'):
     sys.modules[sdk] = None
 from mxbiflow.__main__ import schema
