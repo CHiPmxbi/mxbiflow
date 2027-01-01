@@ -15,7 +15,6 @@ class IndependenceTests(unittest.TestCase):
 
     def test_cli_without_any_sdk(self) -> None:
         script = """import sys
-import tomllib
 for sdk in ('cogmatrix','cogmote','pymotego'):
     sys.modules[sdk] = None
 from mxbiflow.__main__ import schema
