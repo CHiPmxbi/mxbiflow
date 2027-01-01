@@ -2,16 +2,24 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-      - DEV
+    paths-ignore:
+      - README.md
+      - README.zh-CN.md
+      - .vscode/**
+      - docs/en/*.md
+      - docs/zh/*.md
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   test:
+    # Internal changes are checked locally. Dispatch on the final candidate for release.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
+    concurrency:
+      group: ci-test-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     env:
       QT_QPA_PLATFORM: offscreen
@@ -30,28 +38,13 @@ jobs:
       # PortAudio is built with PulseAudio and fails to initialise without a server to connect to.
       - name: Start a PulseAudio server
         run: pulseaudio --start --exit-idle-time=-1
-      # Private git dependencies, read with a one-hour token of the cogsoma-ci GitHub App.
-      # A fork has no App: it sets a CAGELAB_TOKEN secret that can read them.
-      - id: cagelab-token
-        if: vars.CI_APP_CLIENT_ID != ''
-        uses: actions/create-github-app-token@v3.5.0
-        with:
-          client-id: ${{ vars.CI_APP_CLIENT_ID }}
-          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: cagelab
-          repositories: cogmatrix-python,cogmote,pymoteGO
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Install locked dependencies with temporary Git access
-        env:
-          CAGELAB_TOKEN: ${{ steps.cagelab-token.outputs.token || secrets.CAGELAB_TOKEN }}
-        run: |
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="url.https://x-access-token:${CAGELAB_TOKEN}@github.com/cagelab/.insteadOf"
-          export GIT_CONFIG_VALUE_0=https://github.com/cagelab/
-          for repo in cogmatrix-python cogmote pymoteGO; do
-            git ls-remote --exit-code "https://github.com/cagelab/$repo.git" HEAD >/dev/null
-          done
-          uv sync --locked
+        with:
+          cache-dependency-glob: |
+            uv.lock
+            pyproject.toml
+            .python-version
+      - run: uv sync --locked
       - run: uv run --no-sync pyright
       # pyglet reads the screen sizes from an X display.
       - run: xvfb-run -a uv run --no-sync python -m unittest discover -s tests
